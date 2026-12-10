@@ -31,8 +31,10 @@ ratings, initiative tracking, and a shared dice log.
   per-collection permissions (`allowed()`); the client shows `signInScreen()` before boot (`S.accountsMode`).
 - `php/` — shared web hosting mode (PHP 7.4+, pdo_sqlite, no Node): `api.php` mirrors server.js's API
   (same routes, JSON shapes, `allowed()` rules, campaigns, global paths, accounts with bcrypt + `tt_session`)
-  over one SQLite file (WAL) in `tt-data/`; live updates are polling (`api/poll?since=&ps=&peer=` → changed
-  docs since a sequence number + peers; `api/leave`). `api/hello` says `transport:"poll"` and the page uses
+  over one SQLite file (WAL) in `tt-data/`; live updates are polling (`api/poll?since=&ps=&peer=&pv=2` → changed
+  docs since a sequence number + peers, which `pv=2` leaves out while `pseq` is unchanged; `api/leave`).
+  Presence goes up at most every ~200 ms in poll mode (`conn.presenceMs`); polls slow down after 2 minutes of
+  quiet and wake on local input. Map pieces (`api/doc?p=mapchunks/…`) are sent cacheable (immutable). `api/hello` says `transport:"poll"` and the page uses
   `pollConn` (same shape as `serverConn`). `.htaccess` rewrites `api/x` → `api.php?r=x`; without mod_rewrite
   the page falls back to `api.php?r=` (`apiUrl()`). A server.js `table-data/` put in `tt-data/` is imported
   once (accounts too). `config.sample.php` (accounts, invite_code, data_dir, poll timing); `router.php` stands
@@ -44,7 +46,8 @@ ratings, initiative tracking, and a shared dice log.
 - `docs/` — the GitHub Pages website, written by `tools/build.py` (full page + data + vendor). Commit it.
 - `index.html` — built output (page content only; claude.ai adds the doctype/head skeleton).
 - `tools/`
-  - `build.py` — concatenates `src/*` into `index.html`.
+  - `build.py` — concatenates `src/*` into `index.html`, and puts a hash of `data/` + `vendor/` into
+    store.js's `BUILD_V` (the page asks for `data/x.json?v=<hash>`, which `.htaccess` caches as immutable).
   - `test_core.js` — Node unit tests for `core.js` (run: `node tools/test_core.js`).
   - `test_server.js` — server.js accounts mode and permissions (run: `node tools/test_server.js`).
   - `check_accounts.js` — Playwright (Node) check of two people at an `--accounts` server. `--php` [`--no-rewrite`]:

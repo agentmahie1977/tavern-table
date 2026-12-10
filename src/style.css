@@ -245,6 +245,8 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
   transition: transform 0.22s ease; touch-action: none; cursor: pointer;
 }
 .tok.dragging, .tok.remote { transition: none; }
+/* shared hosting: someone else's drag arrives a few times a second; glide between the points */
+.polled .tok.remote { transition: transform 0.3s linear; }
 .tok.dragging { z-index: 5; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)); }
 .tok-disc {
   width: 86%; height: 86%; border-radius: 50%; display: grid; place-items: center; overflow: hidden;

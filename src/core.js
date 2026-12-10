@@ -1238,14 +1238,48 @@ const Core = (() => {
       const maxCells = Math.ceil(ft / 5) + Math.max(1, Math.round(tok.size || 1));
       const baseC = Math.floor((cx - ox) / g);
       const baseR = Math.floor((cy - oy) / g);
+      // one row of square centers at a time: where the sight polygon's edges cross that row, sorted,
+      // so each square is a binary search instead of a walk around the whole polygon (same even-odd test as inPolygon)
+      const rowCross = new Map();
+      const crossings = (py) => {
+        let xs = rowCross.get(py);
+        if (xs) return xs;
+        xs = [];
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i][0];
+          const yi = poly[i][1];
+          const xj = poly[j][0];
+          const yj = poly[j][1];
+          if ((yi > py) !== (yj > py)) xs.push(((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi);
+        }
+        xs.sort((a, b) => a - b);
+        rowCross.set(py, xs);
+        return xs;
+      };
+      const inPoly = (px, py) => {
+        const b = poly.bbox;
+        if (b && (px < b[0] || px > b[2] || py < b[1] || py > b[3])) return false;
+        const xs = crossings(py);
+        // how many crossings lie to the right of px (px < x): odd means inside
+        let lo = 0;
+        let hi = xs.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (xs[mid] <= px) lo = mid + 1;
+          else hi = mid;
+        }
+        return (xs.length - lo) % 2 === 1;
+      };
       for (let dc = -maxCells; dc <= maxCells; dc++) {
         for (let dr = -maxCells; dr <= maxCells; dr++) {
           const c = baseC + dc;
           const r = baseR + dr;
           const key = c + ',' + r;
           if (seen.has(key)) continue;
-          if (tCells.reduce((best, [tc, tr]) => Math.min(best, distanceFt(c - tc, r - tr, rule)), Infinity) > ft) continue;
-          if (poly && !inPolygon(poly, ox + (c + 0.5) * g, oy + (r + 0.5) * g)) continue;
+          let best = Infinity;
+          for (let k = 0; k < tCells.length && best > ft; k++) best = Math.min(best, distanceFt(c - tCells[k][0], r - tCells[k][1], rule));
+          if (best > ft) continue;
+          if (poly && !inPoly(ox + (c + 0.5) * g, oy + (r + 0.5) * g)) continue;
           seen.add(key);
           out.push([c, r]);
         }

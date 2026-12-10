@@ -99,7 +99,11 @@ use **Restore backup** with that file. Everyone then makes an account on the new
 
 - The page asks the server for news about once a second (a little less often when it's
   quiet, and rarely in a background tab). That keeps it within what shared hosting
-  allows. Token moves and dice show up for others within about a second.
+  allows. Token moves and dice show up for others within about a second. When nothing
+  has changed the answer is a few bytes.
+- `.htaccess` turns on compression and lets browsers keep the rules data, PeerJS and
+  map pictures, so a second visit loads in a fraction of the time. Upload `.htaccess`
+  too (it's a hidden file).
 - If your hosting doesn't use `.htaccess` rewrites, nothing to do: the page notices and
   talks to `api.php` directly.
 - Prefer one shared table password instead of accounts? In `config.php` set

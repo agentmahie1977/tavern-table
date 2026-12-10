@@ -252,6 +252,8 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
   transition: transform 0.22s ease; touch-action: none; cursor: pointer;
 }
 .tok.dragging, .tok.remote { transition: none; }
+/* shared hosting: someone else's drag arrives a few times a second; glide between the points */
+.polled .tok.remote { transition: transform 0.3s linear; }
 .tok.dragging { z-index: 5; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)); }
 .tok-disc {
   width: 86%; height: 86%; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
@@ -1853,14 +1855,48 @@ const Core = (() => {
       const maxCells = Math.ceil(ft / 5) + Math.max(1, Math.round(tok.size || 1));
       const baseC = Math.floor((cx - ox) / g);
       const baseR = Math.floor((cy - oy) / g);
+      // one row of square centers at a time: where the sight polygon's edges cross that row, sorted,
+      // so each square is a binary search instead of a walk around the whole polygon (same even-odd test as inPolygon)
+      const rowCross = new Map();
+      const crossings = (py) => {
+        let xs = rowCross.get(py);
+        if (xs) return xs;
+        xs = [];
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const xi = poly[i][0];
+          const yi = poly[i][1];
+          const xj = poly[j][0];
+          const yj = poly[j][1];
+          if ((yi > py) !== (yj > py)) xs.push(((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi);
+        }
+        xs.sort((a, b) => a - b);
+        rowCross.set(py, xs);
+        return xs;
+      };
+      const inPoly = (px, py) => {
+        const b = poly.bbox;
+        if (b && (px < b[0] || px > b[2] || py < b[1] || py > b[3])) return false;
+        const xs = crossings(py);
+        // how many crossings lie to the right of px (px < x): odd means inside
+        let lo = 0;
+        let hi = xs.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (xs[mid] <= px) lo = mid + 1;
+          else hi = mid;
+        }
+        return (xs.length - lo) % 2 === 1;
+      };
       for (let dc = -maxCells; dc <= maxCells; dc++) {
         for (let dr = -maxCells; dr <= maxCells; dr++) {
           const c = baseC + dc;
           const r = baseR + dr;
           const key = c + ',' + r;
           if (seen.has(key)) continue;
-          if (tCells.reduce((best, [tc, tr]) => Math.min(best, distanceFt(c - tc, r - tr, rule)), Infinity) > ft) continue;
-          if (poly && !inPolygon(poly, ox + (c + 0.5) * g, oy + (r + 0.5) * g)) continue;
+          let best = Infinity;
+          for (let k = 0; k < tCells.length && best > ft; k++) best = Math.min(best, distanceFt(c - tCells[k][0], r - tCells[k][1], rule));
+          if (best > ft) continue;
+          if (poly && !inPoly(ox + (c + 0.5) * g, oy + (r + 0.5) * g)) continue;
           seen.add(key);
           out.push([c, r]);
         }
@@ -2041,6 +2077,9 @@ const Store = (() => {
     }
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // tools/build.py puts a hash of data/ and vendor/ here: their addresses change when they do, so browsers may keep them
+  const BUILD_V = 'a3bcb9ecc4c3';
+  const versioned = (u) => (/^[0-9a-f]{6,40}$/.test(BUILD_V) ? u + '?v=' + BUILD_V : u);
   const PALETTE = ['#e0a43a', '#5fb2d9', '#d9675f', '#7cc576', '#b98ee0', '#e88fb8', '#62c7b5', '#d9c25f', '#8c9de8', '#e08a4f'];
   function colorFor(key) {
     let h = 0;
@@ -2067,8 +2106,26 @@ const Store = (() => {
   // Documents plus collection/doc watchers; shared by the solo and self-hosted backends
   function mirror() {
     const docs = new Map();
+    const byCol = new Map(); // collection -> Map(id -> doc), so a listing doesn't walk every document
     const watchers = new Set();
     const colOf = (p) => p.slice(0, p.lastIndexOf('/'));
+    // every change to docs goes through these three, which keep byCol in step
+    function set(p, d) {
+      docs.set(p, d);
+      const col = colOf(p);
+      let m = byCol.get(col);
+      if (!m) byCol.set(col, (m = new Map()));
+      m.set(p.slice(col.length + 1), d);
+    }
+    function del(p) {
+      docs.delete(p);
+      const m = byCol.get(colOf(p));
+      if (m) m.delete(p.slice(p.lastIndexOf('/') + 1));
+    }
+    function clear() {
+      docs.clear();
+      byCol.clear();
+    }
     function notify(path) {
       const col = colOf(path);
       watchers.forEach((w) => {
@@ -2076,11 +2133,11 @@ const Store = (() => {
       });
     }
     const notifyAll = () => watchers.forEach((w) => w.fire());
+    const ids = (col) => [...(byCol.get(col) || new Map()).keys()];
     function list(col, opts) {
       let arr = [];
-      docs.forEach((d, p) => {
-        if (colOf(p) === col) arr.push({ id: p.slice(col.length + 1), raw: d });
-      });
+      const m = byCol.get(col);
+      if (m) m.forEach((d, id) => arr.push({ id, raw: d }));
       if (opts && opts.orderBy) {
         const f = opts.orderBy;
         const dir = opts.dir === 'desc' ? -1 : 1;
@@ -2106,7 +2163,7 @@ const Store = (() => {
         watchers.delete(w);
       };
     }
-    return { docs, notify, notifyAll, list, watcher };
+    return { docs, set, del, clear, ids, notify, notifyAll, list, watcher };
   }
 
   /* -------------------------------------------- local stand-in backend */
@@ -2116,7 +2173,7 @@ const Store = (() => {
     const docs = M.docs;
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) Object.entries(JSON.parse(raw)).forEach(([p, d]) => docs.set(p, Object.freeze(d)));
+      if (raw) Object.entries(JSON.parse(raw)).forEach(([p, d]) => M.set(p, Object.freeze(d)));
     } catch (e) { /* ignore */ }
     let bc = null;
     try {
@@ -2163,8 +2220,8 @@ const Store = (() => {
       };
     })();
     function put(path, data) {
-      if (data === null) docs.delete(path);
-      else docs.set(path, Object.freeze(clone(data)));
+      if (data === null) M.del(path);
+      else M.set(path, Object.freeze(clone(data)));
       if (!path.startsWith('mapchunks/')) persist();
       else if (data === null) idb.del(path);
       else idb.put(path, docs.get(path));
@@ -2173,8 +2230,8 @@ const Store = (() => {
     if (bc) bc.onmessage = (ev) => {
       const m = ev.data;
       if (!m || m.t !== 'w') return;
-      if (m.d === null) docs.delete(m.p);
-      else docs.set(m.p, Object.freeze(m.d));
+      if (m.d === null) M.del(m.p);
+      else M.set(m.p, Object.freeze(m.d));
       M.notify(m.p);
     };
     function write(path, data) {
@@ -2193,6 +2250,7 @@ const Store = (() => {
         return o;
       },
       peek: (p) => (docs.has(p) ? docs.get(p) : null),
+      ids: (col) => M.ids(col),
       watchCol(col, opts, cb) {
         return M.watcher('col', col, () => cb(M.list(col, opts), { fromCache: false }));
       },
@@ -2215,7 +2273,7 @@ const Store = (() => {
         if (!path.startsWith('mapchunks/')) return null;
         const d = await idb.get(path);
         if (!d) return null;
-        docs.set(path, Object.freeze(d));
+        M.set(path, Object.freeze(d));
         return docs.get(path);
       },
     };
@@ -2237,6 +2295,7 @@ const Store = (() => {
         return o;
       },
       peek: (p) => pick(p).peek(p),
+      ids: (col) => pick(col).ids(col),
       watchCol: (col, opts, cb, onErr) => pick(col).watchCol(col, opts, cb, onErr),
       watchDoc: (p, cb, onErr) => pick(p).watchDoc(p, cb, onErr),
       set: (p, d) => pick(p).set(p, d),
@@ -2271,15 +2330,19 @@ const Store = (() => {
     if (!/^https?:$/.test(location.protocol)) return null;
     if (/\.github\.io$/.test(location.hostname)) return null; // GitHub Pages can't run the table server: skip the check
     let key = LS.get('tt.key', '') || '';
+    // a host without mod_rewrite answers at api.php?r=…: remembered, so the next visit asks there first
+    const php0 = LS.get('tt.apiPhp', false) === true;
+    apiPhp = php0;
     let r = await get('?key=' + encodeURIComponent(key));
     if (!r) {
-      apiPhp = true;
+      apiPhp = !php0;
       r = await get('?key=' + encodeURIComponent(key));
       if (!r) {
         apiPhp = false;
         return null;
       }
     }
+    if (apiPhp !== php0) LS.set('tt.apiPhp', apiPhp || null);
     if (r.j.error) {
       // shared hosting that isn't set up yet (no SQLite, data folder not writable)
       toastWarn('The table server needs attention: ' + r.j.error);
@@ -2432,10 +2495,10 @@ const Store = (() => {
       if (!r.ok) throw { code: j.code || (r.status === 401 ? 'revoked' : r.status === 403 ? 'permission_denied' : r.status === 413 ? 'quota_exceeded' : 'unavailable'), message: j.message || 'HTTP ' + r.status };
       return j;
     };
-    conn.getJson = async (url) => {
+    conn.getJson = async (url, keep) => {
       let r;
       try {
-        r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: 'no-store' });
+        r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
         throw { code: 'unavailable' };
       }
@@ -2455,7 +2518,8 @@ const Store = (() => {
       const a = apiUrl(u);
       return a + (a.includes('?') ? '&' : '?') + q.slice(1);
     };
-    const conn = { peer: null, owner: false, ready: false, live: false, poll: true, onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
+    // presence (drags, rulers) goes up at most every ~200 ms: the others only see it when they poll anyway
+    const conn = { peer: null, owner: false, ready: false, live: false, poll: true, presenceMs: Math.max(150, Math.min(400, Math.round(o.fast / 3))), onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
     let first = null;
     conn.firstHello = new Promise((res) => (first = res));
     let seq = 0;
@@ -2464,8 +2528,10 @@ const Store = (() => {
     let busy = false;
     let again = false;
     let timer = 0;
+    let due = 0; // when the next poll is planned
+    let started = 0; // when the last poll went out
     let fails = 0;
-    let active = 0; // last time something changed
+    let active = 0; // last time something changed (here or at the table)
     const setLive = (v) => {
       if (conn.live === v) return;
       conn.live = v;
@@ -2475,10 +2541,13 @@ const Store = (() => {
       if (fails) return Math.min(10000, 1000 * 2 ** Math.min(fails - 1, 4));
       if (document.hidden) return Math.max(o.hidden, 1000);
       if (o.wait > 0) return 60; // the server holds the request until there is news
-      return Date.now() - active < 15000 ? o.fast : o.slow;
+      // busy: fast; quiet: slow; nothing at all for two minutes: slower still (a touch on this page wakes it at once)
+      const quiet = Date.now() - active;
+      return quiet < 15000 ? o.fast : quiet < 120000 ? o.slow : Math.max(o.slow, Math.min(2 * o.slow, 4000));
     };
     const schedule = (ms) => {
       clearTimeout(timer);
+      due = Date.now() + ms;
       timer = setTimeout(tick, ms);
     };
     async function tick() {
@@ -2489,9 +2558,11 @@ const Store = (() => {
       busy = true;
       again = false;
       clearTimeout(timer);
+      started = Date.now();
       let ok = false;
       try {
-        const r = await fetch(U('api/poll') + '&since=' + seq + '&ps=' + pseq + (conn.peer ? '&peer=' + encodeURIComponent(conn.peer) : ''), { cache: 'no-store' });
+        // pv=2: the server leaves out the list of people when it hasn't changed
+        const r = await fetch(U('api/poll') + '&since=' + seq + '&ps=' + pseq + '&pv=2' + (conn.peer ? '&peer=' + encodeURIComponent(conn.peer) : ''), { cache: 'no-store' });
         if (r.status === 401 && conn.accounts) signedOut();
         const m = r.ok ? await r.json() : null;
         if (m && typeof m.seq === 'number') {
@@ -2514,21 +2585,31 @@ const Store = (() => {
           }
           seq = m.seq;
           pseq = typeof m.pseq === 'number' ? m.pseq : pseq;
-          const ps = JSON.stringify(m.peers || []);
-          if (ps !== lastPeers) {
-            lastPeers = ps;
-            active = Date.now();
-            if (conn.onPeers) conn.onPeers(m.peers || []);
+          if (Array.isArray(m.peers)) {
+            const ps = JSON.stringify(m.peers);
+            if (ps !== lastPeers) {
+              lastPeers = ps;
+              active = Date.now();
+              if (conn.onPeers) conn.onPeers(m.peers);
+            }
           }
         }
       } catch (e) { /* offline for now */ }
       fails = ok ? 0 : fails + 1;
-      setLive(ok);
+      // one failed poll (a busy host) isn't worth a "Reconnecting…" flash: two in a row are
+      if (ok || fails >= 2 || !conn.ready) setLive(ok);
       busy = false;
       schedule(again ? 0 : nextDelay());
     }
     conn.pollNow = () => schedule(0);
     document.addEventListener('visibilitychange', () => !document.hidden && schedule(0));
+    // someone touching this page wants it fresh: ask now if the next poll is a while off
+    const wake = () => {
+      const now = Date.now();
+      active = now;
+      if (!busy && !fails && due - now > o.fast) schedule(Math.max(0, started + 250 - now));
+    };
+    ['pointerdown', 'keydown', 'wheel'].forEach((ev) => addEventListener(ev, wake, { capture: true, passive: true }));
     addEventListener('pagehide', () => {
       if (conn.peer) fetch(U('api/leave'), { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ peer: conn.peer }) }).catch(() => {});
     });
@@ -2576,10 +2657,10 @@ const Store = (() => {
       }
       return j;
     };
-    conn.getJson = async (url) => {
+    conn.getJson = async (url, keep) => {
       let r;
       try {
-        r = await fetch(U(url), { cache: 'no-store' });
+        r = await fetch(U(url), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
         throw { code: 'unavailable' };
       }
@@ -2594,20 +2675,21 @@ const Store = (() => {
     const M = mirror();
     const docs = M.docs;
     conn.onSnap = (all) => {
-      docs.clear();
-      for (const p in all) docs.set(p, Object.freeze(all[p]));
+      M.clear();
+      for (const p in all) M.set(p, Object.freeze(all[p]));
       M.notifyAll();
     };
     conn.onDoc = (m) => {
       if (!m || typeof m.p !== 'string') return;
-      if (m.d === null || m.d === undefined) docs.delete(m.p);
-      else docs.set(m.p, Object.freeze(m.d));
+      if (m.d === null || m.d === undefined) M.del(m.p);
+      else M.set(m.p, Object.freeze(m.d));
       M.notify(m.p);
     };
     // until the first snapshot arrives, listeners hear nothing (so nothing counts as loaded)
     const when = (fn) => () => conn.ready && fn();
     return {
       kind: 'server',
+      ids: (col) => M.ids(col),
       watchCol(col, opts, cb) {
         return M.watcher('col', col, when(() => cb(M.list(col, opts), { fromCache: false })));
       },
@@ -2619,7 +2701,8 @@ const Store = (() => {
       del: (path) => conn.post('api/write', { t: 'del', p: path }),
       async get(path) {
         if (docs.has(path)) return docs.get(path);
-        const j = await conn.getJson('api/doc?p=' + encodeURIComponent(path));
+        // a map piece never changes, so the browser may answer from its cache
+        const j = await conn.getJson('api/doc?p=' + encodeURIComponent(path), path.startsWith('mapchunks/'));
         return j && j.d ? j.d : null;
       },
     };
@@ -2635,7 +2718,8 @@ const Store = (() => {
       }));
       fns.forEach((fn) => fn({ peers, joined: [], left: [], updated: [] }));
     };
-    // drags send many updates: batch them, at most one request per 60 ms
+    // drags send many updates: batch them, at most one request per 60 ms (polling: see pollConn)
+    const every = conn.presenceMs || 60;
     let pending = null;
     let timer = 0;
     function flush() {
@@ -2658,7 +2742,7 @@ const Store = (() => {
           else mine[k] = patch[k];
         }
         pending = Object.assign(pending || {}, patch);
-        if (!timer) timer = setTimeout(flush, 60);
+        if (!timer) timer = setTimeout(flush, every);
       },
       peers: () => peers,
       onPeers(fn) {
@@ -2787,7 +2871,7 @@ const Store = (() => {
     if (!peerLib) peerLib = new Promise((res, rej) => {
       if (window.Peer) return res(window.Peer);
       const s = document.createElement('script');
-      s.src = 'vendor/peerjs.min.js';
+      s.src = versioned('vendor/peerjs.min.js');
       s.onload = () => (window.Peer ? res(window.Peer) : rej(new Error('PeerJS did not load')));
       s.onerror = () => rej(new Error('PeerJS did not load'));
       document.head.appendChild(s);
@@ -3393,7 +3477,7 @@ const Store = (() => {
   const DATA = {};
   function loadData(name) {
     if (!DATA[name]) {
-      DATA[name] = fetch('data/' + name + '.json').then((r) => {
+      DATA[name] = fetch(versioned('data/' + name + '.json')).then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       }).then((d) => {
@@ -3464,6 +3548,13 @@ const Store = (() => {
     try {
       const n = scene.chunks || 0;
       const parts = new Array(n);
+      const bytes = new Array(n); // each piece decoded as it arrives (pieces are whole base64 quads)
+      const decode = (b64) => {
+        const bin = atob(b64);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      };
       let next = 0;
       let done = 0;
       const worker = async () => {
@@ -3479,17 +3570,20 @@ const Store = (() => {
           }
           if (!d || typeof d.d !== 'string') throw new Error('missing map piece ' + i);
           parts[i] = d.d;
+          if (d.d.length % 4 === 0) {
+            try {
+              bytes[i] = decode(d.d);
+            } catch (e) { /* decoded with the rest below */ }
+          }
           done++;
           entry.progress = done / n;
           emit('maps');
         }
       };
-      await Promise.all([worker(), worker(), worker()]);
-      const b64 = parts.join('');
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      entry.url = URL.createObjectURL(new Blob([bytes], { type: scene.mime || 'image/jpeg' }));
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      // pieces that couldn't be decoded on their own (not whole quads): the joined text in one go
+      const blobParts = bytes.every(Boolean) ? bytes : [decode(parts.join(''))];
+      entry.url = URL.createObjectURL(new Blob(blobParts, { type: scene.mime || 'image/jpeg' }));
       entry.status = 'ready';
     } catch (e) {
       console.warn('map load failed', e);
@@ -3717,8 +3811,14 @@ const Store = (() => {
     },
     partyPatch: (id, patch) => W.upd('party/' + id, patch),
     partyDel: (id) => W.del('party/' + id),
+    // the whole log, not just the entries on screen (the log listens to the newest 80 only)
     async clearLog() {
-      for (const e of S.log) W.del('log/' + e.id);
+      const ids = new Set(S.log.map((e) => e.id));
+      try {
+        if (S.backend.ids) S.backend.ids('log').forEach((id) => ids.add(id));
+        else if (S.backend.col) (await S.backend.col('log').get()).docs.forEach((d) => d.exists !== false && ids.add(d.id));
+      } catch (e) { /* the ones on screen at least */ }
+      for (const id of ids) W.del('log/' + id);
     },
     async pruneLog() {
       // keep the log from growing without bound: drop entries older than 10 days
@@ -3762,11 +3862,13 @@ const Store = (() => {
     const found = !cl && !opts.forceLocal ? await findServer() : null;
     if (found && found.refused) toastWarn('No password, so this is solo mode on this device only. Reload to try again.');
     if (found && !found.refused) {
-      // a campaign that no longer exists on this server: back to the main one
-      try {
-        const r = await fetch(apiUrl('api/campaigns?key=' + encodeURIComponent(found.key))).then((x) => x.json());
-        if (S.camp !== 'main' && !(r.campaigns || []).some((c) => c.id === S.camp)) S.camp = 'main';
-      } catch (e) { /* keep the choice */ }
+      // a campaign that no longer exists on this server: back to the main one (main always exists)
+      if (S.camp !== 'main') {
+        try {
+          const r = await fetch(apiUrl('api/campaigns?key=' + encodeURIComponent(found.key)), { cache: 'no-store' }).then((x) => x.json());
+          if (!(r.campaigns || []).some((c) => c.id === S.camp)) S.camp = 'main';
+        } catch (e) { /* keep the choice */ }
+      }
       // shared web hosting asks for news (polling); server.js pushes it over a live stream
       const conn = found.hello && found.hello.transport === 'poll' ? pollConn(found.key, S.camp, found.hello.poll) : serverConn(found.key, S.camp);
       conn.accounts = !!found.accounts;
@@ -4672,11 +4774,19 @@ const Board = (() => {
   /* ---------------------------------------------------- fog of war */
   // walls are [x1,y1,x2,y2] in map pixels on the scene; fog settings in scene.fog
   let wallsFor = null;
+  let wallsKey = '';
   let wallsList = [];
+  // the same list while the walls stay the same, even when other parts of the scene change
+  // (the explored area saved every few moves): sight is only worked out again when it must be
   function sceneWalls() {
     if (wallsFor !== scene) {
       wallsFor = scene;
-      wallsList = (Array.isArray(scene && scene.walls) ? scene.walls : []).filter((w) => Array.isArray(w) && w.length === 4 && w.every((v) => Number.isFinite(Number(v)))).map((w) => w.map(Number));
+      const raw = Array.isArray(scene && scene.walls) ? scene.walls : [];
+      const key = raw.length + ':' + raw.join(';');
+      if (key !== wallsKey) {
+        wallsKey = key;
+        wallsList = raw.filter((w) => Array.isArray(w) && w.length === 4 && w.every((v) => Number.isFinite(Number(v)))).map((w) => w.map(Number));
+      }
     }
     return wallsList;
   }
@@ -4759,19 +4869,25 @@ const Board = (() => {
     fogCanvas.style.width = cols * g + 'px';
     fogCanvas.style.height = rows * g + 'px';
     const cx = fogCanvas.getContext('2d');
-    cx.clearRect(0, 0, cols, rows);
-    // players: black where unexplored, dim where explored; the DM: a light shade where players can't see
-    const unseen = S.dm ? 'rgba(10,14,20,0.35)' : 'rgb(8,10,12)';
-    const remembered = S.dm ? 'rgba(10,14,20,0.18)' : 'rgba(8,10,12,0.6)';
-    for (const [style, wantExplored] of [[unseen, false], [remembered, true]]) {
-      cx.fillStyle = style;
+    // players: black where unexplored, dim where explored; the DM: a light shade where players can't see.
+    // One pixel per square, written in one go.
+    const unseen = S.dm ? [10, 14, 20, 89] : [8, 10, 12, 255];
+    const remembered = S.dm ? [10, 14, 20, 46] : [8, 10, 12, 153];
+    const img = cx.createImageData(cols, rows);
+    const px = img.data;
+    for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        for (let r = 0; r < rows; r++) {
-          const k = c + c0 + ',' + (r + r0);
-          if (!fog.visible[k] && !!fog.explored[k] === wantExplored) cx.fillRect(c, r, 1, 1);
-        }
+        const k = c + c0 + ',' + (r + r0);
+        if (fog.visible[k]) continue;
+        const col = fog.explored[k] ? remembered : unseen;
+        const i = (r * cols + c) * 4;
+        px[i] = col[0];
+        px[i + 1] = col[1];
+        px[i + 2] = col[2];
+        px[i + 3] = col[3];
       }
     }
+    cx.putImageData(img, 0, 0);
   }
   function sceneTokens() {
     const out = [];
@@ -4873,6 +4989,7 @@ const Board = (() => {
       el.style.width = el.style.height = s * grid.size + 'px';
       el.style.setProperty('--s', String(s));
       const down = info.max && info.hp != null && info.hp <= 0;
+      if (remote && S.conn && S.conn.poll && !root.classList.contains('polled')) root.classList.add('polled');
       el.className = 'tok kind-' + (t.kind || 'npc') + (sel === t.id ? ' is-sel' : '') + (turn === t.id ? ' is-turn' : '') + (t.hidden ? ' is-hidden' : '') +
         (down ? ' is-down' : '') + (size < 1 ? ' small-disc' : '') + (canMove(t) ? '' : ' no-move') + (remote ? ' remote' : '') + (dragging ? ' dragging' : '');
       const disc = el.firstChild;
@@ -5434,10 +5551,7 @@ const Board = (() => {
           const t = Math.max(0, Math.min(1, ((px - a) * (c - a) + (py - b) * (d - b)) / L));
           return Math.hypot(px - (a + t * (c - a)), py - (b + t * (d - b))) < near;
         });
-        if (i >= 0) {
-          walls.splice(i, 1);
-          Store.Act.patchScene(sceneId, { walls });
-        }
+        if (i >= 0) Store.Act.patchScene(sceneId, { walls: walls.filter((w, k) => k !== i) });
       } else if (walls.length < 600) Store.Act.patchScene(sceneId, { walls: walls.concat([[x1, y1, x2, y2].map((v) => Math.round(v * 10) / 10)]) });
       wallDraft = null;
       renderFx();
@@ -5805,8 +5919,15 @@ const UI = (() => {
 
   /* ------------------------------------------------------ html utils */
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const raw = (s) => ({ __html: String(s) });
-  const val = (v) => (v == null || v === false ? '' : Array.isArray(v) ? v.map(val).join('') : v.__html !== undefined ? v.__html : esc(v));
+  // trusted markup is a Raw; a plain object from shared data that merely has an __html key is escaped like any other text
+  class Raw {
+    constructor(s) {
+      this.__html = String(s);
+    }
+  }
+  const raw = (s) => new Raw(s);
+  const listOf = (v) => (Array.isArray(v) ? v : []);
+  const val = (v) => (v == null || v === false ? '' : Array.isArray(v) ? v.map(val).join('') : v instanceof Raw ? v.__html : esc(v));
   function html(strings, ...vals) {
     let out = strings[0];
     for (let i = 0; i < vals.length; i++) out += val(vals[i]) + strings[i + 1];
@@ -5910,7 +6031,7 @@ const UI = (() => {
     main.append(who, lbl);
     const tot = document.createElement('div');
     tot.className = 't-total';
-    tot.textContent = (entry.rolls || []).map((r) => r.t).join(' · ');
+    tot.textContent = listOf(entry.rolls).map((r) => (r && r.t != null ? r.t : '')).join(' · ');
     node.append(main, tot);
     toast('', null, { node, color: safeColor(entry.col) || undefined });
   }
@@ -5954,7 +6075,7 @@ const UI = (() => {
       const draw = () => {
         if (Sheet.cur !== cur) return;
         const h = o.render();
-        const s = h && h.__html !== undefined ? h.__html : String(h || '');
+        const s = h instanceof Raw ? h.__html : String(h || '');
         if (s === cur.last) return;
         cur.last = s;
         const [fid, caret] = focusInfo(body);
@@ -6282,16 +6403,29 @@ const UI = (() => {
     return html`<div class="coins">${COINS.map(([k, n]) => html`<label class="coin"><span>${k}</span><input type="number" id="${prefix}-${k}" data-coin="${k}" value="${cleanQty(c[k])}" min="0" max="9999" inputmode="numeric" aria-label="${n} pieces" ${edit ? '' : 'readonly'}></label>`)}</div>`;
   }
   // Common adventuring gear from the SRD 5.1 equipment chapter (names only). Suggestions, not limits: any text can be added.
-  const GEAR_NAMES = ["Abacus", "Acid (vial)", "Alchemist's fire (flask)", "Antitoxin (vial)", "Arrows (20)", "Backpack", "Ball bearings (bag of 1,000)", "Barrel", "Basket", "Bedroll", "Bell", "Blanket", "Block and tackle", "Blowgun needles (50)", "Book", "Bottle (glass)", "Bucket", "Caltrops (bag of 20)", "Candle", "Case (crossbow bolt)", "Case (map or scroll)", "Chain (10 feet)", "Chalk (1 piece)", "Chest", "Climber's kit", "Clothes (common)", "Clothes (costume)", "Clothes (fine)", "Clothes (traveler's)", "Component pouch", "Crossbow bolts (20)", "Crowbar", "Dice set", "Disguise kit", "Dragonchess set", "Druidic focus", "Fishing tackle", "Flask", "Forgery kit", "Grappling hook", "Hammer", "Hammer (sledge)", "Healer's kit", "Herbalism kit", "Holy symbol", "Holy water (flask)", "Hourglass", "Hunting trap", "Ink (1 ounce bottle)", "Ink pen", "Jug", "Ladder (10-foot)", "Lamp", "Lantern (bullseye)", "Lantern (hooded)", "Lock", "Magnifying glass", "Manacles", "Mess kit", "Mirror (steel)", "Navigator's tools", "Oil (flask)", "Paper (one sheet)", "Parchment (one sheet)", "Perfume (vial)", "Pick (miner's)", "Piton", "Playing card set", "Poison (basic vial)", "Poisoner's kit", "Pole (10-foot)", "Pot (iron)", "Potion of healing", "Potion of greater healing", "Potion of superior healing", "Potion of supreme healing", "Pouch", "Quiver", "Ram (portable)", "Rations (1 day)", "Robes", "Rope (hempen", "50 feet)", "Rope (silk", "50 feet)", "Sack", "Scale (merchant's)", "Sealing wax", "Shovel", "Signal whistle", "Signet ring", "Sling bullets (20)", "Soap", "Spellbook", "Spike (iron)", "Spyglass", "Tent (two-person)", "Thieves' tools", "Tinderbox", "Torch", "Vial", "Waterskin", "Whetstone", "Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools", "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools", "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools", "Bagpipes", "Drum", "Dulcimer", "Flute", "Lute", "Lyre", "Horn", "Pan flute", "Shawm", "Viol", "Burglar's pack", "Diplomat's pack", "Dungeoneer's pack", "Entertainer's pack", "Explorer's pack", "Priest's pack", "Scholar's pack", "Camel", "Donkey", "Mule", "Draft horse", "Riding horse", "Warhorse", "Pony", "Mastiff", "Elephant", "Saddle (riding)", "Saddle (pack)", "Saddlebags", "Barding", "Carriage", "Cart", "Chariot", "Sled", "Wagon", "Rowboat", "Keelboat", "Sailing ship", "Galley", "Longship", "Warship", "Flour (1 pound)", "Wheat (1 pound)", "Salt (1 pound)", "Iron (1 pound)", "Copper (1 pound)", "Silver (1 pound)", "Gold (1 pound)", "Platinum (1 pound)", "Ginger (1 pound)", "Cinnamon (1 pound)", "Pepper (1 pound)", "Cloves (1 pound)", "Chicken", "Goat", "Pig", "Sheep", "Cow", "Ox", "Linen (1 square yard)", "Cotton cloth (1 square yard)", "Silk (1 square yard)", "Ale (gallon)", "Wine (common", "pitcher)", "Wine (fine", "bottle)", "Meat (chunk)", "Bread (loaf)", "Cheese (hunk)"];
+  const GEAR_NAMES = ["Abacus", "Acid (vial)", "Alchemist's fire (flask)", "Antitoxin (vial)", "Arrows (20)", "Backpack", "Ball bearings (bag of 1,000)", "Barrel", "Basket", "Bedroll", "Bell", "Blanket", "Block and tackle", "Blowgun needles (50)", "Book", "Bottle (glass)", "Bucket", "Caltrops (bag of 20)", "Candle", "Case (crossbow bolt)", "Case (map or scroll)", "Chain (10 feet)", "Chalk (1 piece)", "Chest", "Climber's kit", "Clothes (common)", "Clothes (costume)", "Clothes (fine)", "Clothes (traveler's)", "Component pouch", "Crossbow bolts (20)", "Crowbar", "Dice set", "Disguise kit", "Dragonchess set", "Druidic focus", "Fishing tackle", "Flask", "Forgery kit", "Grappling hook", "Hammer", "Hammer (sledge)", "Healer's kit", "Herbalism kit", "Holy symbol", "Holy water (flask)", "Hourglass", "Hunting trap", "Ink (1 ounce bottle)", "Ink pen", "Jug", "Ladder (10-foot)", "Lamp", "Lantern (bullseye)", "Lantern (hooded)", "Lock", "Magnifying glass", "Manacles", "Mess kit", "Mirror (steel)", "Navigator's tools", "Oil (flask)", "Paper (one sheet)", "Parchment (one sheet)", "Perfume (vial)", "Pick (miner's)", "Piton", "Playing card set", "Poison (basic vial)", "Poisoner's kit", "Pole (10-foot)", "Pot (iron)", "Potion of healing", "Potion of greater healing", "Potion of superior healing", "Potion of supreme healing", "Pouch", "Quiver", "Ram (portable)", "Rations (1 day)", "Robes", "Rope (hempen, 50 feet)", "Rope (silk, 50 feet)", "Sack", "Scale (merchant's)", "Sealing wax", "Shovel", "Signal whistle", "Signet ring", "Sling bullets (20)", "Soap", "Spellbook", "Spike (iron)", "Spyglass", "Tent (two-person)", "Thieves' tools", "Tinderbox", "Torch", "Vial", "Waterskin", "Whetstone", "Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools", "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools", "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools", "Bagpipes", "Drum", "Dulcimer", "Flute", "Lute", "Lyre", "Horn", "Pan flute", "Shawm", "Viol", "Burglar's pack", "Diplomat's pack", "Dungeoneer's pack", "Entertainer's pack", "Explorer's pack", "Priest's pack", "Scholar's pack", "Camel", "Donkey", "Mule", "Draft horse", "Riding horse", "Warhorse", "Pony", "Mastiff", "Elephant", "Saddle (riding)", "Saddle (pack)", "Saddlebags", "Barding", "Carriage", "Cart", "Chariot", "Sled", "Wagon", "Rowboat", "Keelboat", "Sailing ship", "Galley", "Longship", "Warship", "Flour (1 pound)", "Wheat (1 pound)", "Salt (1 pound)", "Iron (1 pound)", "Copper (1 pound)", "Silver (1 pound)", "Gold (1 pound)", "Platinum (1 pound)", "Ginger (1 pound)", "Cinnamon (1 pound)", "Pepper (1 pound)", "Cloves (1 pound)", "Chicken", "Goat", "Pig", "Sheep", "Cow", "Ox", "Linen (1 square yard)", "Cotton cloth (1 square yard)", "Silk (1 square yard)", "Ale (gallon)", "Wine (common, pitcher)", "Wine (fine, bottle)", "Meat (chunk)", "Bread (loaf)", "Cheese (hunk)"];
+  // The item-name suggestions live in one <datalist> outside the panels, filled when the rules or the
+  // homebrew items change, instead of ~250 <option>s inside every redraw of a hero sheet or the party card.
+  const itemNamesFor = { rules: null, hb: null };
   function itemSuggestions() {
     const R = D.rules;
+    if (itemNamesFor.rules === R && itemNamesFor.hb === S.hb && document.getElementById('itemNames')) return '';
+    itemNamesFor.rules = R;
+    itemNamesFor.hb = S.hb;
     const names = new Set(GEAR_NAMES);
     if (R) {
       Object.values(R.weapons).forEach((w) => names.add(w.n));
       Object.values(R.armor).forEach((a) => names.add(a.n));
     }
     S.hb.forEach((f) => f.kind === 'item' && f.name && names.add(f.name));
-    return html`<datalist id="itemNames">${[...names].sort().map((n) => html`<option value="${n}"></option>`)}</datalist>`;
+    let dl = document.getElementById('itemNames');
+    if (!dl) {
+      dl = document.createElement('datalist');
+      dl.id = 'itemNames';
+      document.body.appendChild(dl);
+    }
+    setHTML(dl, html`${[...names].sort().map((n) => html`<option value="${n}"></option>`)}`);
+    return '';
   }
   function itemRow(it, i, edit, scope, attunedCount) {
     const magic = it.hb && S.hb.get(it.hb);
@@ -8447,13 +8581,15 @@ const UI = (() => {
 
   /* ================================================== DICE + LOG */
   const Dice = { mode: 'normal', expr: '' };
+  // log entries come from everyone's browsers: anything that isn't the expected shape is skipped, never fatal
   function partsHtml(p) {
-    return (p || []).map((x, i) => {
+    return listOf(p).map((x, i) => {
+      if (!x || typeof x !== 'object') return '';
       const sg = x.s < 0 ? ' − ' : i ? ' + ' : '';
       if (x.v !== undefined) return sg + x.v;
-      const dropped = new Set(x.x || []);
-      const dice = (x.r || []).map((v, k) => (dropped.has(k) ? `<s>${esc(v)}</s>` : esc(v))).join(', ');
-      return html`${sg}${(x.r || []).length}d${x.d} (${raw(dice)})`;
+      const dropped = new Set(listOf(x.x));
+      const dice = listOf(x.r).map((v, k) => (dropped.has(k) ? `<s>${esc(v)}</s>` : esc(v))).join(', ');
+      return html`${sg}${listOf(x.r).length}d${x.d} (${raw(dice)})`;
     });
   }
   function entryHtml(e) {
@@ -8462,9 +8598,9 @@ const UI = (() => {
     const when = isNaN(time) ? '' : time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     if (e.kind === 'chat') return html`<div class="entry" style="--c:${col}"><div><div class="who"><b>${e.who || 'Someone'}</b><span>${when}</span></div><div class="chat">${e.text || ''}</div></div></div>`;
     if (e.kind === 'sys') return html`<div class="entry sys" style="--c:${col}"><div><div class="who"><span>${when}</span></div><div class="lbl">${e.label || ''}</div></div></div>`;
-    const rolls = (e.rolls || []).map((r) => {
+    const rolls = listOf(e.rolls).filter((r) => r && typeof r === 'object').map((r) => {
       const cls = r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : '';
-      return html`<div><div class="small muted">${r.l || ''}${r.ty ? ` · ${r.ty.toLowerCase()}` : ''}${r.nat === 20 ? ' · natural 20' : r.nat === 1 ? ' · natural 1' : ''}</div><div class="tot ${cls}">${r.t}</div><div class="det">${r.e} = ${partsHtml(r.p)}</div></div>`;
+      return html`<div><div class="small muted">${r.l || ''}${r.ty ? ` · ${String(r.ty).toLowerCase()}` : ''}${r.nat === 20 ? ' · natural 20' : r.nat === 1 ? ' · natural 1' : ''}</div><div class="tot ${cls}">${r.t}</div><div class="det">${r.e} = ${partsHtml(r.p)}</div></div>`;
     });
     return html`<div class="entry ${e.priv ? 'priv' : ''}" style="--c:${col}"><div><div class="who"><b>${e.who || 'Someone'}</b><span>${when}${e.priv ? ' · hidden from players' : ''}</span></div><div class="lbl">${e.label || 'Roll'}</div><div class="res">${rolls}</div></div></div>`;
   }

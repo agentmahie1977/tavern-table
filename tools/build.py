@@ -16,6 +16,16 @@ out = head + "<style>\n" + read("style.css") + "\n</style>\n" + read("body.html"
 for name in ["core.js", "store.js", "map.js", "ui.js", "main.js"]:
     out += f"\n/* ---- {name} ---- */\n" + read(name)
 out += "\n</script>\n"
+# data/*.json and vendor/ are asked for as <file>?v=<hash of their contents>, so a web server
+# may let browsers keep them for good (php/.htaccess does): new contents, new address
+import hashlib
+hv = hashlib.sha1()
+for n in ["data/rules.json", "data/spells.json", "data/monsters.json", "data/features.json", "vendor/peerjs.min.js"]:
+    with open(os.path.join(root, n), "rb") as f:
+        hv.update(f.read())
+if out.count("'__TT_BUILD_V__'") != 1:
+    raise SystemExit("store.js needs exactly one '__TT_BUILD_V__' placeholder")
+out = out.replace("'__TT_BUILD_V__'", "'" + hv.hexdigest()[:12] + "'")
 if "</script" in "".join(read(n) for n in ["core.js", "store.js", "map.js", "ui.js", "main.js"]):
     raise SystemExit("script source contains </script")
 with open(os.path.join(root, "index.html"), "w", encoding="utf-8") as f:

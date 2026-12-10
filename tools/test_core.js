@@ -288,6 +288,46 @@ ok(!fogSt.visible['5,5'] && fogSt.explored['5,5'], 'explored stays after moving 
 eq(Core.tokenVisibleToPlayers({ c: 22, r: 5 }, fogSt), true); eq(Core.tokenVisibleToPlayers({ c: 40, r: 5 }, fogSt), false);
 for (let i = 0; i < 500; i++) Core.stepFog(fogSt, [Object.assign({}, ftok, { c: i % 50 })], fg, [], {});
 ok(fogSt.history.length <= 400, 'history stays bounded');
+// visibleCells finds squares by rows of polygon crossings: the same squares as testing each one with inPolygon
+{
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const slowCells = (tok, grid, walls, opts) => {
+    const ft = Number(tok.vision != null ? tok.vision : opts.defaultVisionFt);
+    const [cx, cy] = Core.tokenCenter(tok, grid);
+    const rad = Core.visionRadiusPx(tok, grid, opts.defaultVisionFt);
+    const near = Core.wallsNear(cx, cy, rad, walls);
+    const poly = near.length ? Core.visibilityPolygon(cx, cy, rad, near) : null;
+    const tc = Core.tokenCells(tok);
+    const m = Math.ceil(ft / 5) + Math.max(1, Math.round(tok.size || 1));
+    const bc = Math.floor((cx - grid.ox) / grid.size);
+    const br = Math.floor((cy - grid.oy) / grid.size);
+    const out = [];
+    for (let dc = -m; dc <= m; dc++) {
+      for (let dr = -m; dr <= m; dr++) {
+        const c = bc + dc;
+        const r = br + dr;
+        if (Math.min(...tc.map(([a, b]) => Core.distanceFt(c - a, r - b, opts.rule))) > ft) continue;
+        if (poly && !Core.inPolygon(poly, grid.ox + (c + 0.5) * grid.size, grid.oy + (r + 0.5) * grid.size)) continue;
+        out.push(c + ',' + r);
+      }
+    }
+    return out.sort();
+  };
+  for (let k = 0; k < 40; k++) {
+    const grid = { size: 20 + Math.floor(rnd() * 60), ox: Math.floor(rnd() * 30), oy: Math.floor(rnd() * 30) };
+    const walls = [];
+    for (let i = 0; i < 5 + Math.floor(rnd() * 60); i++) {
+      const x = rnd() * 2000;
+      const y = rnd() * 1500;
+      walls.push([x, y, x + (rnd() - 0.5) * 400, y + (rnd() - 0.5) * 400]);
+    }
+    const tok = { c: Math.floor(rnd() * 30), r: Math.floor(rnd() * 20), size: 1 + Math.floor(rnd() * 2), vision: [30, 60, 120][k % 3] };
+    const opts = { rule: k % 2 ? '5' : '5-10', defaultVisionFt: 60 };
+    const fast = Core.visibleCells([tok], grid, walls, opts).map(([c, r]) => c + ',' + r).sort();
+    eq(fast, slowCells(tok, grid, walls, opts), 'fast sight = square-by-square sight #' + k);
+  }
+}
 
 // ---- rest recovery
 const rr = (cls, lvl) => Core.derive({ cls, level: lvl, race: 'human', base: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 14 } }, R).resources;

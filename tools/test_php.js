@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -73,12 +74,13 @@ function request(port, method, url, opts = {}) {
       const parts = [];
       resp.on('data', (c) => parts.push(c));
       resp.on('end', () => {
-        const text = Buffer.concat(parts).toString('utf8');
+        const raw = Buffer.concat(parts);
+        const text = (resp.headers['content-encoding'] === 'gzip' ? zlib.gunzipSync(raw) : raw).toString('utf8');
         let j = null;
         try {
           j = JSON.parse(text);
         } catch (e) { /* not json */ }
-        res({ status: resp.statusCode, headers: resp.headers, j, text });
+        res({ status: resp.statusCode, headers: resp.headers, j, text, bytes: raw.length });
       });
     });
     r.on('error', rej);
@@ -435,6 +437,24 @@ async function pollSuite(srv, go, D, P, dana, pip, camp2) {
   await go('POST', '/api/presence', { cookie: P, body: { peer: pPeer, patch: { drag: null } } });
   r = await poll(srv.port, D, 'since=' + seqD + '&peer=' + dPeer);
   check('presence key removed with null', r.j.peers.find((x) => x.peer === pPeer).presence.drag === undefined);
+  // lean polls (pv=2): the list of people only when it changed
+  r = await poll(srv.port, D, 'since=' + seqD + '&peer=' + dPeer + '&pv=2');
+  const ps0 = r.j.pseq;
+  check('lean poll with an old pseq carries the people', Array.isArray(r.j.peers), Object.keys(r.j));
+  r = await poll(srv.port, D, 'since=' + r.j.seq + '&ps=' + ps0 + '&peer=' + dPeer + '&pv=2');
+  check('lean idle poll: only the numbers and no people', r.status === 200 && r.j.peers === undefined && !r.j.snap && r.j.pseq === ps0 && r.bytes < 80, r.j);
+  r = await poll(srv.port, D, 'since=' + r.j.seq + '&ps=' + ps0 + '&peer=' + dPeer);
+  check('pages without pv=2 always get the people', Array.isArray(r.j.peers), Object.keys(r.j));
+  r = await go('POST', '/api/presence', { cookie: P, body: { peer: pPeer, patch: { nick: 'Pip' } } });
+  r = await poll(srv.port, D, 'since=' + seqD + '&ps=' + ps0 + '&peer=' + dPeer + '&pv=2');
+  check('presence that changes nothing does not count as news', r.j.pseq === ps0 && r.j.peers === undefined, r.j);
+  r = await go('POST', '/api/presence', { cookie: P, body: { peer: pPeer, patch: { nick: 'Pip 2' } } });
+  r = await poll(srv.port, D, 'since=' + seqD + '&ps=' + ps0 + '&peer=' + dPeer + '&pv=2');
+  check('changed presence: new pseq and the people', r.j.pseq > ps0 && r.j.peers && r.j.peers.find((x) => x.peer === pPeer).presence.nick === 'Pip 2', r.j);
+  r = await go('GET', '/api/doc?p=mapchunks/m1~0', { cookie: P, headers: { 'accept-encoding': 'gzip' } });
+  check('map pieces may be kept by the browser, and go out compressed', /immutable/.test(r.headers['cache-control'] || '') && r.headers['content-encoding'] === 'gzip', r.headers);
+  r = await go('GET', '/api/doc?p=mapchunks/missing', { cookie: P });
+  check('a missing map piece is not kept', r.j.d === null && r.headers['cache-control'] === 'no-store', r.headers);
   r = await go('POST', '/api/presence', { cookie: P, body: { peer: pPeer, patch: { big: 'x'.repeat(7000) } } });
   check('presence too large', r.status === 400, r.j);
   r = await go('POST', '/api/presence', { cookie: P, body: { peer: 'pnothere', patch: { a: 1 } } });

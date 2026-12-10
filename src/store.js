@@ -109,6 +109,9 @@ const Store = (() => {
     }
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // tools/build.py puts a hash of data/ and vendor/ here: their addresses change when they do, so browsers may keep them
+  const BUILD_V = '__TT_BUILD_V__';
+  const versioned = (u) => (/^[0-9a-f]{6,40}$/.test(BUILD_V) ? u + '?v=' + BUILD_V : u);
   const PALETTE = ['#e0a43a', '#5fb2d9', '#d9675f', '#7cc576', '#b98ee0', '#e88fb8', '#62c7b5', '#d9c25f', '#8c9de8', '#e08a4f'];
   function colorFor(key) {
     let h = 0;
@@ -135,8 +138,26 @@ const Store = (() => {
   // Documents plus collection/doc watchers; shared by the solo and self-hosted backends
   function mirror() {
     const docs = new Map();
+    const byCol = new Map(); // collection -> Map(id -> doc), so a listing doesn't walk every document
     const watchers = new Set();
     const colOf = (p) => p.slice(0, p.lastIndexOf('/'));
+    // every change to docs goes through these three, which keep byCol in step
+    function set(p, d) {
+      docs.set(p, d);
+      const col = colOf(p);
+      let m = byCol.get(col);
+      if (!m) byCol.set(col, (m = new Map()));
+      m.set(p.slice(col.length + 1), d);
+    }
+    function del(p) {
+      docs.delete(p);
+      const m = byCol.get(colOf(p));
+      if (m) m.delete(p.slice(p.lastIndexOf('/') + 1));
+    }
+    function clear() {
+      docs.clear();
+      byCol.clear();
+    }
     function notify(path) {
       const col = colOf(path);
       watchers.forEach((w) => {
@@ -144,11 +165,11 @@ const Store = (() => {
       });
     }
     const notifyAll = () => watchers.forEach((w) => w.fire());
+    const ids = (col) => [...(byCol.get(col) || new Map()).keys()];
     function list(col, opts) {
       let arr = [];
-      docs.forEach((d, p) => {
-        if (colOf(p) === col) arr.push({ id: p.slice(col.length + 1), raw: d });
-      });
+      const m = byCol.get(col);
+      if (m) m.forEach((d, id) => arr.push({ id, raw: d }));
       if (opts && opts.orderBy) {
         const f = opts.orderBy;
         const dir = opts.dir === 'desc' ? -1 : 1;
@@ -174,7 +195,7 @@ const Store = (() => {
         watchers.delete(w);
       };
     }
-    return { docs, notify, notifyAll, list, watcher };
+    return { docs, set, del, clear, ids, notify, notifyAll, list, watcher };
   }
 
   /* -------------------------------------------- local stand-in backend */
@@ -184,7 +205,7 @@ const Store = (() => {
     const docs = M.docs;
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) Object.entries(JSON.parse(raw)).forEach(([p, d]) => docs.set(p, Object.freeze(d)));
+      if (raw) Object.entries(JSON.parse(raw)).forEach(([p, d]) => M.set(p, Object.freeze(d)));
     } catch (e) { /* ignore */ }
     let bc = null;
     try {
@@ -231,8 +252,8 @@ const Store = (() => {
       };
     })();
     function put(path, data) {
-      if (data === null) docs.delete(path);
-      else docs.set(path, Object.freeze(clone(data)));
+      if (data === null) M.del(path);
+      else M.set(path, Object.freeze(clone(data)));
       if (!path.startsWith('mapchunks/')) persist();
       else if (data === null) idb.del(path);
       else idb.put(path, docs.get(path));
@@ -241,8 +262,8 @@ const Store = (() => {
     if (bc) bc.onmessage = (ev) => {
       const m = ev.data;
       if (!m || m.t !== 'w') return;
-      if (m.d === null) docs.delete(m.p);
-      else docs.set(m.p, Object.freeze(m.d));
+      if (m.d === null) M.del(m.p);
+      else M.set(m.p, Object.freeze(m.d));
       M.notify(m.p);
     };
     function write(path, data) {
@@ -261,6 +282,7 @@ const Store = (() => {
         return o;
       },
       peek: (p) => (docs.has(p) ? docs.get(p) : null),
+      ids: (col) => M.ids(col),
       watchCol(col, opts, cb) {
         return M.watcher('col', col, () => cb(M.list(col, opts), { fromCache: false }));
       },
@@ -283,7 +305,7 @@ const Store = (() => {
         if (!path.startsWith('mapchunks/')) return null;
         const d = await idb.get(path);
         if (!d) return null;
-        docs.set(path, Object.freeze(d));
+        M.set(path, Object.freeze(d));
         return docs.get(path);
       },
     };
@@ -305,6 +327,7 @@ const Store = (() => {
         return o;
       },
       peek: (p) => pick(p).peek(p),
+      ids: (col) => pick(col).ids(col),
       watchCol: (col, opts, cb, onErr) => pick(col).watchCol(col, opts, cb, onErr),
       watchDoc: (p, cb, onErr) => pick(p).watchDoc(p, cb, onErr),
       set: (p, d) => pick(p).set(p, d),
@@ -339,15 +362,19 @@ const Store = (() => {
     if (!/^https?:$/.test(location.protocol)) return null;
     if (/\.github\.io$/.test(location.hostname)) return null; // GitHub Pages can't run the table server: skip the check
     let key = LS.get('tt.key', '') || '';
+    // a host without mod_rewrite answers at api.php?r=…: remembered, so the next visit asks there first
+    const php0 = LS.get('tt.apiPhp', false) === true;
+    apiPhp = php0;
     let r = await get('?key=' + encodeURIComponent(key));
     if (!r) {
-      apiPhp = true;
+      apiPhp = !php0;
       r = await get('?key=' + encodeURIComponent(key));
       if (!r) {
         apiPhp = false;
         return null;
       }
     }
+    if (apiPhp !== php0) LS.set('tt.apiPhp', apiPhp || null);
     if (r.j.error) {
       // shared hosting that isn't set up yet (no SQLite, data folder not writable)
       toastWarn('The table server needs attention: ' + r.j.error);
@@ -500,10 +527,10 @@ const Store = (() => {
       if (!r.ok) throw { code: j.code || (r.status === 401 ? 'revoked' : r.status === 403 ? 'permission_denied' : r.status === 413 ? 'quota_exceeded' : 'unavailable'), message: j.message || 'HTTP ' + r.status };
       return j;
     };
-    conn.getJson = async (url) => {
+    conn.getJson = async (url, keep) => {
       let r;
       try {
-        r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: 'no-store' });
+        r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
         throw { code: 'unavailable' };
       }
@@ -523,7 +550,8 @@ const Store = (() => {
       const a = apiUrl(u);
       return a + (a.includes('?') ? '&' : '?') + q.slice(1);
     };
-    const conn = { peer: null, owner: false, ready: false, live: false, poll: true, onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
+    // presence (drags, rulers) goes up at most every ~200 ms: the others only see it when they poll anyway
+    const conn = { peer: null, owner: false, ready: false, live: false, poll: true, presenceMs: Math.max(150, Math.min(400, Math.round(o.fast / 3))), onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
     let first = null;
     conn.firstHello = new Promise((res) => (first = res));
     let seq = 0;
@@ -532,8 +560,10 @@ const Store = (() => {
     let busy = false;
     let again = false;
     let timer = 0;
+    let due = 0; // when the next poll is planned
+    let started = 0; // when the last poll went out
     let fails = 0;
-    let active = 0; // last time something changed
+    let active = 0; // last time something changed (here or at the table)
     const setLive = (v) => {
       if (conn.live === v) return;
       conn.live = v;
@@ -543,10 +573,13 @@ const Store = (() => {
       if (fails) return Math.min(10000, 1000 * 2 ** Math.min(fails - 1, 4));
       if (document.hidden) return Math.max(o.hidden, 1000);
       if (o.wait > 0) return 60; // the server holds the request until there is news
-      return Date.now() - active < 15000 ? o.fast : o.slow;
+      // busy: fast; quiet: slow; nothing at all for two minutes: slower still (a touch on this page wakes it at once)
+      const quiet = Date.now() - active;
+      return quiet < 15000 ? o.fast : quiet < 120000 ? o.slow : Math.max(o.slow, Math.min(2 * o.slow, 4000));
     };
     const schedule = (ms) => {
       clearTimeout(timer);
+      due = Date.now() + ms;
       timer = setTimeout(tick, ms);
     };
     async function tick() {
@@ -557,9 +590,11 @@ const Store = (() => {
       busy = true;
       again = false;
       clearTimeout(timer);
+      started = Date.now();
       let ok = false;
       try {
-        const r = await fetch(U('api/poll') + '&since=' + seq + '&ps=' + pseq + (conn.peer ? '&peer=' + encodeURIComponent(conn.peer) : ''), { cache: 'no-store' });
+        // pv=2: the server leaves out the list of people when it hasn't changed
+        const r = await fetch(U('api/poll') + '&since=' + seq + '&ps=' + pseq + '&pv=2' + (conn.peer ? '&peer=' + encodeURIComponent(conn.peer) : ''), { cache: 'no-store' });
         if (r.status === 401 && conn.accounts) signedOut();
         const m = r.ok ? await r.json() : null;
         if (m && typeof m.seq === 'number') {
@@ -582,21 +617,31 @@ const Store = (() => {
           }
           seq = m.seq;
           pseq = typeof m.pseq === 'number' ? m.pseq : pseq;
-          const ps = JSON.stringify(m.peers || []);
-          if (ps !== lastPeers) {
-            lastPeers = ps;
-            active = Date.now();
-            if (conn.onPeers) conn.onPeers(m.peers || []);
+          if (Array.isArray(m.peers)) {
+            const ps = JSON.stringify(m.peers);
+            if (ps !== lastPeers) {
+              lastPeers = ps;
+              active = Date.now();
+              if (conn.onPeers) conn.onPeers(m.peers);
+            }
           }
         }
       } catch (e) { /* offline for now */ }
       fails = ok ? 0 : fails + 1;
-      setLive(ok);
+      // one failed poll (a busy host) isn't worth a "Reconnecting…" flash: two in a row are
+      if (ok || fails >= 2 || !conn.ready) setLive(ok);
       busy = false;
       schedule(again ? 0 : nextDelay());
     }
     conn.pollNow = () => schedule(0);
     document.addEventListener('visibilitychange', () => !document.hidden && schedule(0));
+    // someone touching this page wants it fresh: ask now if the next poll is a while off
+    const wake = () => {
+      const now = Date.now();
+      active = now;
+      if (!busy && !fails && due - now > o.fast) schedule(Math.max(0, started + 250 - now));
+    };
+    ['pointerdown', 'keydown', 'wheel'].forEach((ev) => addEventListener(ev, wake, { capture: true, passive: true }));
     addEventListener('pagehide', () => {
       if (conn.peer) fetch(U('api/leave'), { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ peer: conn.peer }) }).catch(() => {});
     });
@@ -644,10 +689,10 @@ const Store = (() => {
       }
       return j;
     };
-    conn.getJson = async (url) => {
+    conn.getJson = async (url, keep) => {
       let r;
       try {
-        r = await fetch(U(url), { cache: 'no-store' });
+        r = await fetch(U(url), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
         throw { code: 'unavailable' };
       }
@@ -662,20 +707,21 @@ const Store = (() => {
     const M = mirror();
     const docs = M.docs;
     conn.onSnap = (all) => {
-      docs.clear();
-      for (const p in all) docs.set(p, Object.freeze(all[p]));
+      M.clear();
+      for (const p in all) M.set(p, Object.freeze(all[p]));
       M.notifyAll();
     };
     conn.onDoc = (m) => {
       if (!m || typeof m.p !== 'string') return;
-      if (m.d === null || m.d === undefined) docs.delete(m.p);
-      else docs.set(m.p, Object.freeze(m.d));
+      if (m.d === null || m.d === undefined) M.del(m.p);
+      else M.set(m.p, Object.freeze(m.d));
       M.notify(m.p);
     };
     // until the first snapshot arrives, listeners hear nothing (so nothing counts as loaded)
     const when = (fn) => () => conn.ready && fn();
     return {
       kind: 'server',
+      ids: (col) => M.ids(col),
       watchCol(col, opts, cb) {
         return M.watcher('col', col, when(() => cb(M.list(col, opts), { fromCache: false })));
       },
@@ -687,7 +733,8 @@ const Store = (() => {
       del: (path) => conn.post('api/write', { t: 'del', p: path }),
       async get(path) {
         if (docs.has(path)) return docs.get(path);
-        const j = await conn.getJson('api/doc?p=' + encodeURIComponent(path));
+        // a map piece never changes, so the browser may answer from its cache
+        const j = await conn.getJson('api/doc?p=' + encodeURIComponent(path), path.startsWith('mapchunks/'));
         return j && j.d ? j.d : null;
       },
     };
@@ -703,7 +750,8 @@ const Store = (() => {
       }));
       fns.forEach((fn) => fn({ peers, joined: [], left: [], updated: [] }));
     };
-    // drags send many updates: batch them, at most one request per 60 ms
+    // drags send many updates: batch them, at most one request per 60 ms (polling: see pollConn)
+    const every = conn.presenceMs || 60;
     let pending = null;
     let timer = 0;
     function flush() {
@@ -726,7 +774,7 @@ const Store = (() => {
           else mine[k] = patch[k];
         }
         pending = Object.assign(pending || {}, patch);
-        if (!timer) timer = setTimeout(flush, 60);
+        if (!timer) timer = setTimeout(flush, every);
       },
       peers: () => peers,
       onPeers(fn) {
@@ -855,7 +903,7 @@ const Store = (() => {
     if (!peerLib) peerLib = new Promise((res, rej) => {
       if (window.Peer) return res(window.Peer);
       const s = document.createElement('script');
-      s.src = 'vendor/peerjs.min.js';
+      s.src = versioned('vendor/peerjs.min.js');
       s.onload = () => (window.Peer ? res(window.Peer) : rej(new Error('PeerJS did not load')));
       s.onerror = () => rej(new Error('PeerJS did not load'));
       document.head.appendChild(s);
@@ -1461,7 +1509,7 @@ const Store = (() => {
   const DATA = {};
   function loadData(name) {
     if (!DATA[name]) {
-      DATA[name] = fetch('data/' + name + '.json').then((r) => {
+      DATA[name] = fetch(versioned('data/' + name + '.json')).then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       }).then((d) => {
@@ -1532,6 +1580,13 @@ const Store = (() => {
     try {
       const n = scene.chunks || 0;
       const parts = new Array(n);
+      const bytes = new Array(n); // each piece decoded as it arrives (pieces are whole base64 quads)
+      const decode = (b64) => {
+        const bin = atob(b64);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      };
       let next = 0;
       let done = 0;
       const worker = async () => {
@@ -1547,17 +1602,20 @@ const Store = (() => {
           }
           if (!d || typeof d.d !== 'string') throw new Error('missing map piece ' + i);
           parts[i] = d.d;
+          if (d.d.length % 4 === 0) {
+            try {
+              bytes[i] = decode(d.d);
+            } catch (e) { /* decoded with the rest below */ }
+          }
           done++;
           entry.progress = done / n;
           emit('maps');
         }
       };
-      await Promise.all([worker(), worker(), worker()]);
-      const b64 = parts.join('');
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      entry.url = URL.createObjectURL(new Blob([bytes], { type: scene.mime || 'image/jpeg' }));
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      // pieces that couldn't be decoded on their own (not whole quads): the joined text in one go
+      const blobParts = bytes.every(Boolean) ? bytes : [decode(parts.join(''))];
+      entry.url = URL.createObjectURL(new Blob(blobParts, { type: scene.mime || 'image/jpeg' }));
       entry.status = 'ready';
     } catch (e) {
       console.warn('map load failed', e);
@@ -1785,8 +1843,14 @@ const Store = (() => {
     },
     partyPatch: (id, patch) => W.upd('party/' + id, patch),
     partyDel: (id) => W.del('party/' + id),
+    // the whole log, not just the entries on screen (the log listens to the newest 80 only)
     async clearLog() {
-      for (const e of S.log) W.del('log/' + e.id);
+      const ids = new Set(S.log.map((e) => e.id));
+      try {
+        if (S.backend.ids) S.backend.ids('log').forEach((id) => ids.add(id));
+        else if (S.backend.col) (await S.backend.col('log').get()).docs.forEach((d) => d.exists !== false && ids.add(d.id));
+      } catch (e) { /* the ones on screen at least */ }
+      for (const id of ids) W.del('log/' + id);
     },
     async pruneLog() {
       // keep the log from growing without bound: drop entries older than 10 days
@@ -1830,11 +1894,13 @@ const Store = (() => {
     const found = !cl && !opts.forceLocal ? await findServer() : null;
     if (found && found.refused) toastWarn('No password, so this is solo mode on this device only. Reload to try again.');
     if (found && !found.refused) {
-      // a campaign that no longer exists on this server: back to the main one
-      try {
-        const r = await fetch(apiUrl('api/campaigns?key=' + encodeURIComponent(found.key))).then((x) => x.json());
-        if (S.camp !== 'main' && !(r.campaigns || []).some((c) => c.id === S.camp)) S.camp = 'main';
-      } catch (e) { /* keep the choice */ }
+      // a campaign that no longer exists on this server: back to the main one (main always exists)
+      if (S.camp !== 'main') {
+        try {
+          const r = await fetch(apiUrl('api/campaigns?key=' + encodeURIComponent(found.key)), { cache: 'no-store' }).then((x) => x.json());
+          if (!(r.campaigns || []).some((c) => c.id === S.camp)) S.camp = 'main';
+        } catch (e) { /* keep the choice */ }
+      }
       // shared web hosting asks for news (polling); server.js pushes it over a live stream
       const conn = found.hello && found.hello.transport === 'poll' ? pollConn(found.key, S.camp, found.hello.poll) : serverConn(found.key, S.camp);
       conn.accounts = !!found.accounts;

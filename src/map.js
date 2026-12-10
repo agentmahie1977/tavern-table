@@ -326,11 +326,19 @@ const Board = (() => {
   /* ---------------------------------------------------- fog of war */
   // walls are [x1,y1,x2,y2] in map pixels on the scene; fog settings in scene.fog
   let wallsFor = null;
+  let wallsKey = '';
   let wallsList = [];
+  // the same list while the walls stay the same, even when other parts of the scene change
+  // (the explored area saved every few moves): sight is only worked out again when it must be
   function sceneWalls() {
     if (wallsFor !== scene) {
       wallsFor = scene;
-      wallsList = (Array.isArray(scene && scene.walls) ? scene.walls : []).filter((w) => Array.isArray(w) && w.length === 4 && w.every((v) => Number.isFinite(Number(v)))).map((w) => w.map(Number));
+      const raw = Array.isArray(scene && scene.walls) ? scene.walls : [];
+      const key = raw.length + ':' + raw.join(';');
+      if (key !== wallsKey) {
+        wallsKey = key;
+        wallsList = raw.filter((w) => Array.isArray(w) && w.length === 4 && w.every((v) => Number.isFinite(Number(v)))).map((w) => w.map(Number));
+      }
     }
     return wallsList;
   }
@@ -413,19 +421,25 @@ const Board = (() => {
     fogCanvas.style.width = cols * g + 'px';
     fogCanvas.style.height = rows * g + 'px';
     const cx = fogCanvas.getContext('2d');
-    cx.clearRect(0, 0, cols, rows);
-    // players: black where unexplored, dim where explored; the DM: a light shade where players can't see
-    const unseen = S.dm ? 'rgba(10,14,20,0.35)' : 'rgb(8,10,12)';
-    const remembered = S.dm ? 'rgba(10,14,20,0.18)' : 'rgba(8,10,12,0.6)';
-    for (const [style, wantExplored] of [[unseen, false], [remembered, true]]) {
-      cx.fillStyle = style;
+    // players: black where unexplored, dim where explored; the DM: a light shade where players can't see.
+    // One pixel per square, written in one go.
+    const unseen = S.dm ? [10, 14, 20, 89] : [8, 10, 12, 255];
+    const remembered = S.dm ? [10, 14, 20, 46] : [8, 10, 12, 153];
+    const img = cx.createImageData(cols, rows);
+    const px = img.data;
+    for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        for (let r = 0; r < rows; r++) {
-          const k = c + c0 + ',' + (r + r0);
-          if (!fog.visible[k] && !!fog.explored[k] === wantExplored) cx.fillRect(c, r, 1, 1);
-        }
+        const k = c + c0 + ',' + (r + r0);
+        if (fog.visible[k]) continue;
+        const col = fog.explored[k] ? remembered : unseen;
+        const i = (r * cols + c) * 4;
+        px[i] = col[0];
+        px[i + 1] = col[1];
+        px[i + 2] = col[2];
+        px[i + 3] = col[3];
       }
     }
+    cx.putImageData(img, 0, 0);
   }
   function sceneTokens() {
     const out = [];
@@ -527,6 +541,7 @@ const Board = (() => {
       el.style.width = el.style.height = s * grid.size + 'px';
       el.style.setProperty('--s', String(s));
       const down = info.max && info.hp != null && info.hp <= 0;
+      if (remote && S.conn && S.conn.poll && !root.classList.contains('polled')) root.classList.add('polled');
       el.className = 'tok kind-' + (t.kind || 'npc') + (sel === t.id ? ' is-sel' : '') + (turn === t.id ? ' is-turn' : '') + (t.hidden ? ' is-hidden' : '') +
         (down ? ' is-down' : '') + (size < 1 ? ' small-disc' : '') + (canMove(t) ? '' : ' no-move') + (remote ? ' remote' : '') + (dragging ? ' dragging' : '');
       const disc = el.firstChild;
@@ -1088,10 +1103,7 @@ const Board = (() => {
           const t = Math.max(0, Math.min(1, ((px - a) * (c - a) + (py - b) * (d - b)) / L));
           return Math.hypot(px - (a + t * (c - a)), py - (b + t * (d - b))) < near;
         });
-        if (i >= 0) {
-          walls.splice(i, 1);
-          Store.Act.patchScene(sceneId, { walls });
-        }
+        if (i >= 0) Store.Act.patchScene(sceneId, { walls: walls.filter((w, k) => k !== i) });
       } else if (walls.length < 600) Store.Act.patchScene(sceneId, { walls: walls.concat([[x1, y1, x2, y2].map((v) => Math.round(v * 10) / 10)]) });
       wallDraft = null;
       renderFx();

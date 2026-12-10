@@ -64,12 +64,21 @@ class Reply extends Exception {
     $this->body = $body;
   }
 }
-function json_out($status, $obj) {
+function json_out($status, $obj, $cache = 'no-store') {
+  $text = is_string($obj) ? $obj : enc($obj);
   http_response_code($status);
   header('Content-Type: application/json; charset=utf-8');
-  header('Cache-Control: no-store');
-  echo is_string($obj) ? $obj : enc($obj);
+  header('Cache-Control: ' . $cache);
+  // bigger answers go out compressed (unless the host or PHP compresses already)
+  if (strlen($text) > 1400) gzip_out();
+  echo $text;
   exit;
+}
+function gzip_out() {
+  static $on = false;
+  if ($on || !extension_loaded('zlib') || ini_get('zlib.output_compression') || headers_sent()) return;
+  $on = true;
+  ob_start('ob_gzhandler');
 }
 function enc($v) {
   $s = json_encode($v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
@@ -214,17 +223,29 @@ function db() {
     }
     $pdo->exec('COMMIT');
   }
-  $pdo->exec('PRAGMA synchronous = NORMAL');
+  // per connection: WAL makes NORMAL safe (a crash can lose the last write, never corrupt the file)
+  $pdo->exec('PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY');
   return $pdo;
 }
+// prepared statements are kept for the rest of the request: the same few queries run again and again
 function q($sql, $args = array()) {
-  $st = db()->prepare($sql);
+  static $cache = array();
+  $st = isset($cache[$sql]) ? $cache[$sql] : ($cache[$sql] = db()->prepare($sql));
   $st->execute($args);
   return $st;
 }
+// one value or one row; the cursor is closed so no read stays open
 function q1($sql, $args = array()) {
-  $v = q($sql, $args)->fetchColumn();
+  $st = q($sql, $args);
+  $v = $st->fetchColumn();
+  $st->closeCursor();
   return $v === false ? null : $v;
+}
+function qrow($sql, $args = array()) {
+  $st = q($sql, $args);
+  $r = $st->fetch(PDO::FETCH_ASSOC);
+  $st->closeCursor();
+  return $r ?: null;
 }
 // one writer at a time (BEGIN IMMEDIATE); nested calls join the outer transaction
 function tx($fn) {
@@ -251,6 +272,12 @@ function bump($k) {
 }
 function meta($k) {
   return (int) q1('SELECT v FROM meta WHERE k = ?', array($k));
+}
+// seq, pseq and floor in one query
+function meta_all() {
+  $m = array('seq' => 0, 'pseq' => 0, 'floor' => 0);
+  foreach (q('SELECT k, v FROM meta')->fetchAll(PDO::FETCH_NUM) as $r) $m[$r[0]] = (int) $r[1];
+  return $m;
 }
 
 /* ---------------------------------------------------------- documents */
@@ -396,10 +423,10 @@ function user_row($r) {
   return $r ? array('id' => $r['id'], 'name' => $r['name'], 'key' => $r['key'], 'hash' => $r['hash'], 'admin' => (int) $r['admin'], 'dm' => (int) $r['dm'], 'created' => $r['created'] === null ? null : (int) $r['created'], 'n' => (int) $r['n']) : null;
 }
 function user_by_id($id) {
-  return user_row(q('SELECT * FROM users WHERE id = ?', array((string) $id))->fetch(PDO::FETCH_ASSOC));
+  return user_row(qrow('SELECT * FROM users WHERE id = ?', array((string) $id)));
 }
 function user_by_name($n) {
-  return user_row(q('SELECT * FROM users WHERE key = ?', array(name_key($n)))->fetch(PDO::FETCH_ASSOC));
+  return user_row(qrow('SELECT * FROM users WHERE key = ?', array(name_key($n))));
 }
 function public_user($u) {
   return $u ? array('id' => $u['id'], 'name' => $u['name'], 'dm' => !empty($u['dm']), 'admin' => !empty($u['admin'])) : null;
@@ -434,18 +461,18 @@ function check_password($u, $password) {
   }
   return false;
 }
+// the signed-in person: one query (session joined with its account)
 function session_of() {
   $tok = isset($_COOKIE['tt_session']) ? (string) $_COOKIE['tt_session'] : '';
   if ($tok === '' || !preg_match('/^[A-Za-z0-9_-]{20,100}$/D', $tok)) return null;
   $h = hash('sha256', $tok);
-  $s = q('SELECT uid, exp FROM sessions WHERE h = ?', array($h))->fetch(PDO::FETCH_ASSOC);
-  if (!$s) return null;
-  if (!((int) $s['exp'] > now_ms())) {
+  $r = qrow('SELECT s.exp AS s_exp, u.* FROM sessions s LEFT JOIN users u ON u.id = s.uid WHERE s.h = ?', array($h));
+  if (!$r) return null;
+  if (!((int) $r['s_exp'] > now_ms())) {
     q('DELETE FROM sessions WHERE h = ?', array($h));
     return null;
   }
-  $u = user_by_id($s['uid']);
-  return $u ? array('h' => $h, 'user' => $u) : null;
+  return $r['id'] !== null ? array('h' => $h, 'user' => user_row($r)) : null;
 }
 function session_cookie($value, $maxAge) {
   header('Set-Cookie: tt_session=' . $value . '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' . $maxAge . (is_https() ? '; Secure' : ''), false);
@@ -584,13 +611,14 @@ function peers_json($cid, $now) {
 function poll($cid, $user, $sess) {
   global $TT;
   $now = now_ms();
-  if ((int) q1('SELECT COUNT(*) FROM peers WHERE seen < ?', array($now - PEER_TTL)) > 0) {
+  // pages that stopped asking leave the table (a cheap check; deleting needs the write lock)
+  if (q1('SELECT 1 FROM peers WHERE seen < ? LIMIT 1', array($now - PEER_TTL)) !== null) {
     tx(function () use ($now) {
       if (q('DELETE FROM peers WHERE seen < ?', array($now - PEER_TTL))->rowCount()) bump('pseq');
     });
   }
   $peer = isset($_GET['peer']) ? (string) $_GET['peer'] : '';
-  $row = $peer !== '' ? q('SELECT * FROM peers WHERE peer = ? AND cid = ?', array($peer, $cid))->fetch(PDO::FETCH_ASSOC) : null;
+  $row = $peer !== '' ? qrow('SELECT uid, seen FROM peers WHERE peer = ? AND cid = ?', array($peer, $cid)) : null;
   if ($row && $user && $row['uid'] !== $user['id']) $row = null;
   $hello = null;
   if (!$row) {
@@ -602,38 +630,43 @@ function poll($cid, $user, $sess) {
       bump('pseq');
     });
     $hello = array('peer' => $peer, 'owner' => $owner);
-  } elseif ($now - (int) $row['seen'] > 5000) {
+  } elseif ($now - (int) $row['seen'] > 15000) {
     q('UPDATE peers SET seen = ? WHERE peer = ?', array($now, $peer));
   }
   $since = isset($_GET['since']) ? (int) $_GET['since'] : 0;
   $psince = isset($_GET['ps']) ? (int) $_GET['ps'] : -1;
+  // pages that send pv=2 keep the last list of people when it is left out (nothing changed)
+  $lean = isset($_GET['pv']) && (int) $_GET['pv'] >= 2;
   // optionally wait a little for news (only where the host allows longer requests)
   $wait = max(0, min(25, (float) $TT['poll_wait']));
   if ($wait > 0 && !$hello && $since > 0) {
     if (function_exists('session_write_close')) @session_write_close();
     $until = microtime(true) + $wait;
     while (microtime(true) < $until) {
-      if (meta('seq') > $since || meta('pseq') > $psince) break;
+      $m = meta_all();
+      if ($m['seq'] > $since || $m['pseq'] > $psince) break;
       usleep(250000);
       if (connection_aborted()) exit;
     }
   }
   db()->exec('BEGIN'); // one consistent view for what follows
-  $seq = meta('seq');
-  $pseq = meta('pseq');
+  $m = meta_all();
+  $seq = $m['seq'];
+  $pseq = $m['pseq'];
   $out = '{"seq":' . $seq . ',"pseq":' . $pseq;
   if ($hello) $out .= ',"hello":' . enc($hello);
-  if ($since <= 0 || $since < meta('floor') || $since > $seq) {
+  if ($since <= 0 || $since < $m['floor'] || $since > $seq) {
     $out .= ',"snap":' . snapshot_json($cid);
-  } else {
+  } elseif ($since < $seq) {
     $parts = array();
     $st = q('SELECT p, d FROM docs WHERE seq > ? AND (cid = ? OR (cid = ? AND g = 1)) ORDER BY seq', array($since, $cid, 'main'));
     while ($r = $st->fetch(PDO::FETCH_NUM)) $parts[] = '{"p":' . enc($r[0]) . ',"d":' . ($r[1] === null ? 'null' : pub_text($r[0], $r[1])) . '}';
     $out .= ',"docs":[' . implode(',', $parts) . ']';
-  }
-  $out .= ',"peers":' . peers_json($cid, now_ms()) . '}';
+  } else $out .= ',"docs":[]';
+  // nothing new: the answer is just the two numbers (an idle poll costs next to nothing)
+  if (!$lean || $hello || $psince !== $pseq) $out .= ',"peers":' . peers_json($cid, now_ms());
+  $out .= '}';
   db()->exec('COMMIT');
-  if (strlen($out) > 20000 && extension_loaded('zlib') && !ini_get('zlib.output_compression')) ob_start('ob_gzhandler');
   json_out(200, $out);
 }
 
@@ -803,8 +836,8 @@ function route() {
     $txt = is_chunk($p)
       ? q1('SELECT d FROM chunks WHERE cid = ? AND p = ?', array(is_global($p) ? 'main' : $cid, $p))
       : q1('SELECT d FROM docs WHERE cid = ? AND p = ?', array(is_global($p) ? 'main' : $cid, $p));
-    if ($txt !== null && strlen($txt) > 20000 && extension_loaded('zlib') && !ini_get('zlib.output_compression')) ob_start('ob_gzhandler');
-    json_out(200, '{"d":' . ($txt === null ? 'null' : pub_text($p, $txt)) . '}');
+    // a map piece never changes (a new upload gets a new id): the browser may keep it
+    json_out(200, '{"d":' . ($txt === null ? 'null' : pub_text($p, $txt)) . '}', $txt !== null && is_chunk($p) ? 'private, max-age=31536000, immutable' : 'no-store');
   }
   if ($method === 'POST' && $route === 'write') {
     $op = read_body();
@@ -818,7 +851,7 @@ function route() {
     $patch = prop($body, 'patch');
     $bad = array('code' => 'invalid_argument');
     $res = tx(function () use ($peer, $patch, $cid, $user) {
-      $row = is_string($peer) ? q('SELECT * FROM peers WHERE peer = ? AND cid = ?', array($peer, $cid))->fetch(PDO::FETCH_ASSOC) : null;
+      $row = is_string($peer) ? qrow('SELECT uid, presence FROM peers WHERE peer = ? AND cid = ?', array($peer, $cid)) : null;
       if (!$row || !is_obj($patch) || ($user && $row['uid'] !== $user['id'])) return 'bad';
       $next = json_decode($row['presence'], false);
       if (!is_obj($next)) $next = new stdClass();
@@ -830,8 +863,13 @@ function route() {
       $text = enc($next);
       if (strlen($text) > MAX_PRESENCE) return 'big';
       $now = now_ms();
+      if ($text === $row['presence']) {
+        // the same as before: nobody needs to hear it again
+        q('UPDATE peers SET seen = ? WHERE peer = ?', array($now, $peer));
+        return 'ok';
+      }
       q('UPDATE peers SET presence = ?, t = ?, seen = ? WHERE peer = ?', array($text, $now, $now, $peer));
-      bump('pseq');
+      q("UPDATE meta SET v = v + 1 WHERE k = 'pseq'");
       return 'ok';
     });
     if ($res === 'bad') json_out(400, $bad);

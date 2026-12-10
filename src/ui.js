@@ -10,8 +10,15 @@ const UI = (() => {
 
   /* ------------------------------------------------------ html utils */
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const raw = (s) => ({ __html: String(s) });
-  const val = (v) => (v == null || v === false ? '' : Array.isArray(v) ? v.map(val).join('') : v.__html !== undefined ? v.__html : esc(v));
+  // trusted markup is a Raw; a plain object from shared data that merely has an __html key is escaped like any other text
+  class Raw {
+    constructor(s) {
+      this.__html = String(s);
+    }
+  }
+  const raw = (s) => new Raw(s);
+  const listOf = (v) => (Array.isArray(v) ? v : []);
+  const val = (v) => (v == null || v === false ? '' : Array.isArray(v) ? v.map(val).join('') : v instanceof Raw ? v.__html : esc(v));
   function html(strings, ...vals) {
     let out = strings[0];
     for (let i = 0; i < vals.length; i++) out += val(vals[i]) + strings[i + 1];
@@ -115,7 +122,7 @@ const UI = (() => {
     main.append(who, lbl);
     const tot = document.createElement('div');
     tot.className = 't-total';
-    tot.textContent = (entry.rolls || []).map((r) => r.t).join(' · ');
+    tot.textContent = listOf(entry.rolls).map((r) => (r && r.t != null ? r.t : '')).join(' · ');
     node.append(main, tot);
     toast('', null, { node, color: safeColor(entry.col) || undefined });
   }
@@ -159,7 +166,7 @@ const UI = (() => {
       const draw = () => {
         if (Sheet.cur !== cur) return;
         const h = o.render();
-        const s = h && h.__html !== undefined ? h.__html : String(h || '');
+        const s = h instanceof Raw ? h.__html : String(h || '');
         if (s === cur.last) return;
         cur.last = s;
         const [fid, caret] = focusInfo(body);
@@ -487,16 +494,29 @@ const UI = (() => {
     return html`<div class="coins">${COINS.map(([k, n]) => html`<label class="coin"><span>${k}</span><input type="number" id="${prefix}-${k}" data-coin="${k}" value="${cleanQty(c[k])}" min="0" max="9999" inputmode="numeric" aria-label="${n} pieces" ${edit ? '' : 'readonly'}></label>`)}</div>`;
   }
   // Common adventuring gear from the SRD 5.1 equipment chapter (names only). Suggestions, not limits: any text can be added.
-  const GEAR_NAMES = ["Abacus", "Acid (vial)", "Alchemist's fire (flask)", "Antitoxin (vial)", "Arrows (20)", "Backpack", "Ball bearings (bag of 1,000)", "Barrel", "Basket", "Bedroll", "Bell", "Blanket", "Block and tackle", "Blowgun needles (50)", "Book", "Bottle (glass)", "Bucket", "Caltrops (bag of 20)", "Candle", "Case (crossbow bolt)", "Case (map or scroll)", "Chain (10 feet)", "Chalk (1 piece)", "Chest", "Climber's kit", "Clothes (common)", "Clothes (costume)", "Clothes (fine)", "Clothes (traveler's)", "Component pouch", "Crossbow bolts (20)", "Crowbar", "Dice set", "Disguise kit", "Dragonchess set", "Druidic focus", "Fishing tackle", "Flask", "Forgery kit", "Grappling hook", "Hammer", "Hammer (sledge)", "Healer's kit", "Herbalism kit", "Holy symbol", "Holy water (flask)", "Hourglass", "Hunting trap", "Ink (1 ounce bottle)", "Ink pen", "Jug", "Ladder (10-foot)", "Lamp", "Lantern (bullseye)", "Lantern (hooded)", "Lock", "Magnifying glass", "Manacles", "Mess kit", "Mirror (steel)", "Navigator's tools", "Oil (flask)", "Paper (one sheet)", "Parchment (one sheet)", "Perfume (vial)", "Pick (miner's)", "Piton", "Playing card set", "Poison (basic vial)", "Poisoner's kit", "Pole (10-foot)", "Pot (iron)", "Potion of healing", "Potion of greater healing", "Potion of superior healing", "Potion of supreme healing", "Pouch", "Quiver", "Ram (portable)", "Rations (1 day)", "Robes", "Rope (hempen", "50 feet)", "Rope (silk", "50 feet)", "Sack", "Scale (merchant's)", "Sealing wax", "Shovel", "Signal whistle", "Signet ring", "Sling bullets (20)", "Soap", "Spellbook", "Spike (iron)", "Spyglass", "Tent (two-person)", "Thieves' tools", "Tinderbox", "Torch", "Vial", "Waterskin", "Whetstone", "Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools", "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools", "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools", "Bagpipes", "Drum", "Dulcimer", "Flute", "Lute", "Lyre", "Horn", "Pan flute", "Shawm", "Viol", "Burglar's pack", "Diplomat's pack", "Dungeoneer's pack", "Entertainer's pack", "Explorer's pack", "Priest's pack", "Scholar's pack", "Camel", "Donkey", "Mule", "Draft horse", "Riding horse", "Warhorse", "Pony", "Mastiff", "Elephant", "Saddle (riding)", "Saddle (pack)", "Saddlebags", "Barding", "Carriage", "Cart", "Chariot", "Sled", "Wagon", "Rowboat", "Keelboat", "Sailing ship", "Galley", "Longship", "Warship", "Flour (1 pound)", "Wheat (1 pound)", "Salt (1 pound)", "Iron (1 pound)", "Copper (1 pound)", "Silver (1 pound)", "Gold (1 pound)", "Platinum (1 pound)", "Ginger (1 pound)", "Cinnamon (1 pound)", "Pepper (1 pound)", "Cloves (1 pound)", "Chicken", "Goat", "Pig", "Sheep", "Cow", "Ox", "Linen (1 square yard)", "Cotton cloth (1 square yard)", "Silk (1 square yard)", "Ale (gallon)", "Wine (common", "pitcher)", "Wine (fine", "bottle)", "Meat (chunk)", "Bread (loaf)", "Cheese (hunk)"];
+  const GEAR_NAMES = ["Abacus", "Acid (vial)", "Alchemist's fire (flask)", "Antitoxin (vial)", "Arrows (20)", "Backpack", "Ball bearings (bag of 1,000)", "Barrel", "Basket", "Bedroll", "Bell", "Blanket", "Block and tackle", "Blowgun needles (50)", "Book", "Bottle (glass)", "Bucket", "Caltrops (bag of 20)", "Candle", "Case (crossbow bolt)", "Case (map or scroll)", "Chain (10 feet)", "Chalk (1 piece)", "Chest", "Climber's kit", "Clothes (common)", "Clothes (costume)", "Clothes (fine)", "Clothes (traveler's)", "Component pouch", "Crossbow bolts (20)", "Crowbar", "Dice set", "Disguise kit", "Dragonchess set", "Druidic focus", "Fishing tackle", "Flask", "Forgery kit", "Grappling hook", "Hammer", "Hammer (sledge)", "Healer's kit", "Herbalism kit", "Holy symbol", "Holy water (flask)", "Hourglass", "Hunting trap", "Ink (1 ounce bottle)", "Ink pen", "Jug", "Ladder (10-foot)", "Lamp", "Lantern (bullseye)", "Lantern (hooded)", "Lock", "Magnifying glass", "Manacles", "Mess kit", "Mirror (steel)", "Navigator's tools", "Oil (flask)", "Paper (one sheet)", "Parchment (one sheet)", "Perfume (vial)", "Pick (miner's)", "Piton", "Playing card set", "Poison (basic vial)", "Poisoner's kit", "Pole (10-foot)", "Pot (iron)", "Potion of healing", "Potion of greater healing", "Potion of superior healing", "Potion of supreme healing", "Pouch", "Quiver", "Ram (portable)", "Rations (1 day)", "Robes", "Rope (hempen, 50 feet)", "Rope (silk, 50 feet)", "Sack", "Scale (merchant's)", "Sealing wax", "Shovel", "Signal whistle", "Signet ring", "Sling bullets (20)", "Soap", "Spellbook", "Spike (iron)", "Spyglass", "Tent (two-person)", "Thieves' tools", "Tinderbox", "Torch", "Vial", "Waterskin", "Whetstone", "Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools", "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools", "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools", "Bagpipes", "Drum", "Dulcimer", "Flute", "Lute", "Lyre", "Horn", "Pan flute", "Shawm", "Viol", "Burglar's pack", "Diplomat's pack", "Dungeoneer's pack", "Entertainer's pack", "Explorer's pack", "Priest's pack", "Scholar's pack", "Camel", "Donkey", "Mule", "Draft horse", "Riding horse", "Warhorse", "Pony", "Mastiff", "Elephant", "Saddle (riding)", "Saddle (pack)", "Saddlebags", "Barding", "Carriage", "Cart", "Chariot", "Sled", "Wagon", "Rowboat", "Keelboat", "Sailing ship", "Galley", "Longship", "Warship", "Flour (1 pound)", "Wheat (1 pound)", "Salt (1 pound)", "Iron (1 pound)", "Copper (1 pound)", "Silver (1 pound)", "Gold (1 pound)", "Platinum (1 pound)", "Ginger (1 pound)", "Cinnamon (1 pound)", "Pepper (1 pound)", "Cloves (1 pound)", "Chicken", "Goat", "Pig", "Sheep", "Cow", "Ox", "Linen (1 square yard)", "Cotton cloth (1 square yard)", "Silk (1 square yard)", "Ale (gallon)", "Wine (common, pitcher)", "Wine (fine, bottle)", "Meat (chunk)", "Bread (loaf)", "Cheese (hunk)"];
+  // The item-name suggestions live in one <datalist> outside the panels, filled when the rules or the
+  // homebrew items change, instead of ~250 <option>s inside every redraw of a hero sheet or the party card.
+  const itemNamesFor = { rules: null, hb: null };
   function itemSuggestions() {
     const R = D.rules;
+    if (itemNamesFor.rules === R && itemNamesFor.hb === S.hb && document.getElementById('itemNames')) return '';
+    itemNamesFor.rules = R;
+    itemNamesFor.hb = S.hb;
     const names = new Set(GEAR_NAMES);
     if (R) {
       Object.values(R.weapons).forEach((w) => names.add(w.n));
       Object.values(R.armor).forEach((a) => names.add(a.n));
     }
     S.hb.forEach((f) => f.kind === 'item' && f.name && names.add(f.name));
-    return html`<datalist id="itemNames">${[...names].sort().map((n) => html`<option value="${n}"></option>`)}</datalist>`;
+    let dl = document.getElementById('itemNames');
+    if (!dl) {
+      dl = document.createElement('datalist');
+      dl.id = 'itemNames';
+      document.body.appendChild(dl);
+    }
+    setHTML(dl, html`${[...names].sort().map((n) => html`<option value="${n}"></option>`)}`);
+    return '';
   }
   function itemRow(it, i, edit, scope, attunedCount) {
     const magic = it.hb && S.hb.get(it.hb);
@@ -2652,13 +2672,15 @@ const UI = (() => {
 
   /* ================================================== DICE + LOG */
   const Dice = { mode: 'normal', expr: '' };
+  // log entries come from everyone's browsers: anything that isn't the expected shape is skipped, never fatal
   function partsHtml(p) {
-    return (p || []).map((x, i) => {
+    return listOf(p).map((x, i) => {
+      if (!x || typeof x !== 'object') return '';
       const sg = x.s < 0 ? ' − ' : i ? ' + ' : '';
       if (x.v !== undefined) return sg + x.v;
-      const dropped = new Set(x.x || []);
-      const dice = (x.r || []).map((v, k) => (dropped.has(k) ? `<s>${esc(v)}</s>` : esc(v))).join(', ');
-      return html`${sg}${(x.r || []).length}d${x.d} (${raw(dice)})`;
+      const dropped = new Set(listOf(x.x));
+      const dice = listOf(x.r).map((v, k) => (dropped.has(k) ? `<s>${esc(v)}</s>` : esc(v))).join(', ');
+      return html`${sg}${listOf(x.r).length}d${x.d} (${raw(dice)})`;
     });
   }
   function entryHtml(e) {
@@ -2667,9 +2689,9 @@ const UI = (() => {
     const when = isNaN(time) ? '' : time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     if (e.kind === 'chat') return html`<div class="entry" style="--c:${col}"><div><div class="who"><b>${e.who || 'Someone'}</b><span>${when}</span></div><div class="chat">${e.text || ''}</div></div></div>`;
     if (e.kind === 'sys') return html`<div class="entry sys" style="--c:${col}"><div><div class="who"><span>${when}</span></div><div class="lbl">${e.label || ''}</div></div></div>`;
-    const rolls = (e.rolls || []).map((r) => {
+    const rolls = listOf(e.rolls).filter((r) => r && typeof r === 'object').map((r) => {
       const cls = r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : '';
-      return html`<div><div class="small muted">${r.l || ''}${r.ty ? ` · ${r.ty.toLowerCase()}` : ''}${r.nat === 20 ? ' · natural 20' : r.nat === 1 ? ' · natural 1' : ''}</div><div class="tot ${cls}">${r.t}</div><div class="det">${r.e} = ${partsHtml(r.p)}</div></div>`;
+      return html`<div><div class="small muted">${r.l || ''}${r.ty ? ` · ${String(r.ty).toLowerCase()}` : ''}${r.nat === 20 ? ' · natural 20' : r.nat === 1 ? ' · natural 1' : ''}</div><div class="tot ${cls}">${r.t}</div><div class="det">${r.e} = ${partsHtml(r.p)}</div></div>`;
     });
     return html`<div class="entry ${e.priv ? 'priv' : ''}" style="--c:${col}"><div><div class="who"><b>${e.who || 'Someone'}</b><span>${when}${e.priv ? ' · hidden from players' : ''}</span></div><div class="lbl">${e.label || 'Roll'}</div><div class="res">${rolls}</div></div></div>`;
   }

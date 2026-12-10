@@ -178,6 +178,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await pl.evaluate(() => Store.Act.log({ kind: 'chat', who: 'Pip', text: 'hello from Pip' }));
     await dm.waitForFunction(() => Store.S.log.some((e) => e.text === 'hello from Pip') && Store.S.chars.get('phero').notes === 'Quiet.', null, { timeout: 5000 });
   });
+  await step('shared data shaped like trusted markup is shown as text, never run', async () => {
+    await pl.evaluate(() => Store.Act.log({ kind: 'chat', who: { __html: '<img src=x onerror="window.__pwned=1">' }, text: { __html: '<b id=pwn>x</b>' } }));
+    await pl.evaluate(() => Store.Act.log({ kind: 'roll', who: 'Pip', label: 'odd', rolls: [{ l: 'x', e: '1d4', t: 2, p: 'not a list', ty: 7 }, null] }));
+    await dm.evaluate(() => UI.show('log'));
+    await dm.waitForFunction(() => Store.S.log.some((e) => e.label === 'odd'), null, { timeout: 5000 });
+    await wait(400);
+    const r = await dm.evaluate(() => [!!window.__pwned, !!document.getElementById('pwn'), document.getElementById('p-log').textContent.includes('odd')]);
+    await dm.evaluate(() => UI.show('table'));
+    expect(!r[0] && !r[1] && r[2], JSON.stringify(r));
+    return r;
+  });
   await step('player has no role switch, backup or account admin', async () => {
     await pl.click('#settingsBtn');
     await pl.waitForSelector('[data-act=signout]', { timeout: 5000 });

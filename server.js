@@ -390,9 +390,9 @@ function authorized(url) {
   return crypto.timingSafeEqual(a, b);
 }
 const isLocal = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-function json(res, status, obj) {
+function json(res, status, obj, cache) {
   const body = JSON.stringify(obj);
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache || 'no-store' });
   res.end(body);
 }
 function readBody(req, limit) {
@@ -443,7 +443,8 @@ const server = http.createServer(async (req, res) => {
     }
     const dm = /^\/data\/([a-z]+)\.json$/.exec(route);
     if (req.method === 'GET' && dm && DATA_FILES.has(dm[1])) {
-      const head = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=3600', vary: 'accept-encoding' };
+      // the page asks for data/<name>.json?v=<hash of the data>: that answer never changes
+      const head = { 'content-type': 'application/json; charset=utf-8', 'cache-control': /^[0-9a-f]+$/.test(url.searchParams.get('v') || '') ? 'public, max-age=31536000, immutable' : 'max-age=3600', vary: 'accept-encoding' };
       if (wantsGzip(req)) {
         if (!dataGz.has(dm[1])) dataGz.set(dm[1], zlib.gzipSync(fs.readFileSync(path.join(ROOT, 'data', dm[1] + '.json'))));
         res.writeHead(200, Object.assign(head, { 'content-encoding': 'gzip' }));
@@ -609,7 +610,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && route === '/api/doc') {
       const p = url.searchParams.get('p') || '';
       if (!PATH_RE.test(p)) return json(res, 400, { code: 'invalid_argument' });
-      return json(res, 200, { d: pubDoc(p, getDoc(t, p)) });
+      const d = pubDoc(p, getDoc(t, p));
+      // a map piece never changes (a new upload gets a new id): the browser may keep it
+      return json(res, 200, { d }, d && p.startsWith('mapchunks/') ? 'private, max-age=31536000, immutable' : 'no-store');
     }
     if (req.method === 'POST' && route === '/api/write') {
       const op = await readBody(req);
