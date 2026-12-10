@@ -44,3 +44,17 @@ for n in ["peerjs.min.js", "peerjs.LICENSE"]:
     shutil.copyfile(os.path.join(root, "vendor", n), os.path.join(site, "vendor", n))
 open(os.path.join(site, ".nojekyll"), "w").close()
 print("docs/ website written")
+
+# ---- ready-to-upload folder for shared web hosting (PHP): the same website plus php/api.php
+dist = os.path.join(root, "dist-php")
+for sub in ["data", "vendor"]:
+    os.makedirs(os.path.join(dist, sub), exist_ok=True)
+with open(os.path.join(dist, "index.html"), "w", encoding="utf-8") as f:
+    f.write(doc)
+for n in ["rules", "spells", "monsters", "features"]:
+    shutil.copyfile(os.path.join(root, "data", n + ".json"), os.path.join(dist, "data", n + ".json"))
+for n in ["peerjs.min.js", "peerjs.LICENSE"]:
+    shutil.copyfile(os.path.join(root, "vendor", n), os.path.join(dist, "vendor", n))
+for n in ["api.php", ".htaccess", "config.sample.php"]:
+    shutil.copyfile(os.path.join(root, "php", n), os.path.join(dist, n))
+print("dist-php/ (shared hosting upload) written")

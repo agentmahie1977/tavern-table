@@ -1,5 +1,7 @@
 # Hosting Tavern Table yourself
 
+(No computer to leave running? Ordinary PHP web hosting works too: see [SHARED-HOSTING.md](SHARED-HOSTING.md).)
+
 One computer runs the table. Everyone else opens its address in a browser
 (phone or computer) and types the table password. Nobody needs an account,
 and nothing comes from outside Iran, so it keeps working on نت ملی when the

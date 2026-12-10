@@ -1,0 +1,41 @@
+# Tavern Table on shared hosting (Apache or LiteSpeed). Upload this file
+# with the rest; its name starts with a dot, so turn on "Show hidden files"
+# in the File Manager to see it.
+
+Options -Indexes
+DirectoryIndex index.html
+
+# api/<route> is answered by api.php (without mod_rewrite the page calls api.php?r=<route> itself)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^api/(.*)$ api.php?r=$1 [QSA,L]
+</IfModule>
+
+# settings and the table's data are never served
+<FilesMatch "^(config(\.sample)?\.php|router\.php|.*\.sqlite.*)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+<IfModule mod_rewrite.c>
+  RewriteRule ^(tt-data|table-data)(/|$) - [F,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "same-origin"
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json
+</IfModule>
+
+AddDefaultCharset utf-8

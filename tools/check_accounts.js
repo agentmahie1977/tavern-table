@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /* Browser check for accounts mode: two people at a server started with --accounts.
-   Run: node tools/check_accounts.js   (needs Playwright for Node: require('playwright')) */
+   Run: node tools/check_accounts.js   (needs Playwright for Node: require('playwright'))
+   The same people at the shared-hosting backend (php/api.php, polling):
+        node tools/check_accounts.js --php              (with the .htaccess rewrite)
+        node tools/check_accounts.js --php --no-rewrite (api.php?r=... only)
+   (--php serves dist-php/, so run python3 tools/build.py first) */
 'use strict';
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -34,9 +38,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   const PORT = await freePort();
   const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-acct-'));
-  const srv = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--accounts', '--port', String(PORT), '--data', DATA], { stdio: ['ignore', 'pipe', 'pipe'] });
-  srv.stderr.on('data', (d) => process.stderr.write('server: ' + d));
-  await new Promise((res) => srv.stdout.on('data', (d) => String(d).includes('running') && res()));
+  const PHP = process.argv.includes('--php');
+  let srv;
+  if (PHP) {
+    const conf = path.join(DATA, 'config.php');
+    fs.writeFileSync(conf, `<?php return array('accounts' => true, 'data_dir' => ${JSON.stringify(path.join(DATA, 'db'))}, 'poll_fast' => 300, 'poll_slow' => 600);`);
+    const env = Object.assign({}, process.env, { TT_CONFIG: conf, PHP_CLI_SERVER_WORKERS: '6' }, process.argv.includes('--no-rewrite') ? { TT_NO_REWRITE: '1' } : {});
+    srv = spawn('php', ['-S', '127.0.0.1:' + PORT, '-t', path.join(ROOT, 'dist-php'), path.join(ROOT, 'php', 'router.php')], { stdio: ['ignore', 'pipe', 'pipe'], env });
+    srv.stderr.on('data', (d) => /PHP (Fatal|Warning|Notice|Parse)/.test(String(d)) && process.stderr.write('php: ' + d));
+    await wait(800);
+  } else {
+    srv = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--accounts', '--port', String(PORT), '--data', DATA], { stdio: ['ignore', 'pipe', 'pipe'] });
+    srv.stderr.on('data', (d) => process.stderr.write('server: ' + d));
+    await new Promise((res) => srv.stdout.on('data', (d) => String(d).includes('running') && res()));
+  }
   const URL = `http://localhost:${PORT}/`;
   const browser = await chromium.launch();
   const open = async (label) => {
@@ -114,6 +129,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await pl.waitForFunction((id) => Store.S.tokens.has(id) && Store.S.chars.has('dhero'), monId, { timeout: 8000 });
     return monId;
   });
+  if (PHP) {
+    await step('shared hosting: pages poll, and see each other', async () => {
+      const r = await dm.evaluate(() => [Store.S.conn.poll === true, Store.S.offline]);
+      expect(r[0] && !r[1], JSON.stringify(r));
+      await dm.waitForFunction(() => Store.S.room.peers().length === 2, null, { timeout: 8000 });
+      // a live drag (presence) reaches the other page
+      await pl.evaluate(() => Store.S.room.presence({ drag: { id: 'x', c: 9, r: 9 } }));
+      await dm.waitForFunction(() => Store.S.room.peers().some((p) => !p.isMe && p.presence.drag && p.presence.drag.c === 9), null, { timeout: 8000 });
+      await pl.evaluate(() => Store.S.room.presence({ drag: null }));
+      return r;
+    });
+  }
   await step('player can’t move the DM’s monster (server refuses)', async () => {
     const ok = await pl.evaluate((id) => Store.Act.patchToken(id, { c: 7, r: 7 }), monId);
     expect(ok === false, 'write reported success');
@@ -197,21 +224,36 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await signIn(pl, 'pip', 'brand-new-pw');
     return pl.evaluate(() => Store.S.me.nick);
   });
+  if (PHP) {
+    await step('owner backs up and restores (in parts) through the PHP backend', async () => {
+      const r = await dm.evaluate(async () => {
+        const b = await Store.backup();
+        b.tables.main['scenes/big1'] = { name: 'Big', pad: 'x'.repeat(250000) };
+        for (let i = 0; i < 8; i++) b.tables.main['mapchunks/bk~' + i] = { b64: 'y'.repeat(200000) };
+        await Store.restore(b);
+        const again = await Store.backup();
+        return [Object.keys(b.tables.main).length, Object.keys(again.tables.main).every((p) => p in b.tables.main) && Object.keys(b.tables.main).every((p) => p in again.tables.main), again.tables.main['mapchunks/bk~7'].b64.length];
+      });
+      expect(r[1] && r[2] === 200000, JSON.stringify(r));
+      return r;
+    });
+  }
   await step('sign out works', async () => {
     await pl.click('#settingsBtn');
     await pl.waitForSelector('[data-act=signout]', { timeout: 5000 });
     await pl.click('[data-act=signout]');
     await pl.waitForSelector('#signin #siName', { timeout: 15000 });
-    const st = await pl.evaluate(() => fetch('api/me').then((r) => r.status));
+    const me = process.argv.includes('--no-rewrite') ? 'api.php?r=me' : 'api/me';
+    const st = await pl.evaluate((u) => fetch(u).then((r) => r.status), me);
     expect(st === 401, 'still signed in: ' + st);
-    const dmSt = await dm.evaluate(() => fetch('api/me').then((r) => r.status));
+    const dmSt = await dm.evaluate((u) => fetch(u).then((r) => r.status), me);
     expect(dmSt === 200, 'DM signed out too');
     return [st, dmSt];
   });
   for (const p of [dm, pl]) if (p.errs.length) results.push(['note', p.label + ' page errors', p.errs.slice(0, 3).join(' | ')]);
   results.forEach((r) => console.log(r.join(' | ')));
   const failed = results.filter((r) => r[0] === 'FAIL').length;
-  console.log(`accounts check: ${results.filter((r) => r[0] === 'ok').length} ok, ${failed} failed`);
+  console.log(`accounts check${PHP ? ' (php' + (process.argv.includes('--no-rewrite') ? ', no rewrite' : '') + ')' : ''}: ${results.filter((r) => r[0] === 'ok').length} ok, ${failed} failed`);
   await browser.close();
   srv.kill();
   fs.rmSync(DATA, { recursive: true, force: true });

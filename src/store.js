@@ -318,12 +318,16 @@ const Store = (() => {
   /* ------------------------------------ self-hosted server (server.js) */
   // One computer runs tools/server.js; everyone opens its address. Live updates
   // arrive over server-sent events, writes and presence go up as small POSTs.
+  // Shared web hosting (php/api.php) answers the same API; without mod_rewrite
+  // its routes are api.php?r=<route>, which apiUrl() maps api/<route> onto.
+  let apiPhp = false;
+  const apiUrl = (u) => (apiPhp ? u.replace(/^api\/([a-z][a-z/-]*)(\?)?/, (m, r, qm) => 'api.php?r=' + r + (qm ? '&' : '')) : u);
   async function findServer() {
     const get = async (q) => {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), 4000);
       try {
-        const r = await fetch('api/hello' + q, { cache: 'no-store', signal: ctl.signal });
+        const r = await fetch(apiUrl('api/hello' + q), { cache: 'no-store', signal: ctl.signal });
         const j = await r.json().catch(() => null);
         return j && j.tavern ? { status: r.status, j } : null;
       } catch (e) {
@@ -336,9 +340,22 @@ const Store = (() => {
     if (/\.github\.io$/.test(location.hostname)) return null; // GitHub Pages can't run the table server: skip the check
     let key = LS.get('tt.key', '') || '';
     let r = await get('?key=' + encodeURIComponent(key));
-    if (!r) return null;
+    if (!r) {
+      apiPhp = true;
+      r = await get('?key=' + encodeURIComponent(key));
+      if (!r) {
+        apiPhp = false;
+        return null;
+      }
+    }
+    if (r.j.error) {
+      // shared hosting that isn't set up yet (no SQLite, data folder not writable)
+      toastWarn('The table server needs attention: ' + r.j.error);
+      return null;
+    }
+    const hello = r.j;
     // a public server with accounts: everyone signs in with their own name and password
-    if (r.j.accounts) return { key: '', accounts: true, user: r.j.user || (await signInScreen(r.j)) };
+    if (r.j.accounts) return { key: '', accounts: true, hello, user: r.j.user || (await signInScreen(r.j)) };
     while (r && r.status === 401) {
       const typed = window.prompt(key ? 'That password didn’t work. Table password:' : 'Table password:');
       if (typed == null) return { refused: true };
@@ -347,7 +364,7 @@ const Store = (() => {
     }
     if (!r) return null;
     LS.set('tt.key', key);
-    return { key };
+    return { key, hello };
   }
   // the sign-in / create-account screen, shown before the table loads (accounts mode only)
   function signInScreen(hello) {
@@ -367,6 +384,7 @@ const Store = (() => {
         <label class="field"><span>Name</span><input type="text" id="siName" maxlength="40" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
         <label class="field"><span>Password</span><input type="password" id="siPass" autocomplete="current-password" required></label>
         <label class="field" id="siPass2Row"><span>Password again</span><input type="password" id="siPass2" autocomplete="new-password"></label>
+        <label class="field" id="siInviteRow"><span>Invite code</span><input type="text" id="siInvite" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <p class="err" id="siErr" role="alert" style="min-height:1.2em;margin:4px 0"></p>
         <div class="btn-row end"><button type="submit" class="btn btn-primary" id="siGo"></button></div>
       </form>`;
@@ -376,6 +394,7 @@ const Store = (() => {
         const create = mode === 'create';
         box.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
         $('siPass2Row').hidden = !create;
+        $('siInviteRow').hidden = !create || !hello.invite;
         $('siPass').setAttribute('autocomplete', create ? 'new-password' : 'current-password');
         $('siGo').textContent = busy ? 'One moment…' : create ? 'Create account' : 'Sign in';
         $('siGo').disabled = busy;
@@ -406,7 +425,8 @@ const Store = (() => {
         let r = null;
         let j = {};
         try {
-          r = await fetch(mode === 'create' ? 'api/register' : 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, password }), credentials: 'same-origin' });
+          const body = mode === 'create' && hello.invite ? { name, password, invite: $('siInvite').value.trim() } : { name, password };
+          r = await fetch(apiUrl(mode === 'create' ? 'api/register' : 'api/login'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
           j = await r.json().catch(() => ({}));
         } catch (er) { /* offline */ }
         busy = false;
@@ -491,6 +511,151 @@ const Store = (() => {
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
       return r.json();
     };
+    return conn;
+  }
+  // Shared web hosting (php/api.php) can't keep a live stream open: the page
+  // asks for news instead (api/poll), often while things happen and rarely in
+  // a background tab. Same shape as serverConn, so serverBackend/serverRoom work unchanged.
+  function pollConn(key, cid, opts) {
+    const o = Object.assign({ wait: 0, fast: 600, slow: 1500, hidden: 6000 }, opts || {});
+    const q = '?key=' + encodeURIComponent(key || '') + '&c=' + encodeURIComponent(cid || 'main');
+    const U = (u) => {
+      const a = apiUrl(u);
+      return a + (a.includes('?') ? '&' : '?') + q.slice(1);
+    };
+    const conn = { peer: null, owner: false, ready: false, live: false, poll: true, onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
+    let first = null;
+    conn.firstHello = new Promise((res) => (first = res));
+    let seq = 0;
+    let pseq = -1;
+    let lastPeers = '';
+    let busy = false;
+    let again = false;
+    let timer = 0;
+    let fails = 0;
+    let active = 0; // last time something changed
+    const setLive = (v) => {
+      if (conn.live === v) return;
+      conn.live = v;
+      if (conn.onState) conn.onState(v);
+    };
+    const nextDelay = () => {
+      if (fails) return Math.min(10000, 1000 * 2 ** Math.min(fails - 1, 4));
+      if (document.hidden) return Math.max(o.hidden, 1000);
+      if (o.wait > 0) return 60; // the server holds the request until there is news
+      return Date.now() - active < 15000 ? o.fast : o.slow;
+    };
+    const schedule = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(tick, ms);
+    };
+    async function tick() {
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      again = false;
+      clearTimeout(timer);
+      let ok = false;
+      try {
+        const r = await fetch(U('api/poll') + '&since=' + seq + '&ps=' + pseq + (conn.peer ? '&peer=' + encodeURIComponent(conn.peer) : ''), { cache: 'no-store' });
+        if (r.status === 401 && conn.accounts) signedOut();
+        const m = r.ok ? await r.json() : null;
+        if (m && typeof m.seq === 'number') {
+          ok = true;
+          if (m.hello) {
+            conn.peer = m.hello.peer;
+            conn.owner = !!m.hello.owner;
+            setLive(true);
+            first(m.hello);
+            if (conn.onHello) conn.onHello(m.hello);
+            await sleep(0); // let whoever waited for the hello attach its listeners first
+          }
+          if (m.snap) {
+            conn.ready = true;
+            active = Date.now();
+            if (conn.onSnap) conn.onSnap(m.snap);
+          } else if (m.docs && m.docs.length) {
+            active = Date.now();
+            m.docs.forEach((d) => conn.onDoc && conn.onDoc(d));
+          }
+          seq = m.seq;
+          pseq = typeof m.pseq === 'number' ? m.pseq : pseq;
+          const ps = JSON.stringify(m.peers || []);
+          if (ps !== lastPeers) {
+            lastPeers = ps;
+            active = Date.now();
+            if (conn.onPeers) conn.onPeers(m.peers || []);
+          }
+        }
+      } catch (e) { /* offline for now */ }
+      fails = ok ? 0 : fails + 1;
+      setLive(ok);
+      busy = false;
+      schedule(again ? 0 : nextDelay());
+    }
+    conn.pollNow = () => schedule(0);
+    document.addEventListener('visibilitychange', () => !document.hidden && schedule(0));
+    addEventListener('pagehide', () => {
+      if (conn.peer) fetch(U('api/leave'), { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ peer: conn.peer }) }).catch(() => {});
+    });
+    const send = async (url, body) => {
+      let r;
+      try {
+        r = await fetch(U(url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      } catch (e) {
+        throw { code: 'unavailable', message: 'server unreachable' };
+      }
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 401 && conn.accounts) signedOut();
+      if (!r.ok) throw { code: j.code || (r.status === 401 ? 'revoked' : r.status === 403 ? 'permission_denied' : r.status === 413 ? 'quota_exceeded' : 'unavailable'), message: j.message || 'HTTP ' + r.status };
+      return j;
+    };
+    // presence (drags, pointers) goes up one request at a time; what piles up meanwhile is merged
+    let presBusy = false;
+    let presNext = null;
+    const sendPresence = async (body) => {
+      if (presBusy) {
+        presNext = presNext && presNext.peer === body.peer ? { peer: body.peer, patch: Object.assign(presNext.patch, body.patch) } : { peer: body.peer, patch: Object.assign({}, body.patch) };
+        return { ok: true };
+      }
+      presBusy = true;
+      try {
+        return await send('api/presence', body);
+      } finally {
+        presBusy = false;
+        if (presNext) {
+          const nx = presNext;
+          presNext = null;
+          sendPresence(nx).catch(() => {});
+        }
+      }
+    };
+    conn.post = async (url, body) => {
+      if (url === 'api/presence') {
+        active = Date.now();
+        return sendPresence(body);
+      }
+      const j = await send(url, body);
+      if (url === 'api/write') {
+        active = Date.now();
+        schedule(0); // hear our own change (and anyone else's) right away
+      }
+      return j;
+    };
+    conn.getJson = async (url) => {
+      let r;
+      try {
+        r = await fetch(U(url), { cache: 'no-store' });
+      } catch (e) {
+        throw { code: 'unavailable' };
+      }
+      if (r.status === 401 && conn.accounts) signedOut();
+      if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
+      return r.json();
+    };
+    schedule(0);
     return conn;
   }
   function serverBackend(conn) {
@@ -1667,10 +1832,11 @@ const Store = (() => {
     if (found && !found.refused) {
       // a campaign that no longer exists on this server: back to the main one
       try {
-        const r = await fetch('api/campaigns?key=' + encodeURIComponent(found.key)).then((x) => x.json());
+        const r = await fetch(apiUrl('api/campaigns?key=' + encodeURIComponent(found.key))).then((x) => x.json());
         if (S.camp !== 'main' && !(r.campaigns || []).some((c) => c.id === S.camp)) S.camp = 'main';
       } catch (e) { /* keep the choice */ }
-      const conn = serverConn(found.key, S.camp);
+      // shared web hosting asks for news (polling); server.js pushes it over a live stream
+      const conn = found.hello && found.hello.transport === 'poll' ? pollConn(found.key, S.camp, found.hello.poll) : serverConn(found.key, S.camp);
       conn.accounts = !!found.accounts;
       S.conn = conn;
       await Promise.race([conn.firstHello, sleep(6000)]);
@@ -2008,6 +2174,26 @@ const Store = (() => {
     if (S.p2p && S.p2p.role === 'guest') throw new Error('Only the person hosting the table can restore it.');
     const camps = (Array.isArray(b.campaigns) ? b.campaigns : []).filter((c) => c && CAMP_RE.test(c.id));
     const okPath = (p) => /^[a-z]{1,20}\/[A-Za-z0-9_~:@+-][A-Za-z0-9_.~:@+-]{0,119}$/.test(p);
+    if (S.server && S.conn && S.conn.poll) {
+      // shared hosting limits how much one request may carry: send the backup in parts
+      let part = {};
+      let size = 0;
+      const flush = async () => {
+        await S.conn.post('api/restore', { campaigns: camps, tables: part });
+        part = {};
+        size = 0;
+      };
+      for (const cid of Object.keys(b.tables)) {
+        for (const [p, d] of Object.entries(b.tables[cid] || {})) {
+          const n = p.length + JSON.stringify(d === undefined ? null : d).length + 8;
+          if (size && size + n > 1500000) await flush();
+          (part[cid] = part[cid] || {})[p] = d;
+          size += n;
+        }
+      }
+      await flush();
+      return true;
+    }
     if (S.server && S.conn) return S.conn.post('api/restore', { campaigns: camps, tables: b.tables });
     if (S.mode === 'remote' && Store.db && !S.p2p) {
       for (const cid of Object.keys(b.tables)) {

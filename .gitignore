@@ -2,3 +2,5 @@ shots/
 test.html
 __pycache__/
 table-data/
+tt-data/
+dist-php/config.php

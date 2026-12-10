@@ -29,6 +29,15 @@ ratings, initiative tracking, and a shared dice log.
   `--accounts` (public VPS behind HTTPS, with `--trust-proxy`): server-side accounts (scrypt, `users.json`,
   `tt_session` cookie), the first account is owner/admin + DM, and `applyWrite(t, op, user)` enforces
   per-collection permissions (`allowed()`); the client shows `signInScreen()` before boot (`S.accountsMode`).
+- `php/` — shared web hosting mode (PHP 7.4+, pdo_sqlite, no Node): `api.php` mirrors server.js's API
+  (same routes, JSON shapes, `allowed()` rules, campaigns, global paths, accounts with bcrypt + `tt_session`)
+  over one SQLite file (WAL) in `tt-data/`; live updates are polling (`api/poll?since=&ps=&peer=` → changed
+  docs since a sequence number + peers; `api/leave`). `api/hello` says `transport:"poll"` and the page uses
+  `pollConn` (same shape as `serverConn`). `.htaccess` rewrites `api/x` → `api.php?r=x`; without mod_rewrite
+  the page falls back to `api.php?r=` (`apiUrl()`). A server.js `table-data/` put in `tt-data/` is imported
+  once (accounts too). `config.sample.php` (accounts, invite_code, data_dir, poll timing); `router.php` stands
+  in for `.htaccess` under `php -S`. See `SHARED-HOSTING.md`.
+- `dist-php/` — the ready-to-upload shared-hosting folder, written by `tools/build.py`. Commit it.
 - `vendor/peerjs.min.js` — PeerJS (MIT) for online play: the host's browser runs a hub over its solo
   storage (`makeHub`), guests join with `#join=<room>` links; both reuse `serverBackend`/`serverRoom`.
   `?broker=host:port/path&broker_secure=0` picks a different PeerJS broker (tests use a local one).
@@ -38,7 +47,9 @@ ratings, initiative tracking, and a shared dice log.
   - `build.py` — concatenates `src/*` into `index.html`.
   - `test_core.js` — Node unit tests for `core.js` (run: `node tools/test_core.js`).
   - `test_server.js` — server.js accounts mode and permissions (run: `node tools/test_server.js`).
-  - `check_accounts.js` — Playwright (Node) check of two people at an `--accounts` server.
+  - `check_accounts.js` — Playwright (Node) check of two people at an `--accounts` server. `--php` [`--no-rewrite`]:
+    the same at `php/api.php` (serves `dist-php/`).
+  - `test_php.js` — php/api.php: the test_server.js cases plus polling, presence, restore, server.js import.
   - `check.py` — Playwright end-to-end check: phone solo flow plus three simulated people at
     one table, using `mock_claude.js` as a stand-in for `window.claude`.
   - `prep_srd.py` — regenerates `data/` from the 5e-bits/5e-database repo
@@ -49,6 +60,8 @@ ratings, initiative tracking, and a shared dice log.
 ```bash
 python3 tools/build.py          # rebuild index.html after editing src/
 node tools/test_core.js         # logic tests
+node tools/test_php.js          # shared-hosting backend (needs php with pdo_sqlite)
+php -S 127.0.0.1:8000 -t dist-php php/router.php   # try the PHP version locally
 python3 tools/check.py          # browser check (needs: pip install playwright && playwright install chromium)
 python3 -m http.server          # then open http://localhost:8000/test.html (solo mode);
                                 # check.py writes test.html, a full page wrapping index.html

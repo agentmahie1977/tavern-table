@@ -20,6 +20,9 @@ only Iran's national network is up. Use your own server below for that.)
    Or run `node server.js --password YOUR_PASSWORD`.
 4. Open the address it prints. Friends open the "For friends" address and type the password.
 
+**On ordinary web hosting (cPanel/PHP, no VPS, with accounts):** upload the `dist-php`
+folder and open your address; see [SHARED-HOSTING.md](SHARED-HOSTING.md).
+
 See [HOSTING.md](HOSTING.md) for playing across a home network, from home with a
 public IP, or on a small VPS,
 **On claude.ai:** publish `index.html` with the `data/` folder as a Claude artifact
