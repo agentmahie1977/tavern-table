@@ -53,6 +53,7 @@ ratings, initiative tracking, and a shared dice log.
   - `check_accounts.js` — Playwright (Node) check of two people at an `--accounts` server. `--php` [`--no-rewrite`]:
     the same at `php/api.php` (serves `dist-php/`).
   - `test_php.js` — php/api.php: the test_server.js cases plus polling, presence, restore, server.js import.
+  - `check_library.js` — jsdom check of the homebrew library with two accounts at the PHP backend (`npm i jsdom`).
   - `check.py` — Playwright end-to-end check: phone solo flow plus three simulated people at
     one table, using `mock_claude.js` as a stand-in for `window.claude`.
   - `prep_srd.py` — regenerates `data/` from the 5e-bits/5e-database repo
@@ -105,12 +106,23 @@ python3 -m http.server          # then open http://localhost:8000/test.html (sol
   item into a homebrew doc. Official-book entries get `vis: 'me'`: the client hides others' private docs, and in
   accounts mode server.js and php/api.php don't send them to anyone else (`hiddenFrom` / `hidden_text`).
   Admin backups still include them.
+- Homebrew campaigns: a homebrew doc may carry `camps` (campaign ids); then only those campaigns use it
+  (`Store.hbIn(f, cid)`, used by `mergeHomebrew()` and the Homebrew list). No `camps` = every campaign (older entries,
+  hand-made ones). Book imports default to the campaign that's open ("Use these entries in"); the editor's "Used in"
+  chips change it.
+- Homebrew library (Homebrew > Homebrew library): `library/<id of the homebrew entry>` (global) =
+  `{kind, name, set (book title), by, byName, at, doc}`; sets group by sharer + `set`. Only the maker shares, only
+  homebrew: never `origin: 'official'`, never a doc with `vis`, never a library copy (`from`). server.js and
+  php/api.php check this before the DM shortcut (`libraryAllowed` / `library_allowed`: the homebrew entry must exist,
+  be the sharer's, not official, not a copy); the sharer or the table owner (admin) deletes. "Add" (`Act.libAdd`)
+  makes the person's own copy `{…doc, by, from: <library id>, camps: [cid]}` and re-points `hb-<id>` links (a
+  subclass's class, a spell's classes) at the copies in that campaign. Taking an entry off never touches copies.
 - Monster pictures: `art/<monsterId>` (global) or a homebrew monster's `img`; `Store.monImg()`.
 - Trackers: `reset` short/long/dawn/never/none + `regain` (number or dice); `Core.restRecovery()`.
 - Inventories: hero `ch.inv` [{id, n, q, note, hb, eq, at}] and `ch.coins`; party items `party/*`,
   party coins `game/state.coins`.
 - Shared document paths: `game/state`, `scenes/*`, `tokens/*`, `templates/*`, `chars/*`,
-  `init/*`, `encounters/*`, `homebrew/*`, `log/*`, `mapchunks/*` (map images in ~190 KB base64 pieces).
+  `init/*`, `encounters/*`, `homebrew/*`, `library/*`, `log/*`, `mapchunks/*` (map images in ~190 KB base64 pieces).
 - Content is SRD 5.1 (CC-BY-4.0); keep the attribution in the People and settings sheet.
   Don't paste text from purchased books into the app or `data/`; homebrew entered as mechanics
   plus your own wording is fine.

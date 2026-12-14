@@ -127,8 +127,9 @@ function is_chunk($p) {
   return strpos($p, 'mapchunks/') === 0;
 }
 // homebrew belongs to the whole game: it lives in the main table and every campaign sees it
+// (the shared homebrew library too: one library for everyone on this site)
 function is_global($p) {
-  return (bool) preg_match('/^(homebrew|accounts|art)\//', $p);
+  return (bool) preg_match('/^(homebrew|accounts|art|library)\//', $p);
 }
 function read_body($limit = MAX_BODY) {
   $len = isset($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
@@ -376,6 +377,7 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
     foreach (array('scene', 'combat', 'cname', 'diag') as $k) if (!same(prop($cur, $k), prop($next, $k))) return false;
     return true;
   }
+  if ($col === 'library') return library_allowed($cid, $id, $cur, $next, $user);
   if ($dm) return true;
   $owns = function ($x) use ($me) {
     return is_obj($x) && prop($x, 'owner') === $me;
@@ -399,6 +401,22 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
   if ($col === 'homebrew') return (!$cur || prop($cur, 'by') === $me) && (!$next || prop($next, 'by') === $me);
   // scenes, mapchunks, encounters, art and anything else: the DM's
   return false;
+}
+// The shared homebrew library (library/<id of the homebrew entry it came from>). Only the person who made the
+// entry shares it, and only homebrew: official book content (origin "official" or private, vis "me") can never
+// go in, whoever asks, DMs included. The sharer can take it off again; the table owner can remove anything.
+function official_doc($d) {
+  return is_obj($d) && (prop($d, 'origin') === 'official' || has($d, 'vis'));
+}
+function library_allowed($cid, $id, $cur, $next, $user) {
+  if (!$next) return $cur && (prop($cur, 'by') === $user['id'] || !empty($user['admin']));
+  if ($cur && prop($cur, 'by') !== $user['id']) return false;
+  if (!is_obj($next) || prop($next, 'by') !== $user['id'] || !is_obj(prop($next, 'doc')) || official_doc($next->doc) || official_doc($next)) return false;
+  $kind = prop($next, 'kind');
+  if (!in_array($kind, array('feat', 'item', 'spell', 'monster', 'subclass', 'class'), true) || prop($next->doc, 'kind') !== $kind) return false;
+  $orig = get_doc($cid, 'homebrew/' . $id);
+  // a copy taken from the library (from) stays the original maker's to share
+  return is_obj($orig) && prop($orig, 'by') === $user['id'] && !official_doc($orig) && !has($orig, 'from');
 }
 // account profiles never carry a password hash out of the server (old PIN accounts did)
 function pub_text($p, $text) {

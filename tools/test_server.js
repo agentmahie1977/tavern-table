@@ -291,6 +291,33 @@ async function accountsSuite() {
   check('private entry: in the owner’s snapshot', evO.events.snap && evO.events.snap.docs['homebrew/hp'], evO.events.snap && Object.keys(evO.events.snap.docs));
   evO.req.destroy();
   await ok('player deletes own private entry', w(P, 'del', 'homebrew/hp'));
+  // shared homebrew library: only your own homebrew, never official content; the owner (admin) can remove anything
+  const lib = (by, name, doc) => ({ kind: 'feat', name, set: 'My book', by, byName: 'X', at: 1, doc: Object.assign({ kind: 'feat', name, desc: 'Mine' }, doc || {}) });
+  await ok('player makes homebrew to share', w(P, 'set', 'homebrew/hs', { kind: 'feat', name: 'Shareable', by: pip, src: 'My book' }));
+  await ok('player shares own homebrew', w(P, 'set', 'library/hs', lib(pip, 'Shareable')));
+  r = await go('GET', '/api/doc?p=library/hs', { cookie: D });
+  check('library: everyone reads a shared entry', r.j.d && r.j.d.name === 'Shareable', r.j);
+  await ok('player updates own shared entry', w(P, 'upd', 'library/hs', { name: 'Shareable 2', doc: { name: 'Shareable 2' } }));
+  await no('player shares as someone else', w(P, 'set', 'library/hs', lib(dana, 'Shareable')));
+  await no('player shares something that is not their homebrew', w(P, 'set', 'library/hnone', lib(pip, 'Ghost')));
+  await ok('DM makes homebrew', w(D, 'set', 'homebrew/hd', { kind: 'item', name: 'Wand 2', by: dana }));
+  await no('player shares the DM’s homebrew under their own name', w(P, 'set', 'library/hd', lib(pip, 'Wand 2', { kind: 'item' })));
+  await ok('player imports official content', w(P, 'set', 'homebrew/ho', { kind: 'feat', name: 'Book feat', by: pip, vis: 'me', origin: 'official' }));
+  await no('player shares official content', w(P, 'set', 'library/ho', lib(pip, 'Book feat')));
+  await no('DM shares a player’s official content', w(D, 'set', 'library/ho', lib(dana, 'Book feat')));
+  await no('library entry marked official', w(P, 'set', 'library/hs', lib(pip, 'Shareable', { origin: 'official' })));
+  await no('library entry marked private', w(P, 'set', 'library/hs', lib(pip, 'Shareable', { vis: 'me' })));
+  await no('player turns own shared entry official', w(P, 'upd', 'library/hs', { doc: { origin: 'official' } }));
+  await no('library entry with a kind that does not match', w(P, 'set', 'library/hs', Object.assign(lib(pip, 'Shareable'), { kind: 'spell' })));
+  await ok('player makes a copy from the library', w(P, 'set', 'homebrew/hc', { kind: 'item', name: 'Wand 2', by: pip, from: 'hd', camps: ['main'] }));
+  await no('player shares a library copy as their own', w(P, 'set', 'library/hc', lib(pip, 'Wand 2', { kind: 'item' })));
+  await no('DM (owner) edits someone else’s library entry', w(D, 'upd', 'library/hs', { name: 'Mine now' }));
+  await ok('DM shares own homebrew', w(D, 'set', 'library/hd', Object.assign(lib(dana, 'Wand 2', { kind: 'item' }), { kind: 'item' })));
+  await no('player takes the DM’s entry off the library', w(P, 'del', 'library/hd'));
+  await ok('player takes own entry off the library', w(P, 'del', 'library/hs'));
+  await ok('player shares it again', w(P, 'set', 'library/hs', lib(pip, 'Shareable')));
+  await ok('table owner removes someone else’s entry', w(D, 'del', 'library/hs'));
+  await ok('player deletes own official entry', w(P, 'del', 'homebrew/ho'));
   // party, init
   await ok('player adds a party item', w(P, 'set', 'party/i1', { n: 'Rope', q: 1, by: pip }));
   await ok('player edits a party item', w(P, 'upd', 'party/i1', { q: 2 }));
@@ -323,6 +350,12 @@ async function accountsSuite() {
   const camp2 = r.j.id;
   r = await go('POST', '/api/write?c=' + camp2, { cookie: P, body: { t: 'set', p: 'scenes/q', d: { name: 'x' } } });
   check('denied: player writes scenes in another campaign', r.status === 403);
+  // the library is one for the whole server: shared from a campaign, readable everywhere
+  await ok('player makes homebrew in main', w(P, 'set', 'homebrew/hlib2', { kind: 'spell', name: 'Camp spell', by: pip, camps: [camp2] }));
+  r = await go('POST', '/api/write?c=' + camp2, { cookie: P, body: { t: 'set', p: 'library/hlib2', d: { kind: 'spell', name: 'Camp spell', set: '', by: pip, at: 1, doc: { kind: 'spell', name: 'Camp spell' } } } });
+  check('allowed: player shares from another campaign', r.status === 200, r.j);
+  r = await go('GET', '/api/doc?p=library/hlib2', { cookie: D });
+  check('library entry shared from a campaign is in the main table', r.j.d && r.j.d.name === 'Camp spell', r.j);
   // accounts
   await ok('player changes own color', w(P, 'upd', 'accounts/' + pip, { color: '#7cc576' }));
   await no('player sets a color that isn’t a color', w(P, 'upd', 'accounts/' + pip, { color: 'red;background:url(x)' }));

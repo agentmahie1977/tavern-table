@@ -2396,6 +2396,7 @@ const Store = (() => {
     init: new Map(),
     encs: new Map(),
     hb: new Map(), // homebrew feats, shared by the table
+    lib: new Map(), // the shared homebrew library: entries people chose to share with everyone here
     party: new Map(), // party inventory items
     accounts: new Map(), // name + PIN accounts
     art: new Map(), // pictures for monsters, by monster id
@@ -2488,7 +2489,8 @@ const Store = (() => {
   const campSuffix = (cid) => (cid === 'main' ? '' : ':' + cid);
   // Homebrew belongs to the whole game, not one campaign: it always lives with the main campaign.
   // homebrew, accounts and monster pictures belong to the whole game, not one campaign
-  const GLOBAL_COLS = ['homebrew', 'accounts', 'art'];
+  // (and the shared homebrew library, one for everyone here)
+  const GLOBAL_COLS = ['homebrew', 'accounts', 'art', 'library'];
   const isGlobalPath = (p) => GLOBAL_COLS.some((c) => p === c || String(p).startsWith(c + '/'));
 
   /* ------------------------------------------- in-memory doc mirror */
@@ -3662,7 +3664,7 @@ const Store = (() => {
   };
 
   /* ------------------------------------------------------------ relay */
-  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
+  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art|library)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
   const RELAY_MAX = 2300;
   const relay = { seq: 0, ops: [], wait: [] };
   const RELAY_QUEUE = 3000;
@@ -3865,6 +3867,7 @@ const Store = (() => {
       emit('homebrew');
     }, err('homebrew'));
     col('party', 'party', 'party');
+    col('library', 'lib', 'library');
     col('accounts', 'accounts', 'accounts');
     col('art', 'art', 'art');
     B.watchCol('log', { orderBy: 'ts', dir: 'desc', limit: 80 }, (rows, meta) => {
@@ -3930,10 +3933,49 @@ const Store = (() => {
     }
     return DATA[name];
   }
+  // Is a homebrew entry used in this campaign? No camps list = every campaign (all older homebrew, and what
+  // people write by hand); book imports and library copies name the campaigns they belong to.
+  function hbIn(f, cid) {
+    return !!f && (!Array.isArray(f.camps) || f.camps.includes(cid || 'main'));
+  }
+  // what never goes into the library: who keeps the entry where, and the private flag
+  const LIB_PRIVATE = ['id', 'by', 'byName', 'vis', 'camps', 'from', 'updated'];
+  // only your own homebrew can be shared: never official book content, and never a copy you took from the library
+  const libOfficial = (e) => !e || e.origin === 'official' || 'vis' in e || (isObj(e.doc) && (e.doc.origin === 'official' || 'vis' in e.doc));
+  const libShareable = (f) => !!f && !libOfficial(f) && !f.from;
+  // is this library entry already used in a campaign: the original, a copy of it, or an entry with the same name?
+  function libStatus(e, cid) {
+    const camp = cid || S.camp;
+    const orig = S.hb.get(e.id);
+    if (orig && hbIn(orig, camp)) return { here: true, id: orig.id };
+    const hb = [...S.hb.values()];
+    const copy = hb.find((f) => f.from === e.id && hbIn(f, camp));
+    if (copy) return { here: true, id: copy.id };
+    const key = (e.kind || 'feat') + '|' + String(e.name || '').toLowerCase().trim();
+    const same = hb.find((f) => hbIn(f, camp) && (f.kind || 'feat') + '|' + String(f.name || '').toLowerCase().trim() === key);
+    if (same) return { here: true, id: null, sameName: true };
+    return { here: false };
+  }
+  // links between homebrew entries ("hb-<id>": a subclass's class, a spell's class lists) pointed elsewhere
+  function relink(v, to) {
+    if (typeof v === 'string') {
+      if (!/^hb-[A-Za-z0-9_-]{1,80}$/.test(v)) return v;
+      const id = to(v.slice(3));
+      return id ? 'hb-' + id : v;
+    }
+    if (Array.isArray(v)) return v.map((x) => relink(x, to));
+    if (isObj(v)) {
+      const o = {};
+      for (const k in v) o[k] = relink(v[k], to);
+      return o;
+    }
+    return v;
+  }
   const Data = { rules: null, spells: null, monsters: null, features: null, spellsById: null, monstersById: null, srd: {} };
   // The rules, spell list, bestiary and feature texts everyone sees: the SRD plus this table's homebrew.
   function mergeHomebrew() {
-    const hb = [...S.hb.values()];
+    // entries kept for some campaigns only (camps) count in those campaigns
+    const hb = [...S.hb.values()].filter((f) => hbIn(f, S.camp));
     const srd = Data.srd;
     const of = (k) => hb.filter((f) => f && f.kind === k && f.id);
     if (srd.rules) {
@@ -4242,6 +4284,88 @@ const Store = (() => {
       return hid;
     },
     deleteHomebrew: (id) => W.del('homebrew/' + id),
+    // the shared homebrew library: copies of entries their makers shared with everyone here
+    libShare(ids) {
+      let n = 0;
+      let refused = 0;
+      const writes = [];
+      ids.forEach((id) => {
+        const f = S.hb.get(id);
+        if (!f || f.by !== S.me.pk || !libShareable(f)) return refused++;
+        const kind = f.kind || 'feat';
+        const doc = Object.assign(clone(f), { kind });
+        LIB_PRIVATE.forEach((k) => delete doc[k]);
+        const prev = S.lib.get(id);
+        writes.push(W.set('library/' + id, { kind, name: String(f.name || 'Untitled').slice(0, 60), set: String(f.src || '').slice(0, 80), by: S.me.pk, byName: S.me.nick || '', at: (prev && prev.at) || Date.now(), upd: Date.now(), doc }));
+        n++;
+      });
+      return { n, refused, done: Promise.all(writes) };
+    },
+    libUnshare: (ids) => ids.forEach((id) => W.del('library/' + id)),
+    // add library entries to a campaign: each becomes this person's own homebrew copy, used in that campaign only.
+    // A class and its subclasses or spells keep pointing at each other: links to an entry from the library go to
+    // the copy in that campaign (or the original, if it's here already).
+    libAdd(ids, cid) {
+      const camp = cid || S.camp;
+      const res = { added: 0, already: 0, missing: 0, big: 0 };
+      const entries = ids.map((id) => S.lib.get(id)).filter((e) => e && isObj(e.doc) && !libOfficial(e));
+      const hb = [...S.hb.values()];
+      const target = {}; // library id -> homebrew id in this campaign
+      const writes = [];
+      const linkFor = (x) => {
+        if (target[x]) return target[x];
+        const copy = hb.find((f) => f.from === x && hbIn(f, camp));
+        if (copy) return copy.id;
+        // the original is here (people at the sharer's own table), otherwise the link waits for its copy
+        return S.hb.has(x) && hbIn(S.hb.get(x), camp) ? x : null;
+      };
+      entries.forEach((e) => {
+        const st = libStatus(e, camp);
+        if (st.here) {
+          res.already++;
+          if (st.id) target[e.id] = st.id;
+          // my own earlier copy may point at a class that only arrives now: fix its links afterwards
+          const mineHere = st.id && S.hb.get(st.id);
+          if (mineHere && mineHere.from === e.id && mineHere.by === S.me.pk) {
+            writes.push(() => {
+              const cur = clone(mineHere);
+              delete cur.id;
+              const fixed = relink(cur, linkFor);
+              return JSON.stringify(fixed) === JSON.stringify(cur) ? null : W.set('homebrew/' + st.id, Object.assign(fixed, { updated: Date.now() }));
+            });
+          }
+          return;
+        }
+        const mine = hb.find((f) => f.from === e.id && f.by === S.me.pk);
+        if (mine) {
+          target[e.id] = mine.id;
+          writes.push(() => W.upd('homebrew/' + mine.id, { camps: (Array.isArray(mine.camps) ? mine.camps : []).filter((c) => c !== camp).concat([camp]) }));
+          res.added++;
+          return;
+        }
+        target[e.id] = uid('h');
+        writes.push(() => {
+          const doc = Object.assign(clone(e.doc), { kind: e.kind, origin: 'homebrew', src: String(e.doc.src || e.set || '').slice(0, 80), by: S.me.pk, byName: S.me.nick || '', from: e.id, camps: [camp] });
+          LIB_PRIVATE.filter((k) => !['by', 'byName', 'from', 'camps'].includes(k)).forEach((k) => delete doc[k]);
+          let gone = false;
+          const fixed = relink(doc, (x) => {
+            const to = linkFor(x);
+            if (!to) gone = true;
+            return to;
+          });
+          if (gone) res.missing++;
+          if (JSON.stringify(fixed).length >= 250000) {
+            res.big++;
+            res.added--;
+            return null;
+          }
+          return W.set('homebrew/' + target[e.id], Object.assign(fixed, { updated: Date.now() }));
+        });
+        res.added++;
+      });
+      res.done = Promise.all(writes.map((w) => w()));
+      return res;
+    },
     partyAdd(doc) {
       const id = uid('i');
       W.set('party/' + id, Object.assign({ ts: Date.now() }, doc));
@@ -4771,7 +4895,7 @@ const Store = (() => {
   }
 
   return {
-    S, on, emit, uid, LS, W, Act, Data, loadData, fetchMap, activeScene, boot, clone, deepMerge, colorFor, PALETTE,
+    S, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, boot, clone, deepMerge, colorFor, PALETTE,
     derived, heroHp, featsFor,
     pushPresence,
     presence: () => myPresence,
@@ -9767,11 +9891,12 @@ const UI = (() => {
     const existing = HB.id && S.hb.get(HB.id);
     return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-back">${icon('back')} Homebrew</button><h2>${HB.id ? 'Edit ' : 'New '}${kindName(HB.draft.kind)}</h2></div>
       ${hbFormHtml()}
+      ${hbCampsHtml()}
       <div class="save-bar">${existing && canEditHb(existing) ? html`<button type="button" class="btn btn-danger" data-act="hb-remove">${icon('trash')} Delete</button>` : ''}<span class="grow"></span>
         <button type="button" class="btn btn-ghost" data-act="hb-back">Cancel</button><button type="button" class="btn btn-primary" data-act="hb-save">${icon('check')} Save</button></div>`;
   }
   /* ---- import from a book: the person asks any AI chat with a ready prompt, then pastes the answer */
-  const BOOK = { title: '', origin: 'homebrew', text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false };
+  const BOOK = { title: '', origin: 'homebrew', where: 'here', text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false };
   const bookKey = (kind, name) => kind + '|' + String(name || '').toLowerCase().trim();
   // the entries found so far, ready to review; classes get their ids first so spells and subclasses can name them
   function bookRows() {
@@ -9786,7 +9911,7 @@ const UI = (() => {
       classIds[full.toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
       classIds[full.slice(0, 60).toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
     });
-    const have = new Set([...S.hb.values()].map((x) => bookKey(x.kind || 'feat', x.name)));
+    const have = new Set([...S.hb.values()].filter((x) => Store.hbIn(x, S.camp)).map((x) => bookKey(x.kind || 'feat', x.name)));
     const seen = new Set();
     const rows = [];
     BOOK.raws.forEach((raw) => {
@@ -9829,10 +9954,11 @@ const UI = (() => {
     const r = BOOK.raws.find((x) => Core.bookKindOf(x.kind) === 'class' && 'hb-' + BOOK.ids[bookKey('class', String(x.name || x.n || '').slice(0, 60))] === id);
     return r ? String(r.name || r.n).slice(0, 60) : dflt;
   }
-  function bookSummary(f) {
+  function bookSummary(f, nameOf) {
+    const clsName = nameOf || bookClassName;
     if (f.kind === 'spell') {
       const sp = Core.spellFromHomebrew(Object.assign({ id: 'x' }, f));
-      return `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}${sp.cls.length ? ' · ' + sp.cls.map((c) => (D.rules.classes[c] ? D.rules.classes[c].n : bookClassName(c, c))).join(', ') : ''}`;
+      return `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}${sp.cls.length ? ' · ' + sp.cls.map((c) => (D.rules.classes[c] ? D.rules.classes[c].n : clsName(c, c))).join(', ') : ''}`;
     }
     if (f.kind === 'monster') {
       const m = Core.monsterFromHomebrew(Object.assign({ id: 'x' }, f));
@@ -9840,7 +9966,7 @@ const UI = (() => {
     }
     if (f.kind === 'subclass') {
       const C = D.rules.classes[f.cls];
-      const cname = C ? C.n : bookClassName(f.cls, 'Class');
+      const cname = C ? C.n : clsName(f.cls, 'Class');
       return `${cname} · ${plural((f.features || []).length, 'feature')}`;
     }
     return hbSummary(f);
@@ -9856,7 +9982,8 @@ const UI = (() => {
       <div class="card"><div class="card-title"><h3>1. Make the file</h3></div>
         <div class="grid2"><label class="field"><span>Book title</span><input type="text" id="bk-title" value="${BOOK.title}" maxlength="80" placeholder="The book’s name" autocomplete="off"></label>
         <div class="field"><span>This book is</span><div class="chips"><button type="button" class="chip" data-act="bk-origin" data-v="homebrew" aria-pressed="${!official}">Homebrew</button><button type="button" class="chip" data-act="bk-origin" data-v="official" aria-pressed="${official}">An official book I own</button></div></div></div>
-        <p class="hint">${official ? 'Official content you import is only shown to you, so friends who don’t own the book don’t see it.' : 'Homebrew you import is shared with everyone at the table, like the homebrew you write here.'}</p>
+        <div class="field"><span>Use these entries in</span><div class="chips"><button type="button" class="chip" data-act="bk-where" data-v="here" aria-pressed="${BOOK.where !== 'all'}">This campaign</button><button type="button" class="chip" data-act="bk-where" data-v="all" aria-pressed="${BOOK.where === 'all'}">Every campaign</button></div></div>
+        <p class="hint">${official ? 'Official content you import is only shown to you, so friends who don’t own the book don’t see it, and it can never be shared in the Homebrew library.' : 'Homebrew you import is used by everyone at the table. Afterwards you can share it in the Homebrew library, so people in other campaigns on this site can add it too.'}</p>
         <label class="field"><span>Instructions for the file (also works as a prompt for an AI chat)</span><textarea id="bk-prompt" readonly rows="6">${prompt}</textarea></label>
         <div class="btn-row"><button type="button" class="btn btn-primary" data-act="bk-copy">${icon('check')} Copy the instructions</button><button type="button" class="btn btn-ghost" data-act="bk-sample">Download a sample file</button></div>
         <p class="hint">To use an AI: open its chat, attach the book (or paste its pages), then paste the instructions. If it stops part way, type “continue” and paste each answer below. For a long book, send a few chapters at a time.</p></div>
@@ -9888,6 +10015,7 @@ const UI = (() => {
     let orphan = 0;
     rows.forEach((r) => {
       const doc = Object.assign(Store.clone(r.doc), { by: S.me.pk, byName: S.me.nick || '' });
+      if (BOOK.where !== 'all') doc.camps = [S.camp];
       // the person said this book is official: every entry stays private, whatever a single entry says
       if (BOOK.origin === 'official') doc.origin = 'official';
       if (doc.origin === 'official') doc.vis = 'me';
@@ -9902,21 +10030,171 @@ const UI = (() => {
     const first = rows[0];
     if (first) HB.kind = first.kind;
   }
+
+  /* ---- campaigns an entry is used in, and the shared homebrew library */
+  const LIB = { q: '', camp: null, camps: null, loading: false, sets: [] };
+  // the campaign list, fetched once when a screen needs it
+  function libCamps() {
+    if (!LIB.camps && !LIB.loading) {
+      LIB.loading = true;
+      Store.campaigns().then((l) => {
+        LIB.camps = l;
+        LIB.loading = false;
+        renderPanel('homebrew', true);
+      }).catch(() => {
+        LIB.loading = false;
+      });
+    }
+    return LIB.camps || [{ id: S.camp, name: S.campName || 'This campaign' }];
+  }
+  const campLabel = (id) => {
+    const c = (LIB.camps || []).find((x) => x.id === id);
+    return c ? c.name : id === S.camp ? S.campName || 'this campaign' : id === 'main' ? 'Main campaign' : 'another campaign';
+  };
+  function hbCampsHtml() {
+    const f = HB.draft;
+    const list = libCamps();
+    const all = !Array.isArray(f.camps);
+    return html`<div class="card"><div class="card-title"><h3>Used in</h3></div>
+      <div class="chips"><button type="button" class="chip" data-act="hb-camp" data-v="*" aria-pressed="${all}">Every campaign</button>${list.map((c) => html`<button type="button" class="chip" data-act="hb-camp" data-v="${c.id}" aria-pressed="${!all && f.camps.includes(c.id)}">${c.name}</button>`)}</div>
+      <p class="hint">${all ? 'Every campaign here can use it.' : 'Only the campaigns picked here can use it. People in other campaigns don’t see it in their builder or bestiary.'}</p></div>`;
+  }
+  const libAdmin = () => !S.readOnly && (S.accountsMode ? !!S.me.isOwner : S.dm);
+  const KIND_ORDER = (k) => HB_KINDS.findIndex((x) => x[0] === k);
+  // library entries grouped into sets: one book (or one person's loose homebrew) per person who shared it
+  function libSets() {
+    const q = LIB.q.toLowerCase().trim();
+    const sets = new Map();
+    [...S.lib.values()].forEach((e) => {
+      if (!e || !e.doc || typeof e.doc !== 'object' || !HB_KINDS.some((k) => k[0] === e.kind)) return;
+      const key = e.by + '|' + String(e.set || '').toLowerCase().trim();
+      if (!sets.has(key)) sets.set(key, { by: e.by, byName: e.byName || Store.accountName(e.by) || 'Someone', title: String(e.set || ''), list: [], at: 0 });
+      const st = sets.get(key);
+      st.list.push(e);
+      st.at = Math.max(st.at, Number(e.at) || 0);
+    });
+    let out = [...sets.values()];
+    out.forEach((st) => st.list.sort((a, b) => KIND_ORDER(a.kind) - KIND_ORDER(b.kind) || String(a.name).localeCompare(String(b.name))));
+    if (q) {
+      out = out.map((st) => ((st.title + ' ' + st.byName).toLowerCase().includes(q) ? st : Object.assign({}, st, { list: st.list.filter((e) => String(e.name).toLowerCase().includes(q)) }))).filter((st) => st.list.length);
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+  // a class named by a library entry: the class in this set if it's there
+  const libClassName = (id, dflt) => {
+    const e = /^hb-/.test(id) && (S.lib.get(id.slice(3)) || S.hb.get(id.slice(3)));
+    return e ? String(e.name || dflt) : dflt;
+  };
+  function libSummary(e) {
+    try {
+      return bookSummary(Object.assign({}, e.doc, { kind: e.kind }), libClassName);
+    } catch (er) {
+      return '';
+    }
+  }
+  // my own homebrew that could be shared, grouped by the book it came from
+  function libMine() {
+    const groups = new Map();
+    [...S.hb.values()].filter((f) => f.by === S.me.pk && Store.libShareable(f)).forEach((f) => {
+      const k = String(f.src || '');
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(f);
+    });
+    return [...groups.entries()].map(([title, list]) => ({ title, list, shared: list.filter((f) => S.lib.has(f.id)).length })).sort((a, b) => a.title.localeCompare(b.title));
+  }
+  const countKinds = (list) => HB_KINDS.map(([k, label]) => [list.filter((e) => (e.kind || 'feat') === k).length, label.toLowerCase()]).filter(([n]) => n).map(([n, l]) => n + ' ' + l).join(', ');
+  function libHtml() {
+    const camps = libCamps();
+    if (!LIB.camp || !camps.some((c) => c.id === LIB.camp)) LIB.camp = camps.some((c) => c.id === S.camp) ? S.camp : camps[0].id;
+    const camp = LIB.camp;
+    const sets = libSets();
+    LIB.sets = sets;
+    const mine = S.readOnly ? [] : libMine();
+    const admin = libAdmin();
+    const solo = S.mode === 'local' && !S.p2p;
+    return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-back">${icon('back')} Homebrew</button><h2>Homebrew library</h2></div>
+      <p class="hint">Homebrew that people here chose to share, free for anyone to use. Add one entry or a whole set to a campaign: you get your own copy, which stays even if the person who shared it takes it off the library later. Official book content is never shared here.${solo ? ' You’re playing on this device only, so the library is only on this device too.' : ''}</p>
+      <div class="grid2"><label class="field"><span>Add to</span><select id="lib-camp">${camps.map((c) => html`<option value="${c.id}" ${c.id === camp ? 'selected' : ''}>${c.name}${c.id === S.camp ? ' (open now)' : ''}</option>`)}</select></label>
+        <label class="field"><span>Search</span><input type="search" id="lib-q" value="${LIB.q}" placeholder="Book, person or entry" autocomplete="off"></label></div>
+      ${sets.length ? sets.map((st, i) => {
+        const states = st.list.map((e) => Store.libStatus(e, camp));
+        const todo = states.filter((x) => !x.here).length;
+        const own = st.by === S.me.pk;
+        return html`<div class="card"><div class="card-title"><h3>${st.title || st.byName + '’s homebrew'}</h3>${own ? html`<span class="badge brass">Shared by you</span>` : ''}</div>
+          <p class="hint" style="margin-top:0">Shared by ${st.byName} · ${countKinds(st.list)}</p>
+          <div class="btn-row">${S.readOnly ? '' : html`<button type="button" class="btn btn-primary btn-sm" data-act="lib-add-set" data-i="${i}" ${todo ? '' : 'disabled'}>${icon('plus')} ${todo ? `Add ${todo === st.list.length ? 'all ' : ''}${plural(todo, 'entry', 'entries')} to ${campLabel(camp)}` : `All in ${campLabel(camp)}`}</button>`}
+            ${own || admin ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="lib-off-set" data-i="${i}">${own ? 'Take this set off the library' : 'Remove this set'}</button>` : ''}</div>
+          <details class="fold"><summary>Entries <span class="small muted">${st.list.length}</span></summary><div class="fold-in"><div class="list">${st.list.map((e, j) => {
+            const x = states[j];
+            return html`<div class="row"><span class="main"><span class="title" style="display:block"><button type="button" class="linkish" data-act="lib-read" data-id="${e.id}">${e.name}</button> <span class="badge">${kindName(e.kind)}</span></span><span class="sub" style="display:block">${libSummary(e)}</span></span>
+              ${x.here ? html`<span class="badge">${x.sameName ? 'Same name in ' : 'In '}${campLabel(camp)}</span>` : S.readOnly ? '' : html`<button type="button" class="btn btn-sm" data-act="lib-add" data-id="${e.id}">${icon('plus')} Add</button>`}
+              ${own || admin ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="lib-off" data-id="${e.id}" aria-label="${own ? 'Take ' + e.name + ' off the library' : 'Remove ' + e.name + ' from the library'}">${icon('trash')}</button>` : ''}</div>`;
+          })}</div></div></details></div>`;
+      }) : html`<div class="empty"><h3>${LIB.q ? 'Nothing matches that search' : 'Nothing shared yet'}</h3><p class="hint">${LIB.q ? 'Try another word.' : 'When someone shares their homebrew, it shows up here.'}</p></div>`}
+      ${mine.length ? html`<div class="card"><div class="card-title"><h3>Share your homebrew</h3></div>
+        <p class="hint" style="margin-top:0">Your own homebrew, by book. Official book content and copies you took from the library aren’t listed, because they aren’t yours to share. You can also share single entries from the Homebrew list.</p>
+        <div class="list">${mine.map((g, i) => html`<div class="row"><span class="main"><span class="title" style="display:block">${g.title || 'Not from a book'}</span><span class="sub" style="display:block">${countKinds(g.list)}${g.shared ? ` · ${g.shared} shared` : ''}</span></span>
+          ${g.shared < g.list.length ? html`<button type="button" class="btn btn-sm" data-act="lib-share-set" data-i="${i}">${g.shared ? 'Share the rest' : 'Share this set'}</button>` : html`<span class="badge">All shared</span>`}</div>`)}</div></div>` : ''}`;
+  }
+  function libShareSheet(ids, label) {
+    Sheet.open({
+      title: 'Share in the Homebrew library?',
+      render: () => html`<p class="prose">Everyone who uses this site will see ${label} in the Homebrew library, with your name, and can add it to their own campaigns. You can take it off later, but copies people already added stay with them.</p>
+        <label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" id="lib-own"><span>I wrote this homebrew myself, or have the right to share it. It isn’t text copied from a book I bought.</span></label>
+        <div class="btn-row end"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="button" class="btn btn-primary" data-act="ok">Share</button></div>`,
+      act: (a) => {
+        if (a !== 'ok') return;
+        if (!($('#lib-own') || {}).checked) return toast('Tick the box to confirm this homebrew is yours to share.', 'warn');
+        Sheet.close(true);
+        const r = Store.Act.libShare(ids);
+        r.done.then((res) => {
+          const failed = res.filter((ok) => ok === false).length;
+          const n = r.n - failed;
+          toast(`${n ? `Shared ${plural(n, 'entry', 'entries')} in the Homebrew library` : 'Nothing was shared'}${r.refused ? `; ${r.refused} can’t be shared (official book content, a library copy or not yours)` : ''}${failed ? `; ${failed} couldn’t be saved` : ''}.`, r.refused || failed ? 'warn' : '');
+        });
+        renderPanel('homebrew', true);
+      },
+    });
+  }
+  function libAdd(ids) {
+    const camp = LIB.camp || S.camp;
+    const r = Store.Act.libAdd(ids, camp);
+    r.done.then((res) => {
+      const failed = res.filter((ok) => ok === false).length;
+      const n = r.added - failed;
+      const bits = [];
+      if (n) bits.push(`Added ${plural(n, 'entry', 'entries')} to ${campLabel(camp)}`);
+      if (r.already) bits.push(`${r.already} ${r.already === 1 ? 'was' : 'were'} there already`);
+      if (r.big) bits.push(`${r.big} had too much text`);
+      if (failed) bits.push(`${failed} couldn’t be saved`);
+      let msg = (bits.join('; ') || 'Nothing to add') + '.';
+      if (r.missing) msg += ` ${plural(r.missing, 'entry', 'entries')} belong to a class that isn’t in ${campLabel(camp)} yet; add that class too.`;
+      toast(msg, r.missing || failed || r.big ? 'warn' : '');
+    });
+    renderPanel('homebrew', true);
+  }
   function hbRender() {
     if (!rulesReady()) return html`<div class="empty"><h3>Opening the rulebook…</h3></div>`;
     if (HB.view === 'edit' && HB.draft) return hbEditHtml();
     if (HB.view === 'book') return hbBookHtml();
+    if (HB.view === 'lib') return libHtml();
     const kind = HB.kind;
-    const list = [...S.hb.values()].filter((f) => (f.kind || 'feat') === kind).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    const count = (k) => [...S.hb.values()].filter((f) => (f.kind || 'feat') === k).length;
+    const here = [...S.hb.values()].filter((f) => Store.hbIn(f, S.camp));
+    const list = here.filter((f) => (f.kind || 'feat') === kind).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const elsewhere = [...S.hb.values()].filter((f) => !Store.hbIn(f, S.camp) && (f.kind || 'feat') === kind).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const count = (k) => here.filter((f) => (f.kind || 'feat') === k).length;
+    const hbRow = (f) => html`<div class="row"><span class="main"><span class="title" style="display:block">${f.name || 'Untitled'}${f.vis === 'me' ? html` <span class="badge brass">Official · only you</span>` : ''}${S.lib.has(f.id) ? html` <span class="badge">In the library</span>` : ''}</span><span class="sub" style="display:block">${hbSummary(f)}${f.src ? ' · ' + f.src : ''}${f.byName || Store.accountName(f.by) ? ' · by ' + (f.byName || Store.accountName(f.by)) : ''}${Array.isArray(f.camps) ? ' · only in ' + f.camps.map(campLabel).join(', ') : ''}</span></span>
+          ${!S.readOnly && f.by === S.me.pk && Store.libShareable(f) && !S.lib.has(f.id) ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="lib-share" data-id="${f.id}">Share</button>` : ''}
+          ${canEditHb(f) ? html`<button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${f.id}">${icon('edit')} Edit</button>` : ''}</div>`;
+    if (elsewhere.length || here.some((f) => Array.isArray(f.camps))) libCamps();
     const where = { feat: 'Heroes take feats in the hero builder.', item: 'Add items to a hero’s inventory by name, then equip them on the sheet.', spell: 'Spells appear in the hero builder for the classes you tag, and on spell cards.', monster: 'Monsters appear in the Encounter tab’s bestiary.', subclass: 'Subclasses appear in the hero builder.', class: 'Classes appear in the hero builder.' }[kind];
     return html`<div class="panel-head"><h2>Homebrew</h2>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} New ${kindName(kind)}</button>`}</div>
-      <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button><button type="button" class="btn btn-sm" data-act="hb-book">${icon('upload')} Import from a book</button>`}</div>
+      <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button><button type="button" class="btn btn-sm" data-act="hb-book">${icon('upload')} Import from a book</button>`}<button type="button" class="btn btn-sm" data-act="hb-lib">${icon('sparkle')} Homebrew library${S.lib.size ? ` · ${S.lib.size}` : ''}</button></div>
       <div class="chips">${HB_KINDS.map(([k, label]) => html`<button type="button" class="chip" data-act="hb-kind" data-k="${k}" aria-pressed="${k === kind}">${label}${count(k) ? ` · ${count(k)}` : ''}</button>`)}</div>
-      ${list.length ? html`<div class="list">${list.map((f) => html`<div class="row"><span class="main"><span class="title" style="display:block">${f.name || 'Untitled'}${f.vis === 'me' ? html` <span class="badge brass">Official · only you</span>` : ''}</span><span class="sub" style="display:block">${hbSummary(f)}${f.src ? ' · ' + f.src : ''}${f.byName || Store.accountName(f.by) ? ' · by ' + (f.byName || Store.accountName(f.by)) : ''}</span></span>
-          ${canEditHb(f) ? html`<button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${f.id}">${icon('edit')} Edit</button>` : ''}</div>`)}</div>`
+      ${list.length ? html`<div class="list">${list.map(hbRow)}</div>`
         : html`<div class="empty"><h3>No homebrew ${kindName(kind)}s yet</h3><p class="hint">Write your table’s own and pick what they do from menus, so the app can apply them.</p>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} Make a ${kindName(kind)}</button>`}</div>`}
-      <p class="hint">${where} Everything here belongs to this campaign and is shared with everyone at the table, except official book content you import, which only you see.</p>`;
+      ${elsewhere.length ? html`<details class="fold"><summary>Kept for other campaigns <span class="small muted">${elsewhere.length}</span></summary><div class="fold-in"><div class="list">${elsewhere.map(hbRow)}</div></div></details>` : ''}
+      <p class="hint">${where} Homebrew here is shared with everyone at the table, except official book content you import, which only you see. Share your own homebrew in the Homebrew library so people in other campaigns can add it too.</p>`;
   }
   function hbAct(a, b) {
     const f = HB.draft;
@@ -9964,8 +10242,68 @@ const UI = (() => {
       case 'hb-book':
         HB.view = 'book';
         break;
+      case 'hb-lib':
+        HB.view = 'lib';
+        LIB.camps = null; // campaigns may have changed since last time
+        break;
+      case 'hb-camp': {
+        if (!f) return;
+        const v = b.dataset.v;
+        if (v === '*') delete f.camps;
+        else if (!Array.isArray(f.camps)) f.camps = [v];
+        else if (f.camps.includes(v)) {
+          if (f.camps.length === 1) return toast('Pick at least one campaign, or Every campaign.', 'warn');
+          f.camps = f.camps.filter((c) => c !== v);
+        } else f.camps = f.camps.concat([v]);
+        break;
+      }
+      case 'lib-read': {
+        const e = S.lib.get(b.dataset.id);
+        if (!e) return;
+        const doc = Object.assign({}, e.doc, { kind: e.kind });
+        const lines = fxLines(doc);
+        openText(e.name || 'Homebrew', [libSummary(e), doc.desc || '', lines.length ? 'In Tavern Table:\n• ' + lines.join('\n• ') : '', `Shared by ${e.byName || Store.accountName(e.by) || 'someone'}${e.set ? ' · ' + e.set : ''}`].filter(Boolean).join('\n\n'));
+        return;
+      }
+      case 'lib-add':
+        if (S.readOnly) return;
+        return libAdd([b.dataset.id]);
+      case 'lib-add-set': {
+        const st = LIB.sets[Number(b.dataset.i)];
+        if (!st || S.readOnly) return;
+        return libAdd(st.list.map((e) => e.id));
+      }
+      case 'lib-off':
+      case 'lib-off-set': {
+        const st = a === 'lib-off-set' ? LIB.sets[Number(b.dataset.i)] : null;
+        const ids = st ? st.list.map((e) => e.id) : [b.dataset.id];
+        const entries = ids.map((id) => S.lib.get(id)).filter((e) => e && (e.by === S.me.pk || libAdmin()));
+        if (!entries.length) return;
+        const own = entries.every((e) => e.by === S.me.pk);
+        const what = entries.length === 1 ? `“${entries[0].name}”` : plural(entries.length, 'entry', 'entries');
+        return confirmSheet(own ? `Take ${what} off the library?` : `Remove ${what} from the library?`, `${own ? 'Nobody new can add it.' : 'It’s no longer listed for anyone.'} Copies people already added to their campaigns stay with them${own ? ', and your own entries in Homebrew don’t change' : ''}.`, own ? 'Take it off' : 'Remove', () => {
+          Store.Act.libUnshare(entries.map((e) => e.id));
+          renderPanel('homebrew', true);
+        });
+      }
+      case 'lib-share': {
+        const x = S.hb.get(b.dataset.id);
+        if (!x || S.readOnly) return;
+        if (x.by !== S.me.pk || !Store.libShareable(x)) return toast('Only your own homebrew can be shared, never official book content.', 'warn');
+        return libShareSheet([x.id], `“${x.name || 'Untitled'}”`);
+      }
+      case 'lib-share-set': {
+        const g = libMine()[Number(b.dataset.i)];
+        if (!g || S.readOnly) return;
+        const ids = g.list.filter((x) => !S.lib.has(x.id)).map((x) => x.id);
+        if (!ids.length) return;
+        return libShareSheet(ids, `${plural(ids.length, 'entry', 'entries')}${g.title ? ' from ' + g.title : ''}`);
+      }
       case 'bk-origin':
         BOOK.origin = b.dataset.v === 'official' ? 'official' : 'homebrew';
+        break;
+      case 'bk-where':
+        BOOK.where = b.dataset.v === 'all' ? 'all' : 'here';
         break;
       case 'bk-copy': {
         const box = $('#bk-prompt');
@@ -10158,6 +10496,18 @@ const UI = (() => {
   }
   // typing updates the draft only; summaries and dependent fields refresh when a field is left (change)
   function hbInput(t) {
+    if (t.id === 'lib-q') {
+      LIB.q = t.value.slice(0, 80);
+      panels.homebrew.typing = false;
+      const keep = panels.homebrew.el.scrollTop;
+      renderPanel('homebrew', true);
+      panels.homebrew.el.scrollTop = keep;
+      return;
+    }
+    if (t.id === 'lib-camp') {
+      LIB.camp = t.value;
+      return renderPanel('homebrew', true);
+    }
     if (t.id === 'bk-title') BOOK.title = t.value.slice(0, 80);
     if (t.id === 'bk-text') BOOK.text = t.value;
     if (t.id === 'hb-spq') {
@@ -10497,6 +10847,7 @@ const UI = (() => {
     Store.on('data', () => schedule('heroes', 'encounter', 'combat'));
     Store.on('encs', () => schedule('encounter'));
     Store.on('homebrew', () => schedule('homebrew', 'heroes'));
+    Store.on('library', () => schedule('homebrew'));
     Store.on('party', () => schedule('heroes'));
     Store.on('art', () => schedule('encounter'));
     Store.on('accounts', () => renderTop());

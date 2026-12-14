@@ -39,6 +39,7 @@ const Store = (() => {
     init: new Map(),
     encs: new Map(),
     hb: new Map(), // homebrew feats, shared by the table
+    lib: new Map(), // the shared homebrew library: entries people chose to share with everyone here
     party: new Map(), // party inventory items
     accounts: new Map(), // name + PIN accounts
     art: new Map(), // pictures for monsters, by monster id
@@ -131,7 +132,8 @@ const Store = (() => {
   const campSuffix = (cid) => (cid === 'main' ? '' : ':' + cid);
   // Homebrew belongs to the whole game, not one campaign: it always lives with the main campaign.
   // homebrew, accounts and monster pictures belong to the whole game, not one campaign
-  const GLOBAL_COLS = ['homebrew', 'accounts', 'art'];
+  // (and the shared homebrew library, one for everyone here)
+  const GLOBAL_COLS = ['homebrew', 'accounts', 'art', 'library'];
   const isGlobalPath = (p) => GLOBAL_COLS.some((c) => p === c || String(p).startsWith(c + '/'));
 
   /* ------------------------------------------- in-memory doc mirror */
@@ -1305,7 +1307,7 @@ const Store = (() => {
   };
 
   /* ------------------------------------------------------------ relay */
-  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
+  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art|library)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
   const RELAY_MAX = 2300;
   const relay = { seq: 0, ops: [], wait: [] };
   const RELAY_QUEUE = 3000;
@@ -1508,6 +1510,7 @@ const Store = (() => {
       emit('homebrew');
     }, err('homebrew'));
     col('party', 'party', 'party');
+    col('library', 'lib', 'library');
     col('accounts', 'accounts', 'accounts');
     col('art', 'art', 'art');
     B.watchCol('log', { orderBy: 'ts', dir: 'desc', limit: 80 }, (rows, meta) => {
@@ -1573,10 +1576,49 @@ const Store = (() => {
     }
     return DATA[name];
   }
+  // Is a homebrew entry used in this campaign? No camps list = every campaign (all older homebrew, and what
+  // people write by hand); book imports and library copies name the campaigns they belong to.
+  function hbIn(f, cid) {
+    return !!f && (!Array.isArray(f.camps) || f.camps.includes(cid || 'main'));
+  }
+  // what never goes into the library: who keeps the entry where, and the private flag
+  const LIB_PRIVATE = ['id', 'by', 'byName', 'vis', 'camps', 'from', 'updated'];
+  // only your own homebrew can be shared: never official book content, and never a copy you took from the library
+  const libOfficial = (e) => !e || e.origin === 'official' || 'vis' in e || (isObj(e.doc) && (e.doc.origin === 'official' || 'vis' in e.doc));
+  const libShareable = (f) => !!f && !libOfficial(f) && !f.from;
+  // is this library entry already used in a campaign: the original, a copy of it, or an entry with the same name?
+  function libStatus(e, cid) {
+    const camp = cid || S.camp;
+    const orig = S.hb.get(e.id);
+    if (orig && hbIn(orig, camp)) return { here: true, id: orig.id };
+    const hb = [...S.hb.values()];
+    const copy = hb.find((f) => f.from === e.id && hbIn(f, camp));
+    if (copy) return { here: true, id: copy.id };
+    const key = (e.kind || 'feat') + '|' + String(e.name || '').toLowerCase().trim();
+    const same = hb.find((f) => hbIn(f, camp) && (f.kind || 'feat') + '|' + String(f.name || '').toLowerCase().trim() === key);
+    if (same) return { here: true, id: null, sameName: true };
+    return { here: false };
+  }
+  // links between homebrew entries ("hb-<id>": a subclass's class, a spell's class lists) pointed elsewhere
+  function relink(v, to) {
+    if (typeof v === 'string') {
+      if (!/^hb-[A-Za-z0-9_-]{1,80}$/.test(v)) return v;
+      const id = to(v.slice(3));
+      return id ? 'hb-' + id : v;
+    }
+    if (Array.isArray(v)) return v.map((x) => relink(x, to));
+    if (isObj(v)) {
+      const o = {};
+      for (const k in v) o[k] = relink(v[k], to);
+      return o;
+    }
+    return v;
+  }
   const Data = { rules: null, spells: null, monsters: null, features: null, spellsById: null, monstersById: null, srd: {} };
   // The rules, spell list, bestiary and feature texts everyone sees: the SRD plus this table's homebrew.
   function mergeHomebrew() {
-    const hb = [...S.hb.values()];
+    // entries kept for some campaigns only (camps) count in those campaigns
+    const hb = [...S.hb.values()].filter((f) => hbIn(f, S.camp));
     const srd = Data.srd;
     const of = (k) => hb.filter((f) => f && f.kind === k && f.id);
     if (srd.rules) {
@@ -1885,6 +1927,88 @@ const Store = (() => {
       return hid;
     },
     deleteHomebrew: (id) => W.del('homebrew/' + id),
+    // the shared homebrew library: copies of entries their makers shared with everyone here
+    libShare(ids) {
+      let n = 0;
+      let refused = 0;
+      const writes = [];
+      ids.forEach((id) => {
+        const f = S.hb.get(id);
+        if (!f || f.by !== S.me.pk || !libShareable(f)) return refused++;
+        const kind = f.kind || 'feat';
+        const doc = Object.assign(clone(f), { kind });
+        LIB_PRIVATE.forEach((k) => delete doc[k]);
+        const prev = S.lib.get(id);
+        writes.push(W.set('library/' + id, { kind, name: String(f.name || 'Untitled').slice(0, 60), set: String(f.src || '').slice(0, 80), by: S.me.pk, byName: S.me.nick || '', at: (prev && prev.at) || Date.now(), upd: Date.now(), doc }));
+        n++;
+      });
+      return { n, refused, done: Promise.all(writes) };
+    },
+    libUnshare: (ids) => ids.forEach((id) => W.del('library/' + id)),
+    // add library entries to a campaign: each becomes this person's own homebrew copy, used in that campaign only.
+    // A class and its subclasses or spells keep pointing at each other: links to an entry from the library go to
+    // the copy in that campaign (or the original, if it's here already).
+    libAdd(ids, cid) {
+      const camp = cid || S.camp;
+      const res = { added: 0, already: 0, missing: 0, big: 0 };
+      const entries = ids.map((id) => S.lib.get(id)).filter((e) => e && isObj(e.doc) && !libOfficial(e));
+      const hb = [...S.hb.values()];
+      const target = {}; // library id -> homebrew id in this campaign
+      const writes = [];
+      const linkFor = (x) => {
+        if (target[x]) return target[x];
+        const copy = hb.find((f) => f.from === x && hbIn(f, camp));
+        if (copy) return copy.id;
+        // the original is here (people at the sharer's own table), otherwise the link waits for its copy
+        return S.hb.has(x) && hbIn(S.hb.get(x), camp) ? x : null;
+      };
+      entries.forEach((e) => {
+        const st = libStatus(e, camp);
+        if (st.here) {
+          res.already++;
+          if (st.id) target[e.id] = st.id;
+          // my own earlier copy may point at a class that only arrives now: fix its links afterwards
+          const mineHere = st.id && S.hb.get(st.id);
+          if (mineHere && mineHere.from === e.id && mineHere.by === S.me.pk) {
+            writes.push(() => {
+              const cur = clone(mineHere);
+              delete cur.id;
+              const fixed = relink(cur, linkFor);
+              return JSON.stringify(fixed) === JSON.stringify(cur) ? null : W.set('homebrew/' + st.id, Object.assign(fixed, { updated: Date.now() }));
+            });
+          }
+          return;
+        }
+        const mine = hb.find((f) => f.from === e.id && f.by === S.me.pk);
+        if (mine) {
+          target[e.id] = mine.id;
+          writes.push(() => W.upd('homebrew/' + mine.id, { camps: (Array.isArray(mine.camps) ? mine.camps : []).filter((c) => c !== camp).concat([camp]) }));
+          res.added++;
+          return;
+        }
+        target[e.id] = uid('h');
+        writes.push(() => {
+          const doc = Object.assign(clone(e.doc), { kind: e.kind, origin: 'homebrew', src: String(e.doc.src || e.set || '').slice(0, 80), by: S.me.pk, byName: S.me.nick || '', from: e.id, camps: [camp] });
+          LIB_PRIVATE.filter((k) => !['by', 'byName', 'from', 'camps'].includes(k)).forEach((k) => delete doc[k]);
+          let gone = false;
+          const fixed = relink(doc, (x) => {
+            const to = linkFor(x);
+            if (!to) gone = true;
+            return to;
+          });
+          if (gone) res.missing++;
+          if (JSON.stringify(fixed).length >= 250000) {
+            res.big++;
+            res.added--;
+            return null;
+          }
+          return W.set('homebrew/' + target[e.id], Object.assign(fixed, { updated: Date.now() }));
+        });
+        res.added++;
+      });
+      res.done = Promise.all(writes.map((w) => w()));
+      return res;
+    },
     partyAdd(doc) {
       const id = uid('i');
       W.set('party/' + id, Object.assign({ ts: Date.now() }, doc));
@@ -2414,7 +2538,7 @@ const Store = (() => {
   }
 
   return {
-    S, on, emit, uid, LS, W, Act, Data, loadData, fetchMap, activeScene, boot, clone, deepMerge, colorFor, PALETTE,
+    S, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, boot, clone, deepMerge, colorFor, PALETTE,
     derived, heroHp, featsFor,
     pushPresence,
     presence: () => myPresence,

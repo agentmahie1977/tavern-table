@@ -77,7 +77,8 @@ function deepMerge(a, b) {
 }
 const isChunk = (p) => p.startsWith('mapchunks/');
 // homebrew belongs to the whole game: it lives in the main table and every campaign sees it
-const isGlobal = (p) => /^(homebrew|accounts|art)\//.test(p);
+// (the shared homebrew library too: one library for everyone on this server)
+const isGlobal = (p) => /^(homebrew|accounts|art|library)\//.test(p);
 // official book content someone imported (homebrew with vis "me") is theirs alone: in accounts mode
 // nobody else is sent it (others hear it as missing)
 const isPrivate = (p, d) => ACCOUNTS && !!d && d.vis === 'me' && p.startsWith('homebrew/');
@@ -216,6 +217,7 @@ function allowed(t, p, op, cur, next, user) {
     if (p !== 'game/state' || !next) return false;
     return ['scene', 'combat', 'cname', 'diag'].every((k) => same(cur ? cur[k] : undefined, next[k]));
   }
+  if (col === 'library') return libraryAllowed(t, id, cur, next, user);
   if (dm) return true;
   const ownsHero = (cid) => {
     if (typeof cid !== 'string' || !cid) return false;
@@ -235,6 +237,20 @@ function allowed(t, p, op, cur, next, user) {
   if (col === 'homebrew') return (!cur || cur.by === me) && (!next || next.by === me);
   // scenes, mapchunks, encounters, art and anything else: the DM's
   return false;
+}
+// The shared homebrew library (library/<id of the homebrew entry it came from>). Only the person who made the
+// entry shares it, and only homebrew: official book content (origin "official" or private, vis "me") can never
+// go in, whoever asks, DMs included. The sharer can take it off again; the table owner can remove anything.
+const HB_KINDS = new Set(['feat', 'item', 'spell', 'monster', 'subclass', 'class']);
+const officialDoc = (d) => isObj(d) && (d.origin === 'official' || d.vis === 'me' || 'vis' in d);
+function libraryAllowed(t, id, cur, next, user) {
+  if (!next) return !!cur && (cur.by === user.id || !!user.admin);
+  if (cur && cur.by !== user.id) return false;
+  if (!isObj(next) || next.by !== user.id || !isObj(next.doc) || officialDoc(next.doc) || officialDoc(next)) return false;
+  if (!HB_KINDS.has(next.kind) || next.doc.kind !== next.kind) return false;
+  const orig = getDoc(t, 'homebrew/' + id);
+  // a copy taken from the library (from) stays the original maker's to share
+  return isObj(orig) && orig.by === user.id && !officialDoc(orig) && !('from' in orig);
 }
 // account profiles never carry a password hash out of the server (old PIN accounts did)
 function pubDoc(p, d) {

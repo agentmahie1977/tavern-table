@@ -303,6 +303,33 @@ async function accountsSuite() {
   r = await poll(port, P, 'since=0', ip());
   check('private entry: in the owner’s snapshot', r.j.snap && r.j.snap['homebrew/hp'], r.j.snap && Object.keys(r.j.snap));
   await ok('player deletes own private entry', w(P, 'del', 'homebrew/hp'));
+  // shared homebrew library: only your own homebrew, never official content; the owner (admin) can remove anything
+  const lib = (by, name, doc) => ({ kind: 'feat', name, set: 'My book', by, byName: 'X', at: 1, doc: Object.assign({ kind: 'feat', name, desc: 'Mine' }, doc || {}) });
+  await ok('player makes homebrew to share', w(P, 'set', 'homebrew/hs', { kind: 'feat', name: 'Shareable', by: pip, src: 'My book' }));
+  await ok('player shares own homebrew', w(P, 'set', 'library/hs', lib(pip, 'Shareable')));
+  r = await go('GET', '/api/doc?p=library/hs', { cookie: D });
+  check('library: everyone reads a shared entry', r.j.d && r.j.d.name === 'Shareable', r.j);
+  await ok('player updates own shared entry', w(P, 'upd', 'library/hs', { name: 'Shareable 2', doc: { name: 'Shareable 2' } }));
+  await no('player shares as someone else', w(P, 'set', 'library/hs', lib(dana, 'Shareable')));
+  await no('player shares something that is not their homebrew', w(P, 'set', 'library/hnone', lib(pip, 'Ghost')));
+  await ok('DM makes homebrew', w(D, 'set', 'homebrew/hd', { kind: 'item', name: 'Wand 2', by: dana }));
+  await no('player shares the DM’s homebrew under their own name', w(P, 'set', 'library/hd', lib(pip, 'Wand 2', { kind: 'item' })));
+  await ok('player imports official content', w(P, 'set', 'homebrew/ho', { kind: 'feat', name: 'Book feat', by: pip, vis: 'me', origin: 'official' }));
+  await no('player shares official content', w(P, 'set', 'library/ho', lib(pip, 'Book feat')));
+  await no('DM shares a player’s official content', w(D, 'set', 'library/ho', lib(dana, 'Book feat')));
+  await no('library entry marked official', w(P, 'set', 'library/hs', lib(pip, 'Shareable', { origin: 'official' })));
+  await no('library entry marked private', w(P, 'set', 'library/hs', lib(pip, 'Shareable', { vis: 'me' })));
+  await no('player turns own shared entry official', w(P, 'upd', 'library/hs', { doc: { origin: 'official' } }));
+  await no('library entry with a kind that does not match', w(P, 'set', 'library/hs', Object.assign(lib(pip, 'Shareable'), { kind: 'spell' })));
+  await ok('player makes a copy from the library', w(P, 'set', 'homebrew/hc', { kind: 'item', name: 'Wand 2', by: pip, from: 'hd', camps: ['main'] }));
+  await no('player shares a library copy as their own', w(P, 'set', 'library/hc', lib(pip, 'Wand 2', { kind: 'item' })));
+  await no('DM (owner) edits someone else’s library entry', w(D, 'upd', 'library/hs', { name: 'Mine now' }));
+  await ok('DM shares own homebrew', w(D, 'set', 'library/hd', Object.assign(lib(dana, 'Wand 2', { kind: 'item' }), { kind: 'item' })));
+  await no('player takes the DM’s entry off the library', w(P, 'del', 'library/hd'));
+  await ok('player takes own entry off the library', w(P, 'del', 'library/hs'));
+  await ok('player shares it again', w(P, 'set', 'library/hs', lib(pip, 'Shareable')));
+  await ok('table owner removes someone else’s entry', w(D, 'del', 'library/hs'));
+  await ok('player deletes own official entry', w(P, 'del', 'homebrew/ho'));
   // party, init
   await ok('player adds a party item', w(P, 'set', 'party/i1', { n: 'Rope', q: 1, by: pip }));
   await ok('player edits a party item', w(P, 'upd', 'party/i1', { q: 2 }));
@@ -443,6 +470,10 @@ async function pollSuite(srv, go, D, P, dana, pip, camp2) {
   await go('POST', '/api/write?c=' + camp2, { cookie: P, body: { t: 'upd', p: 'homebrew/hbx', d: { name: 'Global 2' } } });
   r = await go('GET', '/api/doc?p=homebrew/hbx', { cookie: D });
   check('homebrew edited from a campaign lands in the main table', r.j.d && r.j.d.name === 'Global 2', r.j);
+  r = await go('POST', '/api/write?c=' + camp2, { cookie: P, body: { t: 'set', p: 'library/hbx', d: { kind: 'feat', name: 'Global 2', set: '', by: pip, at: 1, doc: { kind: 'feat', name: 'Global 2' } } } });
+  check('player shares from another campaign', r.status === 200, r.j);
+  r = await poll(srv.port, D, 'since=0');
+  check('library entry shared from a campaign reaches the main campaign', r.j.snap && r.j.snap['library/hbx'] && r.j.snap['library/hbx'].name === 'Global 2', r.j.snap && Object.keys(r.j.snap));
   r = await poll(srv.port, P, 'since=999999&peer=' + pPeer);
   check('a page from the future gets a fresh snapshot', r.j.snap && !r.j.docs, Object.keys(r.j));
   r = await poll(srv.port, P, 'since=0&c=nope');
