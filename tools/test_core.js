@@ -393,4 +393,34 @@ eq(d.resources.filter((x) => x.custom || x.feat).map((x) => [x.reset, x.regain])
   ok(Core.bookEntry({ kind: 'spell', name: 'Odd', dmg: 'lots' }, R, {}).notes.some((x) => /lots/.test(x)), 'bad dice noted, not kept');
   eq(Core.parseBookAnswer('no json here').entries, []);
 }
+// ---- fixes from the December 2026 check
+{
+  const dv = (c) => Core.derive(Object.assign({ race: 'human' }, c), R, []);
+  eq([Core.asiPoints({ cls: 'rogue', level: 11 }, R), Core.asiPoints({ cls: 'rogue', level: 20 }, R)], [6, 12], 'rogue keeps its level-10 ASI at 11 and later');
+  eq(['barbarian', 'monk', 'paladin', 'ranger', 'fighter', 'wizard'].map((cls) => dv({ cls, level: 5 }).extraAttacks), [1, 1, 1, 1, 1, 0], 'Extra Attack at level 5');
+  eq(dv({ cls: 'fighter', level: 1, armor: 'plate-armor', base: { str: 8 } }).speed, 20, 'too weak for plate: 10 ft slower');
+  eq(dv({ cls: 'fighter', level: 1, race: 'dwarf', armor: 'plate-armor', base: { str: 8 } }).speed, 25, 'dwarves ignore it');
+  ok(dv({ cls: 'monk', level: 14 }).saves.int.prof, 'Diamond Soul');
+  ok(dv({ cls: 'rogue', level: 15 }).saves.wis.prof, 'Slippery Mind');
+  eq([dv({ cls: 'paladin', level: 6, base: { cha: 16, str: 10 } }).saves.str.bonus, dv({ cls: 'paladin', level: 5, base: { cha: 16, str: 10 } }).saves.str.bonus], [3, 0], 'Aura of Protection from level 6');
+  const th = Core.homebrewClass({ id: 'x', name: 'T', cast: 'third', features: [] }, R);
+  eq([3, 4, 7, 13, 19].map((l) => th.levels[l - 1].slots.slice(0, 4)), [[2, 0, 0, 0], [3, 0, 0, 0], [4, 2, 0, 0], [4, 3, 2, 0], [4, 3, 3, 1]], 'third-caster slots');
+  eq(Core.monsterFromHomebrew({ id: 'm', name: 'M', abil: [18, null, '', 14, 10, 8] }).abil, [18, 10, 10, 14, 10, 8], 'blank ability is 10');
+  const mon = Core.bookEntry({ kind: 'monster', name: 'G', ac: '12 (15 with mage armor)', hp: '40 (9d8)' }, R).doc;
+  eq([mon.ac, mon.hp], ['12', '40'], 'first number only');
+  eq(Core.bookEntry({ kind: 'spell', name: 'S', level: 1, areaSize: '15-foot', area: 'cone' }, R).doc.areaSize, '15');
+  eq(Core.bookEntry({ kind: 'item', name: 'X', weapon: 'constructor' }, R).doc.weapon, undefined, 'no inherited names as ids');
+  eq(Core.bookEntry({ kind: 'spell', name: 'Y', level: 1, cls: 'constructor' }, R, { classIds: {} }).doc.cls, [], 'no inherited names as class ids');
+  ok(Core.derive({ cls: 'fighter', level: 1, race: 'human' }, R, [{ kind: 'item', id: 'i1', name: 'X', weapon: 'constructor', eq: 1 }]), 'odd weapon id does not crash');
+  ok(Core.derive({ cls: 'constructor', level: 1, race: 'human' }, R, []), 'odd class id does not crash');
+  eq([Core.cleanExpr('MOD+1d4', -1), Core.cleanExpr('1d4-MOD', -1), Core.cleanExpr('1d8 + MOD', 3)], ['-1+1d4', '1d4+1', '1d8+3']);
+  ok(Core.roll(Core.cleanExpr('1d4-MOD', -1)) && Core.roll(Core.critExpr('60d6')), 'negative modifier and huge crit still roll');
+  const pb = (t) => { const r = Core.parseBookAnswer(t); return [r.entries.map((e) => e.kind + ':' + e.name), r.cut]; };
+  eq(pb('{"items":[{"kind":"feat","name":"A"}]}\nLet me know if you want more!'), [['feat:A'], false], 'chat after the JSON');
+  eq(pb('~~~\n{"items":[{"kind":"feat","name":"A"}]}\n~~~'), [['feat:A'], false], '~~~ fence');
+  eq(pb('{"spells":[{"name":"A","level":1},{"name":"B","level":2},{"name":"C","le'), [['spell:A', 'spell:B'], true], 'grouped and cut off');
+  eq(Core.parseBookAnswer('{"items":[{"kind":"feat","name":"A","desc":"pick a, b, ]"}]}').entries[0].desc, 'pick a, b, ]', 'comma inside a string');
+  ok((() => { Core.parseBookAnswer('['.repeat(20000) + ']'.repeat(20000)); return true; })(), 'deep nesting does not throw');
+  eq(pb('{"items":[{"kind":"feat","name":"A"},{"kind":"feat","na'), [['feat:A'], true], 'a real cut-off is still flagged');
+}
 console.log('core tests passed:', n);

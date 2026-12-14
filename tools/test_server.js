@@ -304,6 +304,9 @@ async function accountsSuite() {
   await no('player changes the scene', w(P, 'upd', 'game/state', { scene: 's2' }));
   await no('player ends combat', w(P, 'upd', 'game/state', { combat: 0 }));
   await no('player renames the campaign', w(P, 'upd', 'game/state', { cname: 'Pipland' }));
+  await no('player changes the DM’s diagonal rule', w(P, 'upd', 'game/state', { diag: 'alt' }));
+  await ok('DM changes the diagonal rule', w(D, 'upd', 'game/state', { diag: 'alt' }));
+  await ok('player writes the same diagonal rule (no change)', w(P, 'upd', 'game/state', { diag: 'alt' }));
   await no('player replaces the whole state', w(P, 'set', 'game/state', { turn: 'x' }));
   await no('player deletes the state', w(P, 'del', 'game/state'));
   await no('player writes another game doc', w(P, 'set', 'game/other', { a: 1 }));
@@ -322,6 +325,7 @@ async function accountsSuite() {
   check('denied: player writes scenes in another campaign', r.status === 403);
   // accounts
   await ok('player changes own color', w(P, 'upd', 'accounts/' + pip, { color: '#7cc576' }));
+  await no('player sets a color that isn’t a color', w(P, 'upd', 'accounts/' + pip, { color: 'red;background:url(x)' }));
   await ok('player changes own name and hero', w(P, 'upd', 'accounts/' + pip, { name: 'Pip the Bold', playing: { main: 'cp' } }));
   await no('player makes themselves DM', w(P, 'upd', 'accounts/' + pip, { dm: 1 }));
   await no('player writes a hash into their profile', w(P, 'upd', 'accounts/' + pip, { hash: 'x' }));
@@ -409,8 +413,17 @@ async function otherModes() {
   check('password mode: security headers', r.headers['x-content-type-options'] === 'nosniff');
 }
 
+// two sign-ups at the same moment on a new table: only one may become the owner
+async function firstAccountRace() {
+  const { port } = await start(['--accounts']);
+  const rs = await Promise.all(['Ann', 'Bea', 'Cy'].map((name) => request(port, 'POST', '/api/register', { body: { name, password: 'password-' + name } })));
+  const owners = rs.filter((r) => r.status === 200 && r.j.user && r.j.user.admin);
+  check('sign-ups at the same moment: exactly one owner', rs.every((r) => r.status === 200) && owners.length === 1, rs.map((r) => [r.status, r.j && r.j.user]));
+}
+
 (async () => {
   try {
+    await firstAccountRace();
     await accountsSuite();
     await otherModes();
   } catch (e) {

@@ -280,7 +280,8 @@ for c in load("Classes"):
             break
     lv = []
     for L in sorted([x for x in levels if x.get("class", {}).get("index") == ci and "subclass" not in x], key=lambda x: x["level"]):
-        e = {"lvl": L["level"], "pb": L.get("prof_bonus"), "asi": L.get("ability_score_bonuses", 0),
+        # the count never goes down (the source data has the rogue's wrong at levels 11, 13-15, 17-18 and 20)
+        e = {"lvl": L["level"], "pb": L.get("prof_bonus"), "asi": max([L.get("ability_score_bonuses", 0)] + [x["asi"] for x in lv]),
              "feats": [f["index"] for f in L.get("features", [])]}
         sc = L.get("spellcasting")
         if sc:

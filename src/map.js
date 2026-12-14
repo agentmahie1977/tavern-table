@@ -38,9 +38,11 @@ const Board = (() => {
   const initials = (n) => {
     const w = String(n || '?').trim().split(/\s+/).filter(Boolean);
     if (!w.length) return '?';
-    if (w.length === 1) return w[0].slice(0, 2);
+    // by character, not by UTF-16 unit, so an emoji or accented letter isn't cut in half
+    const first = (s) => [...s][0] || '';
+    if (w.length === 1) return [...w[0]].slice(0, 2).join('');
     const last = w[w.length - 1];
-    return (w[0][0] + (/^\d+$/.test(last) ? w[1] ? w[1][0] : '' : last[0])).toUpperCase();
+    return (first(w[0]) + (/^\d+$/.test(last) ? w[1] ? first(w[1]) : '' : first(last))).toUpperCase();
   };
   const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
@@ -130,7 +132,8 @@ const Board = (() => {
       }
     });
     Store.on('tokens', () => {
-      if (sel && !S.tokens.has(sel)) sel = null;
+      // a token that was hidden or fogged since it was picked is no longer the player's to hold
+      if (sel && !sceneTokens().some((t) => t.id === sel)) sel = null;
       renderTokens();
       renderTemplates();
       renderHud();
@@ -191,7 +194,12 @@ const Board = (() => {
     const changed = sc.id !== sceneId;
     if (changed) {
       sel = null;
-      aim = null;
+      if (aim) {
+        // an area being placed belongs to the old scene: drop it for everyone, not just this screen
+        aim = null;
+        Store.pushPresence({ aim: null });
+        if (tool === 'template') tool = 'select';
+      }
       fitted = false;
       gridPreview = null;
       dismissedMsg = false;
@@ -604,14 +612,17 @@ const Board = (() => {
     const t = S.tokens.get(id);
     if (!t) return false;
     if (t.scene !== sceneId) {
+      // only the DM moves the whole table to another scene
+      if (!S.dm) return false;
       Store.Act.setGame({ scene: t.scene });
-    }
+    } else if (!S.dm && !sceneTokens().some((x) => x.id === id)) return false;
     const rr = tokenRectPx(t);
     centerOn(rr.x + rr.s / 2, rr.y + rr.s / 2);
     if (select) selectTok(id);
     return true;
   }
   function selectTok(id) {
+    if (id && !S.dm && !sceneTokens().some((t) => t.id === id)) return;
     sel = id;
     renderTokens();
     renderHud();
@@ -872,7 +883,7 @@ const Board = (() => {
     const rule = diagRule();
     if (myRuler) {
       const ft = Core.distanceFt(myRuler.b[0] - myRuler.a[0], myRuler.b[1] - myRuler.a[1], rule);
-      html += rulerSvg(myRuler.a, myRuler.b, S.me.color, ft + ' ft');
+      html += rulerSvg(myRuler.a, myRuler.b, safeColor(S.me.color) || '#d9a647', ft + ' ft');
     }
     S.peers.forEach((p) => {
       const ru = p.presence && p.presence.ru;
@@ -1120,6 +1131,15 @@ const Board = (() => {
     if (!G) return;
     clearTimeout(G.lp);
     if (G.mode === 'tok') endTokDrag(true);
+    // a second finger turns a half-drawn wall or ruler into a pinch: don't leave them stuck on the map
+    if (G.mode === 'wall') {
+      wallDraft = null;
+      renderFx();
+    } else if (G.mode === 'ruler') {
+      myRuler = null;
+      renderFx();
+      Store.pushPresence({ ru: null });
+    }
     root.classList.remove('panning');
     G = null;
   }
@@ -1214,6 +1234,8 @@ const Board = (() => {
   /* -------------------------------------------------------- keyboard */
   function onKey(e) {
     if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+    // arrow keys move a token only while the map (or nothing in particular) has the focus
+    if (e.key !== 'Escape' && !(e.target === document.body || root.contains(e.target))) return;
     if (document.querySelector('.sheet')) return;
     if (e.key === 'Escape') {
       if (aim) cancelAim();
@@ -1257,7 +1279,7 @@ const Board = (() => {
         }
         setTool(tool === t ? 'select' : t);
         if (t === 'measure' && tool === 'measure' && UIx) UIx.toast('Drag across the map to measure.');
-        if (t === 'ping' && tool === 'ping' && UIx) UIx.toast('Tap the map to ping. Long-press works with any tool.');
+        if (t === 'ping' && tool === 'ping' && UIx) UIx.toast('Tap the map to ping. With the normal pointer, a long press on an empty spot pings too.');
         break;
       }
       case 'fog-toggle':
@@ -1350,7 +1372,7 @@ const Board = (() => {
     initStrip.hidden = false;
     let html = `<span class="round-chip">Round ${esc(S.game.round || 1)}</span>`;
     for (const e of list) {
-      const tokId = e.tok || (e.char ? ([...S.tokens.values()].find((t) => t.char === e.char) || {}).id : null);
+      const tokId = e.tok || (e.char ? ([...S.tokens.values()].find((t) => t.char === e.char && t.scene === sceneId) || {}).id : null);
       const v = UIx.initVisual(e);
       html += `<button type="button" class="init-chip${S.game.turn === e.id ? ' now' : ''}" data-act="init-focus" data-tok="${esc(tokId || '')}">
         <span class="disc sm${v.monster ? ' monster' : ''}" style="--c:${v.color}">${esc(initials(v.name))}</span><span>${esc(v.name)}</span><b>${esc(e.val)}</b></button>`;

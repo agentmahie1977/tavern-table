@@ -205,7 +205,7 @@ function allowed(t, p, op, cur, next, user) {
     if (id !== me || op.t !== 'upd' || !cur || !isObj(op.d)) return false;
     for (const k in op.d) if (!PROFILE_KEYS.has(k)) return false;
     if ('name' in op.d && (typeof op.d.name !== 'string' || !op.d.name.trim() || op.d.name.length > 40)) return false;
-    if ('color' in op.d && (typeof op.d.color !== 'string' || op.d.color.length > 32)) return false;
+    if ('color' in op.d && (typeof op.d.color !== 'string' || !/^#[0-9a-fA-F]{3,8}$/.test(op.d.color))) return false;
     if ('playing' in op.d && !isObj(op.d.playing)) return false;
     return true;
   }
@@ -214,7 +214,7 @@ function allowed(t, p, op, cur, next, user) {
     if (dm) return true;
     // players end their turn and share party coins; the scene, combat and campaign name are the DM's
     if (p !== 'game/state' || !next) return false;
-    return ['scene', 'combat', 'cname'].every((k) => same(cur ? cur[k] : undefined, next[k]));
+    return ['scene', 'combat', 'cname', 'diag'].every((k) => same(cur ? cur[k] : undefined, next[k]));
   }
   if (dm) return true;
   const ownsHero = (cid) => {
@@ -492,6 +492,8 @@ const server = http.createServer(async (req, res) => {
         const u = { id: 'u' + crypto.randomBytes(8).toString('hex'), name, key: nameKey(name), admin: first, dm: first, created: Date.now() };
         await setPassword(u, password);
         if (userByName(name)) return json(res, 409, { code: 'already_exists', message: 'That name is taken. Sign in, or pick another name.' });
+        // decide "first account" after the slow password step: two sign-ups at once must not both become owner
+        u.admin = u.dm = !auth.users.length;
         auth.users.push(u);
         saveUsers();
         writeProfile(u);

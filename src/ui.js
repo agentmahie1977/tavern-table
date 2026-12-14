@@ -251,10 +251,12 @@ const UI = (() => {
     Store.Act.log(e);
     rollToast(Object.assign({ col: S.me.color }, e));
   }
-  function rollD20(who, label, bonus, mode) {
+  function rollD20(who, label, bonus, mode, priv) {
     const m = mode || 'normal';
     const r = Core.roll(Core.d20Expr(bonus, m));
-    postRoll({ who, label: label + ROLL_MODE[m], rolls: [mk(r, '')] });
+    const e = { who, label: label + ROLL_MODE[m], rolls: [mk(r, '')] };
+    if (priv) e.priv = 1;
+    postRoll(e);
     return r;
   }
   // opts: { gwf: reroll 1s and 2s on the weapon's damage, brutal: extra dice on a crit }
@@ -822,6 +824,16 @@ const UI = (() => {
     const nh = Math.max(0, hp.hp - left);
     const patch = { hp: nh, tmp: tmp - fromTmp };
     if (nh === 0 && hp.hp > 0) patch.death = { s: 0, f: 0 };
+    // already down: any damage is a failed death save (rules: 'Damage at 0 Hit Points')
+    else if (hp.hp <= 0 && left > 0) {
+      const dt = ch.death || {};
+      patch.death = { s: Number(dt.s) || 0, f: Math.min(3, (Number(dt.f) || 0) + 1) };
+    }
+    // damage left over after dropping to 0 that is at least the hero's maximum kills outright
+    if (hp.hp > 0 && left - hp.hp >= hp.max) {
+      patch.death = { s: 0, f: 3 };
+      setTimeout(() => toast(ch.name + ' took massive damage and died outright.', 'warn'), 0);
+    }
     Store.Act.patchChar(ch.id, patch);
     return nh;
   }
@@ -863,7 +875,7 @@ const UI = (() => {
         H.mode = b.dataset.m;
         return renderPanel('heroes', true);
       case 'roll-check':
-        rollD20(who, Core.ABIL_NAME[b.dataset.ab] + ' check', d.mods[b.dataset.ab] + (d.joat || 0), takeMode());
+        rollD20(who, Core.ABIL_NAME[b.dataset.ab] + ' check', d.mods[b.dataset.ab] + Math.max(d.joat || 0, (d.halfOn || {})[b.dataset.ab] || 0), takeMode());
         break;
       case 'roll-save':
         rollD20(who, Core.ABIL_NAME[b.dataset.ab] + ' save', d.saves[b.dataset.ab].bonus, takeMode());
@@ -1215,6 +1227,14 @@ const UI = (() => {
   function builderHtml() {
     const R = D.rules;
     const c = H.draft;
+    // a homebrew class that was deleted (or a saved draft from older data) would leave the
+    // builder with no class at all: fall back to the first class and say so
+    if (!(typeof c.cls === 'string' && Object.prototype.hasOwnProperty.call(R.classes, c.cls))) {
+      const was = c.cls;
+      c.cls = Object.keys(R.classes)[0];
+      c.subclass = '';
+      if (was) setTimeout(() => toast('This hero’s class isn’t on this table any more, so the builder switched to ' + R.classes[c.cls].n + '. Pick the class you want.', 'warn'), 0);
+    }
     const cls = R.classes[c.cls];
     const race = R.races[c.race];
     const d = Core.derive(c, R, Store.featsFor(c));
@@ -1286,7 +1306,7 @@ const UI = (() => {
       const guide = [];
       if (d.cast.cantrips) guide.push(`${d.cast.cantrips} cantrips`);
       if (d.cast.known) guide.push(`${d.cast.known} spells known`);
-      if (d.cast.prepared) guide.push(`${d.cast.prepared} spells prepared each day (${Core.ABIL_SHORT[d.cast.ab]} mod + level)`);
+      if (d.cast.prepared) guide.push(`${d.cast.prepared} spells prepared each day (${Core.ABIL_SHORT[d.cast.ab]} mod + ${c.cls === 'paladin' || (cls.hb && cls.castType !== 'full' && cls.castType !== 'pact') ? 'half your level' : 'level'})`);
       spellSec = html`<details class="fold" open><summary>Spells <span class="small muted">${nCantrip} cantrips · ${nLeveled} spells</span></summary><div class="fold-in">
         <p class="hint">At level ${lvl}: ${guide.join(', ') || 'no spells yet'}. ${maxL ? `Highest slot: ${ord(maxL)} level.` : 'No spell slots yet at this level.'}${c.cls === 'wizard' ? ' Wizards: pick the spells you have prepared.' : ''}</p>
         ${D.spells ? html`<div class="seg" style="flex-wrap:wrap">${lvTabs}</div>
@@ -1673,7 +1693,8 @@ const UI = (() => {
     if (c.hpMode === 'manual' && !(Number(c.hpManual) > 0)) c.hpMode = 'avg';
     const existing = H.editId && S.chars.get(H.editId);
     if (existing) {
-      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx'].forEach((k) => {
+      // things that change at the table while the builder is open: keep the live values, not the builder's old copy
+      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx', 'inv', 'coins'].forEach((k) => {
         if (existing[k] !== undefined) c[k] = Store.clone(existing[k]);
       });
       const max = Core.derive(c, R, Store.featsFor(c)).hpMax;
@@ -1833,7 +1854,9 @@ const UI = (() => {
   function openStatBlock(monIdx, tokId) {
     const m = D.monstersById && D.monstersById.get(monIdx);
     if (!m) {
-      Store.loadData('monsters').then(() => openStatBlock(monIdx, tokId)).catch(() => toast('Couldn’t load monsters.', 'warn'));
+      // load once; if the monster still isn't there it was removed, so say so instead of trying forever
+      if (D.monstersById) toast('That monster isn’t in the list any more.', 'warn');
+      else Store.loadData('monsters').then(() => (D.monstersById ? openStatBlock(monIdx, tokId) : toast('Couldn’t load monsters.', 'warn'))).catch(() => toast('Couldn’t load monsters.', 'warn'));
       return;
     }
     Sheet.open({
@@ -2026,13 +2049,15 @@ const UI = (() => {
       const ch = S.chars.get(t.char);
       if (!ch) return;
       const d = Store.derived(ch);
+      if (!d) return toast('This hero’s sheet couldn’t be worked out, so no roll was made.', 'warn');
       const r = rollD20(ch.name, 'Initiative', d.init);
       if (r) addHeroInit(ch, r.t, d);
       return;
     }
     const m = t.mon && D.monstersById ? D.monstersById.get(t.mon) : null;
     const dex = m ? Core.abMod(m.abil[1]) : 0;
-    const r = rollD20(t.name, 'Initiative', dex);
+    // a hidden token's (or a monster's) roll stays in the DM's log, like the "roll for all monsters" button
+    const r = rollD20(t.name, 'Initiative', dex, 'normal', t.hidden || t.kind === 'monster');
     if (r) Store.Act.initSet(null, { name: t.name, val: r.t, dex, kind: t.kind, tok: t.id, hidden: t.hidden ? 1 : 0, ts: Date.now() });
   }
   function openTokenMore(t) {
@@ -2568,7 +2593,9 @@ const UI = (() => {
     const list = initOrder(true);
     const active = !!S.game.combat;
     const cur = S.init.get(S.game.turn);
-    const curName = cur ? initVisual(cur).name : '';
+    const curV = cur ? initVisual(cur) : null;
+    // players don't learn a hidden creature's name from whose turn it is
+    const curName = !curV ? '' : !S.dm && curV.hidden ? 'Someone' : curV.name;
     const heroesNoInit = [...S.chars.values()].filter((c) => ![...S.init.values()].some((e) => e.char === c.id));
     const rows = list.map((e) => {
       const v = initVisual(e);
@@ -2630,7 +2657,9 @@ const UI = (() => {
       case 'focus': {
         const e = S.init.get(b.dataset.id);
         if (!e) return;
-        const tok = e.tok || (e.char && ([...S.tokens.values()].find((t) => t.char === e.char) || {}).id);
+        // a hero can have a token on several maps: prefer the one on the map being shown
+        const toks = e.char ? [...S.tokens.values()].filter((t) => t.char === e.char) : [];
+        const tok = e.tok || ((toks.find((t) => t.scene === S.game.scene) || toks[0] || {}).id);
         if (tok) {
           show('table');
           setTimeout(() => Board.focusToken(tok), 40);
@@ -2655,6 +2684,7 @@ const UI = (() => {
         const ch = S.chars.get(S.myChar);
         if (!ch) return;
         const d = Store.derived(ch);
+        if (!d) return toast('Your hero’s sheet couldn’t be worked out, so no roll was made.', 'warn');
         const r = rollD20(ch.name, 'Initiative', d.init);
         const tok = [...S.tokens.values()].find((t) => t.char === ch.id);
         if (r) Store.Act.initSet(null, { name: ch.name, val: r.t, dex: d.mods.dex, kind: 'pc', char: ch.id, tok: tok ? tok.id : null, ts: Date.now() });
@@ -2664,7 +2694,8 @@ const UI = (() => {
   function combatChange(t) {
     if (t.id === 'initEdit' && CI.edit) {
       const v = Math.floor(Number(t.value));
-      if (Number.isFinite(v)) Store.Act.initPatch(CI.edit, { val: v });
+      // an emptied box means "never mind", not 0
+      if (String(t.value).trim() !== '' && Number.isFinite(v)) Store.Act.initPatch(CI.edit, { val: v });
       CI.edit = null;
       renderPanel('combat', true);
     }
@@ -3346,7 +3377,7 @@ const UI = (() => {
           ${fSel('spellList', 'Spell list', [...Object.keys(R.classes).filter((k) => !/^hb-/.test(k) && R.classes[k].cast).map((k) => [k, R.classes[k].n + ' spells']), ['own', 'Only spells tagged with this class']])}</div>
           <div class="card"><div class="card-title"><h3>Subclass</h3></div><div class="grid3">${fNum('subLevel', 'Chosen at level')}${fText('subName', 'Called', 'Path, Oath, Circle…', 40)}${fText('subLevels', 'Subclass features at levels', '3, 7, 10, 15, 18', 60)}</div>
             <p class="hint">Heroes choose their ${f.subName || 'subclass'} in the hero builder at level ${f.subLevel || 3}. The feature levels give new subclasses for this class their framework.</p>
-            ${HB.id ? html`<div class="list">${[...S.hb.values()].filter((x) => x.kind === 'subclass' && x.cls === 'hb-' + HB.id).map((x) => html`<div class="row"><span class="main"><span class="title">${x.name}</span></span><button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${x.id}">${icon('edit')} Edit</button></div>`)}</div>
+            ${HB.id ? html`<div class="list">${[...S.hb.values()].filter((x) => x.kind === 'subclass' && x.cls === 'hb-' + HB.id).map((x) => html`<div class="row"><span class="main"><span class="title">${x.name}</span></span>${canEditHb(x) ? html`<button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${x.id}">${icon('edit')} Edit</button>` : ''}</div>`)}</div>
               <button type="button" class="btn btn-sm" data-act="hb-new-sub">${icon('plus')} New ${f.subName || 'subclass'} for this class</button>` : html`<p class="hint">Save the class first, then you can add its subclasses here.</p>`}</div>
           ${rowsEditor('features', 'Class features', 'Feature', featureRow)}
           <p class="hint">Proficiency bonus, Ability Score Improvements (levels 4, 8, 12, 16, 19) and spell slots follow the standard tables.</p>`;
@@ -3370,9 +3401,12 @@ const UI = (() => {
     const classIds = {};
     BOOK.raws.forEach((r) => {
       if (Core.bookKindOf(r.kind) !== 'class' || !(r.name || r.n)) return;
-      const k = bookKey('class', r.name || r.n);
+      // the saved class keeps only the first 60 characters of its name, so key it the same way
+      const full = String(r.name || r.n);
+      const k = bookKey('class', full.slice(0, 60));
       if (!BOOK.ids[k]) BOOK.ids[k] = Store.uid('h');
-      classIds[String(r.name || r.n).toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
+      classIds[full.toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
+      classIds[full.slice(0, 60).toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
     });
     const have = new Set([...S.hb.values()].map((x) => bookKey(x.kind || 'feat', x.name)));
     const seen = new Set();
@@ -3412,10 +3446,15 @@ const UI = (() => {
     toast(`Read ${plural(added, 'entry', 'entries')}${res.cut ? '. The file looks cut off, so some entries may be missing' : ''}.`, res.cut ? 'warn' : '');
     return true;
   }
+  // the name of a class that is in this import but not saved yet
+  function bookClassName(id, dflt) {
+    const r = BOOK.raws.find((x) => Core.bookKindOf(x.kind) === 'class' && 'hb-' + BOOK.ids[bookKey('class', String(x.name || x.n || '').slice(0, 60))] === id);
+    return r ? String(r.name || r.n).slice(0, 60) : dflt;
+  }
   function bookSummary(f) {
     if (f.kind === 'spell') {
       const sp = Core.spellFromHomebrew(Object.assign({ id: 'x' }, f));
-      return `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}${sp.cls.length ? ' · ' + sp.cls.map((c) => (D.rules.classes[c] ? D.rules.classes[c].n : (BOOK.raws.find((r) => 'hb-' + BOOK.ids[bookKey('class', r.name || r.n)] === c) || { name: c }).name)).join(', ') : ''}`;
+      return `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}${sp.cls.length ? ' · ' + sp.cls.map((c) => (D.rules.classes[c] ? D.rules.classes[c].n : bookClassName(c, c))).join(', ') : ''}`;
     }
     if (f.kind === 'monster') {
       const m = Core.monsterFromHomebrew(Object.assign({ id: 'x' }, f));
@@ -3423,7 +3462,7 @@ const UI = (() => {
     }
     if (f.kind === 'subclass') {
       const C = D.rules.classes[f.cls];
-      const cname = C ? C.n : (BOOK.raws.find((r) => 'hb-' + BOOK.ids[bookKey('class', r.name || r.n)] === f.cls) || { name: 'Class' }).name;
+      const cname = C ? C.n : bookClassName(f.cls, 'Class');
       return `${cname} · ${plural((f.features || []).length, 'feature')}`;
     }
     return hbSummary(f);
@@ -3465,14 +3504,21 @@ const UI = (() => {
     const rows = bookRows().filter((r) => r.on);
     let n = 0;
     let big = 0;
+    // classes from this import that are being saved now, or were saved before
+    const savedCls = new Set(rows.filter((r) => r.kind === 'class').map((r) => 'hb-' + BOOK.ids[r.key]));
+    const missingCls = (id) => typeof id === 'string' && id.startsWith('hb-') && !savedCls.has(id) && !S.hb.has(id.slice(3));
+    let orphan = 0;
     rows.forEach((r) => {
       const doc = Object.assign(Store.clone(r.doc), { by: S.me.pk, byName: S.me.nick || '' });
+      // the person said this book is official: every entry stays private, whatever a single entry says
+      if (BOOK.origin === 'official') doc.origin = 'official';
       if (doc.origin === 'official') doc.vis = 'me';
+      if ((r.kind === 'subclass' && missingCls(doc.cls)) || (r.kind === 'spell' && Array.isArray(doc.cls) && doc.cls.some(missingCls))) orphan++;
       if (JSON.stringify(doc).length >= 250000) return big++;
       Store.Act.saveHomebrew(r.kind === 'class' ? BOOK.ids[r.key] : null, doc);
       n++;
     });
-    toast(`Added ${plural(n, 'entry', 'entries')} to Homebrew${big ? `; ${big} had too much text and were left out` : ''}.`, big ? 'warn' : '');
+    toast(`Added ${plural(n, 'entry', 'entries')} to Homebrew${big ? `; ${big} had too much text and were left out` : ''}${orphan ? `. ${plural(orphan, 'subclass or spell', 'subclasses or spells')} belong to a class you didn’t add, so they won’t show up in the builder until that class is imported` : ''}.`, big || orphan ? 'warn' : '');
     Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false });
     HB.view = 'list';
     const first = rows[0];
@@ -3509,8 +3555,8 @@ const UI = (() => {
       case 'hb-import':
         pickFile('.json,application/json').then((file) => file && file.text()).then((txt) => {
           if (!txt) return;
-          let n = 0;
           let skipped = 0;
+          const writes = [];
           try {
             const data = JSON.parse(txt);
             if (!data || data.type !== 'tavern-table-homebrew' || !Array.isArray(data.items)) throw new Error('bad');
@@ -3519,16 +3565,22 @@ const UI = (() => {
               if (!x || typeof x !== 'object' || !/^[A-Za-z0-9_-]{1,80}$/.test(String(x.id)) || !HB_KINDS.some((k) => k[0] === (x.kind || 'feat'))) return skipped++;
               const key = (x.kind || 'feat') + '|' + String(x.name).toLowerCase();
               if (S.hb.has(x.id) || have.has(key)) return skipped++; // already here: never duplicated or overwritten
-              const doc = Object.assign({}, x);
+              // the person importing becomes its maker here: otherwise a private (official) entry
+              // would belong to someone from another table, and nobody here could see or edit it
+              const doc = Object.assign({}, x, { by: S.me.pk, byName: S.me.nick || '' });
               delete doc.id;
-              Store.W.set('homebrew/' + x.id, doc);
+              if (doc.origin === 'official') doc.vis = 'me';
+              writes.push(Store.W.set('homebrew/' + x.id, doc));
               have.add(key);
-              n++;
             });
           } catch (er) {
             return toast('That file isn’t a Tavern Table homebrew export.', 'warn');
           }
-          toast(`Imported ${n} new ${n === 1 ? 'entry' : 'entries'}${skipped ? `, skipped ${skipped} already here` : ''}.`);
+          return Promise.all(writes).then((res) => {
+            const n = res.filter((ok) => ok !== false).length;
+            const failed = res.length - n;
+            toast(`Imported ${n} new ${n === 1 ? 'entry' : 'entries'}${skipped ? `, skipped ${skipped} already here` : ''}${failed ? `; ${failed} couldn’t be saved` : ''}.`, failed ? 'warn' : '');
+          });
         });
         return;
       case 'hb-book':
@@ -3601,6 +3653,7 @@ const UI = (() => {
       case 'hb-edit': {
         const doc = S.hb.get(b.dataset.id);
         if (!doc) return;
+        if (!canEditHb(doc)) return toast('Only the DM or the person who made it can change this.', 'warn');
         HB.view = 'edit';
         HB.id = doc.id;
         HB.draft = Object.assign(hbDefault(doc.kind || 'feat'), Store.clone(doc));
@@ -3632,13 +3685,22 @@ const UI = (() => {
       }
       case 'hb-new-sub': {
         if (!HB.id) return;
-        HB.kind = 'subclass';
         const clsId = 'hb-' + HB.id;
-        HB.id = null;
-        HB.draft = hbDefault('subclass');
-        HB.draft.cls = clsId;
-        subclassLevels(clsId).forEach((n) => HB.draft.features.push({ lvl: String(n), name: '', desc: '', effects: [] }));
-        break;
+        const go = () => {
+          HB.kind = 'subclass';
+          HB.id = null;
+          HB.draft = hbDefault('subclass');
+          HB.draft.cls = clsId;
+          subclassLevels(clsId).forEach((n) => HB.draft.features.push({ lvl: String(n), name: '', desc: '', effects: [] }));
+          renderPanel('homebrew', true);
+          panels.homebrew.el.scrollTop = 0;
+        };
+        // don't throw away changes to the class that haven't been saved yet
+        const saved = S.hb.get(HB.id);
+        const base = saved ? Object.assign(hbDefault(saved.kind || 'class'), Store.clone(saved)) : null;
+        if (base) delete base.id;
+        if (f && base && JSON.stringify(base) !== JSON.stringify(f)) return confirmSheet('Leave this class without saving?', 'You changed this class but haven’t saved it. If you start a subclass now, those changes are lost. Save the class first to keep them.', 'Leave without saving', go);
+        return go();
       }
       case 'hb-tog':
         if (f && path === 'img') f.img = '';
@@ -3684,6 +3746,7 @@ const UI = (() => {
           return;
         }
         const existing = HB.id && S.hb.get(HB.id);
+        if (existing && !canEditHb(existing)) return toast('Only the DM or the person who made it can change this.', 'warn');
         const doc = Object.assign(Store.clone(f), { name, desc: String(f.desc || '').slice(0, 6000), by: existing ? existing.by : S.me.pk, byName: existing ? existing.byName || Store.accountName(existing.by) : S.me.nick || '' });
         if (sizeOk(doc)) {
           Store.Act.saveHomebrew(HB.id, doc);
@@ -3950,7 +4013,7 @@ const UI = (() => {
   }
 
   function openAccount() {
-    const st = { err: '', busy: false, pick: '' };
+    const st = { err: '', busy: false, pick: '', name: null };
     Sheet.open({
       title: 'Welcome to the table',
       render() {
@@ -3960,7 +4023,7 @@ const UI = (() => {
             <label class="field"><span>PIN</span><input type="password" id="acPin" inputmode="numeric" maxlength="6" autocomplete="current-password"></label>
             <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="signin">Sign in</button></div></div>` : ''}
           <div class="card"><div class="card-title"><h3>${list.length ? 'New here? Make an account' : 'Make your account'}</h3></div>
-            <label class="field"><span>Name</span><input type="text" id="acName" maxlength="40" value="${S.me.nick || ''}" autocomplete="off"></label>
+            <label class="field"><span>Name</span><input type="text" id="acName" maxlength="40" value="${st.name != null ? st.name : S.me.nick || ''}" autocomplete="off"></label>
             <div class="grid2"><label class="field"><span>PIN (4–6 digits)</span><input type="password" id="acNew" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
             <label class="field"><span>PIN again</span><input type="password" id="acNew2" inputmode="numeric" maxlength="6" autocomplete="new-password"></label></div>
             <div class="btn-row end"><button type="button" class="btn ${list.length ? '' : 'btn-primary'}" data-act="create" ${st.busy ? 'disabled' : ''}>Create account</button></div>
@@ -3977,6 +4040,7 @@ const UI = (() => {
         }
         if (a === 'create') {
           const pin = $('#acNew').value;
+          st.name = $('#acName').value; // keep what they typed when the form redraws with a message
           if (pin !== $('#acNew2').value) {
             st.err = 'The two PINs aren’t the same.';
             return draw();

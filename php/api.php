@@ -364,7 +364,7 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
     if ($id !== $me || prop($op, 't') !== 'upd' || !$cur || !is_obj($d)) return false;
     foreach (get_object_vars($d) as $k => $v) if (!in_array((string) $k, array('name', 'color', 'playing'), true)) return false;
     if (has($d, 'name') && (!is_string($d->name) || utrim($d->name) === '' || ulen($d->name) > 40)) return false;
-    if (has($d, 'color') && (!is_string($d->color) || ulen($d->color) > 32)) return false;
+    if (has($d, 'color') && (!is_string($d->color) || !preg_match('/^#[0-9a-fA-F]{3,8}$/D', $d->color))) return false;
     if (has($d, 'playing') && !is_obj($d->playing)) return false;
     return true;
   }
@@ -373,7 +373,7 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
     if ($dm) return true;
     // players end their turn and share party coins; the scene, combat and campaign name are the DM's
     if ($p !== 'game/state' || !$next) return false;
-    foreach (array('scene', 'combat', 'cname') as $k) if (!same(prop($cur, $k), prop($next, $k))) return false;
+    foreach (array('scene', 'combat', 'cname', 'diag') as $k) if (!same(prop($cur, $k), prop($next, $k))) return false;
     return true;
   }
   if ($dm) return true;

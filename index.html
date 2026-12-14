@@ -753,7 +753,14 @@ const Core = (() => {
   function critExpr(expr) {
     const t = parseDice(expr);
     if (!t) return expr;
-    return termsToExpr(t.map((x) => (x.value !== undefined ? x : Object.assign({}, x, { count: x.count * 2, keep: null }))));
+    // a term over 50 dice stays two terms of its own size, so no single term passes the 100-dice limit
+    const out = [];
+    t.forEach((x) => {
+      if (x.value !== undefined) out.push(x);
+      else if (x.count * 2 <= 100) out.push(Object.assign({}, x, { count: x.count * 2, keep: null }));
+      else out.push(Object.assign({}, x, { keep: null }), Object.assign({}, x, { keep: null }));
+    });
+    return termsToExpr(out);
   }
 
   // Highest possible total of an expression (Supreme Healing)
@@ -777,7 +784,9 @@ const Core = (() => {
 
   // Replace "MOD" in SRD heal strings and tidy spacing
   function cleanExpr(s, modVal) {
-    return String(s).replace(/MOD/g, String(modVal >= 0 ? modVal : '(' + modVal + ')')).replace(/\s+/g, '').replace(/\+\(-/g, '-').replace(/\)/g, '').replace(/\+-/g, '-');
+    // the modifier goes in as a plain number, then the signs are tidied: "+-2" is "-2", "--2" is "+2", a leading "+" goes
+    const n = Number(modVal) || 0;
+    return String(s).replace(/MOD/g, String(n)).replace(/\s+/g, '').replace(/\+-/g, '-').replace(/--/g, '+').replace(/-\+/g, '-').replace(/^\+/, '');
   }
 
   /* ---------------------------------------------- character derivation */
@@ -804,10 +813,14 @@ const Core = (() => {
   }
 
   function asiPoints(c, R) {
-    const cls = R.classes[c.cls];
+    const cls = own(R.classes, c.cls);
     if (!cls) return 0;
-    const L = cls.levels[clamp(c.level || 1, 1, 20) - 1];
-    return (L ? L.asi || 0 : 0) * 2;
+    // the most improvements any level up to this one gives (the SRD data counts the rogue's down at some levels)
+    let n = 0;
+    cls.levels.slice(0, clamp(c.level || 1, 1, 20)).forEach((L) => {
+      n = Math.max(n, (L && L.asi) || 0);
+    });
+    return n * 2;
   }
 
   function pointBuyCost(base) {
@@ -821,7 +834,7 @@ const Core = (() => {
   }
 
   function weaponProficient(widx, c, R) {
-    const cls = R.classes[c.cls];
+    const cls = own(R.classes, c.cls);
     if (cls && cls.weapons.includes(widx)) return true;
     const traits = raceTraitIds(c, R);
     for (const t of traits) {
@@ -873,6 +886,8 @@ const Core = (() => {
   const ATTACK_FILTERS = ['any', 'melee', 'ranged', 'heavy', 'finesse', 'light', 'thrown', 'unarmed', 'spell', 'item'];
   const DAMAGE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
   const int = (v, lo, hi) => clamp(Math.round(Number(v) || 0), lo, hi);
+  // a lookup by name that ignores built-in object names ("constructor", "toString")
+  const own = (o, k) => (o && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   function cleanDmg(src) {
     const t = parseDice(String(src || ''));
@@ -1016,7 +1031,8 @@ const Core = (() => {
       if (castType === 'full') return tableOf('wizard')[l - 1].slots.slice();
       if (castType === 'half') return (tableOf('paladin')[l - 1].slots || zero).slice();
       if (castType === 'pact') return tableOf('warlock')[l - 1].slots.slice();
-      if (castType === 'third') return Math.floor(l / 3) > 0 ? tableOf('wizard')[Math.floor(l / 3) - 1].slots.slice() : zero.slice();
+      // Eldritch Knight / Arcane Trickster table: from level 3, the wizard row at ceil(level / 3)
+      if (castType === 'third') return l >= 3 ? tableOf('wizard')[Math.ceil(l / 3) - 1].slots.slice() : zero.slice();
       return zero.slice();
     };
     const feats = featureLevels(f.features, 'hb-' + f.id);
@@ -1100,7 +1116,7 @@ const Core = (() => {
     const m = {
       i: 'hb-' + f.id, n: txt(f.name, 60) || 'Homebrew monster', size: SIZES.includes(f.size) ? f.size : 'Medium', type: txt(f.type, 40).toLowerCase() || 'monstrosity',
       align: txt(f.align, 40) || 'unaligned', ac: int(f.ac, 1, 40), acn: txt(f.acn, 60), hp, hd: hd && parseDice(hd) ? hd : String(hp), speed: txt(f.speed, 80) || '30 ft.',
-      abil: ab.map((v) => int(v, 1, 30)), cr, xp: CR_XP[CR_LIST.indexOf(cr)], pb: cr < 5 ? 2 : cr < 9 ? 3 : cr < 13 ? 4 : cr < 17 ? 5 : cr < 21 ? 6 : cr < 25 ? 7 : cr < 29 ? 8 : 9,
+      abil: ab.map((v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? 10 : int(v, 1, 30))), cr, xp: CR_XP[CR_LIST.indexOf(cr)], pb: cr < 5 ? 2 : cr < 9 ? 3 : cr < 13 ? 4 : cr < 17 ? 5 : cr < 21 ? 6 : cr < 25 ? 7 : cr < 29 ? 8 : 9,
       senses: txt(f.senses, 120), lang: txt(f.lang, 120), vul: txt(f.vul, 120), res: txt(f.res, 160), imm: txt(f.imm, 160), cimm: txt(f.cimm, 160),
       traits: rows(f.traits), actions: rows(f.actions), legend: rows(f.legend), react: rows(f.react), hb: true,
       img: typeof f.img === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(f.img) && f.img.length < 120000 ? f.img : null,
@@ -1188,7 +1204,7 @@ const Core = (() => {
   }
 
   // mechanics of SRD class and subclass features, written as effect sources
-  function builtinSources(c, level, cs, sub) {
+  function builtinSources(c, level, cs, sub, mods) {
     const out = [];
     const src = (id, name, effects) => out.push({ id, name, effects, builtin: true });
     if (c.cls === 'barbarian') {
@@ -1211,6 +1227,10 @@ const Core = (() => {
       src('b-life', 'Life Domain', [{ t: 'spells', mode: 'fixed', list }, { t: 'armorProf', cat: 'Heavy' }]);
       if (level >= 8) src('b-divine-strike', 'Divine Strike', [{ t: 'attack', when: 'toggle', filter: 'any', dmg: level >= 14 ? '2d8' : '1d8', dmgType: 'radiant' }]);
     }
+    // class features that change saving throws
+    if (c.cls === 'monk' && level >= 14) src('b-diamond-soul', 'Diamond Soul', ABILS.map((ab) => ({ t: 'saveProf', ab })));
+    if (c.cls === 'rogue' && level >= 15) src('b-slippery-mind', 'Slippery Mind', [{ t: 'saveProf', ab: 'wis' }]);
+    if (c.cls === 'paladin' && level >= 6 && mods) src('b-aura-protection', 'Aura of Protection', [{ t: 'save', ab: 'all', n: Math.max(1, mods.cha) }]);
     out.push(...srdOptionSources(c, level, cs, sub));
     // fighting styles the player picked
     const styles = (Array.isArray(c.styles) ? c.styles : []).filter((x) => (STYLES[c.cls] || []).includes(x)).slice(0, styleSlots(c, level, sub));
@@ -1243,7 +1263,7 @@ const Core = (() => {
     fx.forEach((e) => {
       if (e.t === 'ability' && fb[e.ab] !== undefined) fb[e.ab] += int(e.n, -4, 4);
     });
-    const cls = R.classes[c.cls] || Object.values(R.classes)[0];
+    const cls = own(R.classes, c.cls) || Object.values(R.classes)[0];
     const level = clamp(parseInt(c.level, 10) || 1, 1, 20);
     const L = cls.levels[level - 1] || {};
     const pb = L.pb || proficiencyBonus(level);
@@ -1261,7 +1281,7 @@ const Core = (() => {
     }
     const sub = (cls.subs || []).find((s) => s.i === c.subclass && level >= s.start) || null;
     const csNow = L.cs || {};
-    const bi = builtinSources(c, level, csNow, sub);
+    const bi = builtinSources(c, level, csNow, sub, mods);
     const biFx = featEffects(bi.sources);
     fx.push(...biFx);
     const ex2 = expandOptions(biFx, picks, level);
@@ -1303,7 +1323,7 @@ const Core = (() => {
     const passive = 10 + skills.perception.bonus + sumOf(fx, 'passive');
 
     // armor & AC
-    const armor = c.armor && c.armor !== ARMORLESS ? R.armor[c.armor] : null;
+    const armor = c.armor && c.armor !== ARMORLESS ? own(R.armor, c.armor) || null : null;
     const shield = !!c.shield;
     let ac;
     let acNote = '';
@@ -1346,6 +1366,8 @@ const Core = (() => {
     const cs = L.cs || {};
     if (c.cls === 'monk' && !armor && !shield && cs.unarmored_movement) speed += cs.unarmored_movement;
     if (c.cls === 'barbarian' && level >= 5 && !(armor && armor.cat === 'Heavy')) speed += 10;
+    // heavy armor without the Strength it asks for: 10 ft slower (dwarves don't mind)
+    if (armor && armor.str && scores.str < armor.str && c.race !== 'dwarf') speed -= 10;
     speed += (parseInt(c.speedBonus, 10) || 0) + sumOf(fx, 'speed');
 
     // hit points
@@ -1408,10 +1430,10 @@ const Core = (() => {
       else at.range = W.props.includes('reach') ? 'reach 10 ft' : 'reach 5 ft';
       return at;
     };
-    for (const w of c.weapons || []) if (R.weapons[w]) attacks.push(weaponAttack(w, R.weapons[w]));
+    for (const w of c.weapons || []) if (own(R.weapons, w)) attacks.push(weaponAttack(w, R.weapons[w]));
     // an equipped magic item can be a weapon of its own
     (feats || []).forEach((f) => {
-      if (f && f.kind === 'item' && R.weapons[f.weapon]) attacks.push(weaponAttack(f.weapon, R.weapons[f.weapon], String(f.name || R.weapons[f.weapon].n).slice(0, 60), String(f.id)));
+      if (f && f.kind === 'item' && own(R.weapons, f.weapon)) attacks.push(weaponAttack(f.weapon, R.weapons[f.weapon], String(f.name || R.weapons[f.weapon].n).slice(0, 60), String(f.id)));
     });
     const unarmedM = ma ? Math.max(strM, dexM) : strM;
     attacks.push({ id: 'unarmed', n: 'Unarmed Strike', hit: unarmedM + pb, dmg: ma ? ma + exprMod(unarmedM) : String(Math.max(1, 1 + unarmedM)), ty: 'Bludgeoning', prof: true, range: 'reach 5 ft', tags: ['melee', 'unarmed'] });
@@ -1435,7 +1457,7 @@ const Core = (() => {
         if (m.adv) at.adv = true;
         if (m.toggle && !at.using.includes(m.feat)) at.using.push(m.feat);
       });
-      const W = R.weapons[at.src ? (feats || []).find((f) => String(f.id) === at.src).weapon : at.id];
+      const W = own(R.weapons, at.src ? ((feats || []).find((f) => String(f.id) === at.src) || {}).weapon : at.id);
       const melee = at.tags.includes('melee') && at.id !== 'unarmed';
       if (melee && W && bi.styles.includes('dueling') && !W.props.includes('two-handed')) at.dmg += '+2';
       if (melee && W && bi.styles.includes('great-weapon-fighting') && (W.props.includes('two-handed') || W.props.includes('versatile'))) at.gwf = true;
@@ -1446,7 +1468,8 @@ const Core = (() => {
       }
     });
     const critMin = Math.min(20, ...fx.filter((e) => e.t === 'crit').map((e) => int(e.min, 15, 20)));
-    const extraAttacks = Math.max(cs.extra_attacks || 0, ...fx.filter((e) => e.t === 'extraAttack').map((e) => int(e.n, 1, 3)));
+    const classExtra = ['barbarian', 'monk', 'paladin', 'ranger'].includes(c.cls) && level >= 5 ? 1 : 0;
+    const extraAttacks = Math.max(cs.extra_attacks || 0, classExtra, ...fx.filter((e) => e.t === 'extraAttack').map((e) => int(e.n, 1, 3)));
     const armorTraining = [...new Set(fx.filter((e) => e.t === 'armorProf').map((e) => e.cat))];
     // spells from features and feats: always-prepared lists, or the player's picks
     const granted = [];
@@ -1556,7 +1579,7 @@ const Core = (() => {
 
     return {
       level, pb, scores, mods, saves, skills, passive, init, speed, hpMax, ac, acNote, cast, attacks, breath,
-      features, traits, resources, classSpecific, hitDice: level + 'd' + hd, hd, sub, cls, race, joat,
+      features, traits, resources, classSpecific, hitDice: level + 'd' + hd, hd, sub, cls, race, joat, halfOn,
       expertiseSlots: expertiseSlots(c), asiPoints: asiPoints(c, R), racial: rb,
       critMin, toggles: atkFx.filter((m) => m.toggle), feats: (feats || []).filter(Boolean),
       choices, granted, armorTraining, styles: bi.styles, styleSlots: styleSlots(c, level, sub), styleOptions: STYLES[c.cls] || [], extraAttacks,
@@ -2017,7 +2040,15 @@ const Core = (() => {
     }
     return out.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   }
-  const looseJson = (s) => JSON.parse(String(s).replace(/^\uFEFF/, '').replace(/,\s*([}\]])/g, '$1'));
+  // strict JSON first, so text inside strings is never touched; only then forgive trailing commas
+  const looseJson = (s) => {
+    const t = String(s).replace(/^\uFEFF/, '');
+    try {
+      return JSON.parse(t);
+    } catch (e) {
+      return JSON.parse(t.replace(/,\s*([}\]])/g, '$1'));
+    }
+  };
   function parseBookAnswer(text) {
     const src = String(text || '').slice(0, 5000000);
     const res = { entries: [], book: '', origin: '', cut: false, blocks: 0 };
@@ -2042,13 +2073,34 @@ const Core = (() => {
     };
     const fences = [...src.matchAll(/```[a-zA-Z]*\s*\n?([\s\S]*?)(?:```|$)/g)].map((m) => m[1]).filter((s) => /[{[]/.test(s));
     const parts = fences.length ? fences : [src];
+    // a file nested thousands of levels deep is not a book: stop instead of running out of stack
+    const safeTake = (x, hint) => {
+      try {
+        take(x, hint);
+        return true;
+      } catch (e) {
+        if (e instanceof RangeError) return false;
+        throw e;
+      }
+    };
     for (const part of parts) {
       res.blocks++;
       const s = part.trim();
-      try {
-        take(looseJson(s.slice(Math.max(0, Math.min(...['{', '['].map((c) => (s.indexOf(c) < 0 ? Infinity : s.indexOf(c))))))));
+      const start = Math.max(0, Math.min(...['{', '['].map((c) => (s.indexOf(c) < 0 ? Infinity : s.indexOf(c)))));
+      const end = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
+      // the whole block, then the block without any chat before or after it
+      let whole = null;
+      for (const piece of [s.slice(start), end > start ? s.slice(start, end + 1) : null]) {
+        if (piece === null || whole) continue;
+        try {
+          whole = { v: looseJson(piece) };
+        } catch (e) { /* not whole: an answer cut off, or text around it */ }
+      }
+      if (whole) {
+        safeTake(whole.v);
         continue;
-      } catch (e) { /* not whole: an answer cut off, or text around it */ }
+      }
+      if (s.length > 2000000) continue; // too big to search piece by piece
       // salvage every complete entry; anything inside an entry already taken is skipped
       const m = s.match(/"origin"\s*:\s*"(official|homebrew)"/);
       if (m && !res.origin) res.origin = m[1];
@@ -2064,13 +2116,22 @@ const Core = (() => {
         } catch (e) {
           continue;
         }
-        if (o && typeof o === 'object' && (o.kind || Array.isArray(o.items)) && (typeof o.name === 'string' || Array.isArray(o.items))) {
-          take(o);
+        const named = o && typeof o === 'object' && (typeof o.name === 'string' || typeof o.n === 'string');
+        // an entry without "kind" inside a list like "spells": [...] takes its kind from that list's name
+        let hint = '';
+        if (named && !o.kind && !(o.type && bookKindOf(o.type))) {
+          const keys = [...s.slice(Math.max(0, a - 20000), a).matchAll(/"([A-Za-z ]{1,30})"\s*:\s*\[/g)];
+          hint = keys.length ? bookKindOf(keys[keys.length - 1][1]) || '' : '';
+        }
+        if (o && typeof o === 'object' && (Array.isArray(o.items) || (named && (o.kind || (o.type && bookKindOf(o.type)) || hint)))) {
+          safeTake(o, hint || undefined);
           until = z;
           found++;
         }
       }
-      if (found || /"kind"\s*:/.test(s)) res.cut = true;
+      // cut off only when an entry starts after the last one that was read whole
+      const rest = until < 0 ? s : s.slice(until);
+      if (/"(kind|name)"\s*:/.test(rest)) res.cut = true;
     }
     return res;
   }
@@ -2082,9 +2143,10 @@ const Core = (() => {
   };
   const boolOf = (v) => v === true || /^(yes|true|y|1)$/i.test(String(v == null ? '' : v).trim());
   const numStr = (v, lo, hi) => {
-    const s = String(v == null ? '' : v).replace(/[^0-9.+-]/g, '');
-    const n = Number(s);
-    return s !== '' && Number.isFinite(n) ? String(clamp(Math.round(n), lo, hi)) : '';
+    // the first number only: "12 (15 with mage armor)" is 12, "40 (9d8)" is 40, "15-foot" is 15
+    const m = /[+-]?\d+(\.\d+)?/.exec(String(v == null ? '' : v));
+    const n = m ? Number(m[0]) : NaN;
+    return Number.isFinite(n) ? String(clamp(Math.round(n), lo, hi)) : '';
   };
   const SAFE_FX = { ability: ['ab', 'n'], ac: ['n'], speed: ['n'], init: ['n'], hpPerLevel: ['n'], passive: ['n'], save: ['ab', 'n'], saveProf: ['ab'], skillProf: ['sk'], resource: ['name', 'max', 'reset'], extraAttack: ['n'], armorProf: ['cat'], attack: ['when', 'filter', 'hit', 'dmg', 'dmgType'], crit: ['min'] };
   function bookEffects(list, R, notes) {
@@ -2120,9 +2182,9 @@ const Core = (() => {
   function classIdOf(v, R, extra) {
     const s = String(v || '').toLowerCase().trim();
     if (!s || !R) return '';
-    if (R.classes[s]) return s;
+    if (Object.prototype.hasOwnProperty.call(R.classes, s)) return s;
     for (const k in R.classes) if (String(R.classes[k].n).toLowerCase() === s) return k;
-    return extra && extra[s] ? extra[s] : '';
+    return extra && Object.prototype.hasOwnProperty.call(extra, s) && typeof extra[s] === 'string' ? extra[s] : '';
   }
   function bookEntry(raw, R, ctx) {
     const c = ctx || {};
@@ -2151,7 +2213,7 @@ const Core = (() => {
       doc.attune = boolOf(raw.attune);
       const w = String(raw.weapon || '').toLowerCase().trim().replace(/\s+/g, '-');
       if (w && R) {
-        const wid = R.weapons[w] ? w : Object.keys(R.weapons).find((k) => String(R.weapons[k].n).toLowerCase() === String(raw.weapon).toLowerCase().trim());
+        const wid = Object.prototype.hasOwnProperty.call(R.weapons, w) ? w : Object.keys(R.weapons).find((k) => String(R.weapons[k].n).toLowerCase() === String(raw.weapon).toLowerCase().trim());
         if (wid) doc.weapon = wid;
         else notes.push(`Weapon “${txt(raw.weapon, 30)}” isn't in the app's weapon list, so it's treated as not a weapon.`);
       }
@@ -2507,21 +2569,29 @@ const Store = (() => {
       bc = new BroadcastChannel('tt.local.db' + campSuffix(cid || 'main'));
     } catch (e) { /* no channel */ }
     let saveT = 0;
+    let saveFailed = false;
     // save right after the current batch of changes. Not on a timer: browsers slow timers down in
     // background tabs, and a DM's hosting tab often is one, so a reload could lose the last changes.
+    let stopped = false;
     function persist() {
-      if (saveT) return;
+      if (saveT || stopped) return;
       saveT = 1;
       queueMicrotask(() => {
         saveT = 0;
+        if (stopped) return;
         try {
           const o = {};
           docs.forEach((d, p) => {
             if (!p.startsWith('mapchunks/')) o[p] = d;
           });
           localStorage.setItem(KEY, JSON.stringify(o));
+          if (saveFailed) toastFn('This device can save the table again.');
+          saveFailed = false;
         } catch (e) {
           console.warn('saving the table on this device failed', e);
+          // the page keeps working from memory, but a reload would lose every change since: say so once
+          if (!saveFailed) toastWarn('This device’s storage is full, so changes aren’t being saved. Download a backup (People and settings) and remove old maps or pictures.');
+          saveFailed = true;
         }
       });
     }
@@ -2556,6 +2626,12 @@ const Store = (() => {
     }
     if (bc) bc.onmessage = (ev) => {
       const m = ev.data;
+      // a backup was restored in another tab: this tab's copy is old, so stop saving it and load the new one
+      if (m && m.t === 'reload') {
+        stopped = true;
+        try { location.reload(); } catch (e) { /* ignore */ }
+        return;
+      }
       if (!m || m.t !== 'w') return;
       if (m.d === null) M.del(m.p);
       else M.set(m.p, Object.freeze(m.d));
@@ -2775,7 +2851,8 @@ const Store = (() => {
     const conn = { peer: null, owner: false, ready: false, live: false, onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
     let first = null;
     conn.firstHello = new Promise((res) => (first = res));
-    const es = new EventSource('api/events' + q);
+    let es = null;
+    let retryMs = 2000;
     const on = (ev, fn) => es.addEventListener(ev, (e) => {
       let m = null;
       try {
@@ -2785,7 +2862,12 @@ const Store = (() => {
       }
       fn(m);
     });
+    // A stream the browser gives up on (an error page, "table is full", a proxy's 502 while the
+    // server restarts) is CLOSED for good; it is opened again here, waiting longer each time.
+    const open = () => {
+    es = new EventSource('api/events' + q);
     on('hello', (m) => {
+      retryMs = 2000;
       conn.peer = m.peer;
       conn.owner = !!m.owner;
       conn.live = true;
@@ -2806,10 +2888,17 @@ const Store = (() => {
         lastCheck = Date.now();
         fetch('api/me', { cache: 'no-store' }).then((r) => r.status === 401 && signedOut()).catch(() => {});
       }
+      if (es.readyState === 2) {
+        es.close();
+        setTimeout(open, retryMs);
+        retryMs = Math.min(30000, retryMs * 2);
+      }
       if (!conn.live) return;
       conn.live = false;
       if (conn.onState) conn.onState(false);
     };
+    };
+    open();
     conn.post = async (url, body) => {
       let r;
       try {
@@ -3104,7 +3193,7 @@ const Store = (() => {
       size: () => clients.size,
       join(id, send, owner) {
         if (clients.size >= 30 && !owner) return false;
-        clients.set(id, { send, presence: {}, t: Date.now() });
+        clients.set(id, { send, presence: {}, t: Date.now(), owner: !!owner });
         send({ t: 'hello', peer: id, owner: !!owner });
         send({ t: 'snap', docs: B.all() });
         peersSoon();
@@ -3121,6 +3210,14 @@ const Store = (() => {
           const p = m.p;
           if (typeof p !== 'string' || !HUB_PATH.test(p) || !['set', 'upd', 'del'].includes(m.t)) return { code: 'invalid_argument' };
           if (m.t !== 'del' && (!isObj(m.d) || sizeOf(m.d) > 300000)) return { code: 'invalid_argument' };
+          // friends write only where the app itself writes: no new collections, no replacing or
+          // deleting the table's game state, and no deleting or replacing someone's account
+          if (!c.owner) {
+            const col = p.slice(0, p.indexOf('/'));
+            if (!CAMP_COLS.includes(col) && !GLOBAL_COLS.includes(col)) return { code: 'permission_denied' };
+            if (col === 'game' && m.t !== 'upd') return { code: 'permission_denied' };
+            if (col === 'accounts' && (m.t === 'del' || (m.t === 'set' && B.peek(p)))) return { code: 'permission_denied' };
+          }
           try {
             if (m.t === 'set') await B.set(p, m.d);
             else if (m.t === 'upd') await B.upd(p, m.d);
@@ -3567,7 +3664,18 @@ const Store = (() => {
   /* ------------------------------------------------------------ relay */
   const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
   const RELAY_MAX = 2300;
-  const relay = { seq: 0, ops: [] };
+  const relay = { seq: 0, ops: [], wait: [] };
+  const RELAY_QUEUE = 3000;
+  // move waiting pieces into the shared queue, oldest first, while there is room;
+  // a piece never jumps ahead of an older one and nothing is thrown away
+  function relayPump() {
+    let moved = false;
+    while (relay.wait.length && (!relay.ops.length || sizeOf(relay.ops.concat([relay.wait[0]])) <= RELAY_QUEUE)) {
+      relay.ops.push(relay.wait.shift());
+      moved = true;
+    }
+    return moved;
+  }
   const execState = { applied: new Map(), lastAck: '' };
   let myPresence = {};
 
@@ -3611,14 +3719,10 @@ const Store = (() => {
       toastWarn('Only someone with edit access can do that.');
       return false;
     }
-    for (const part of splitOp(op)) {
-      const prev = relay.ops.length ? relay.ops[relay.ops.length - 1] : null;
-      if (prev && prev.p === path && prev.t !== 'del' && part.t === 'upd' && sizeOf(deepMerge(prev.d, part.d)) <= RELAY_MAX) {
-        prev.d = deepMerge(prev.d, part.d);
-        prev.s = ++relay.seq;
-      } else relay.ops.push({ s: ++relay.seq, p: path, t: part.t, d: part.d });
-    }
-    while (relay.ops.length > 1 && sizeOf(relay.ops) > 3000) relay.ops.shift();
+    // each piece is its own step: merging into a step the editor may already have applied
+    // could undo someone else's change in between
+    for (const part of splitOp(op)) relay.wait.push({ s: ++relay.seq, p: path, t: part.t, d: part.d });
+    relayPump();
     pushPresence({ ops: relay.ops });
     emit('relay');
     return true;
@@ -3642,7 +3746,8 @@ const Store = (() => {
       if (ack) {
         const n = relay.ops.length;
         relay.ops = relay.ops.filter((o) => o.s > ack);
-        if (relay.ops.length !== n) {
+        const moved = relayPump();
+        if (relay.ops.length !== n || moved) {
           pushPresence({ ops: relay.ops.length ? relay.ops : null });
           emit('relay');
         }
@@ -4397,7 +4502,7 @@ const Store = (() => {
     LS.set('tt.acct', id);
     // the account's own settings win over whatever this device had
     LS.set('tt.nick', a.name || '');
-    if (a.color) LS.set('tt.color', a.color);
+    if (a.color && /^#[0-9a-f]{3,8}$/i.test(String(a.color))) LS.set('tt.color', a.color);
     LS.set('tt.role', a.dm ? 'dm' : 'player');
     LS.set('tt.char', (a.playing && a.playing[S.camp]) || null);
     return true;
@@ -4444,7 +4549,8 @@ const Store = (() => {
       LS.set('tt.nick', a.name);
       changed = true;
     }
-    if (a.color && a.color !== S.me.color) {
+    // the color goes into the page's styles: take only a plain #hex color from an account document
+    if (a.color && /^#[0-9a-f]{3,8}$/i.test(String(a.color)) && a.color !== S.me.color) {
       S.me.color = a.color;
       LS.set('tt.color', a.color);
       changed = true;
@@ -4596,6 +4702,14 @@ const Store = (() => {
       }
       if (Object.keys(chunks).length) await idbAll('tt.local.maps' + sfx, chunks);
     }
+    // other open tabs would otherwise save their old copy over the restored one
+    ['main'].concat(Object.keys(b.tables).filter((cid) => CAMP_RE.test(cid) && cid !== 'main')).forEach((cid) => {
+      try {
+        const ch = new BroadcastChannel('tt.local.db' + campSuffix(cid));
+        ch.postMessage({ t: 'reload' });
+        ch.close();
+      } catch (e) { /* no channel */ }
+    });
     return true;
   }
 
@@ -4661,7 +4775,7 @@ const Store = (() => {
     derived, heroHp, featsFor,
     pushPresence,
     presence: () => myPresence,
-    relayPending: () => relay.ops.length,
+    relayPending: () => relay.ops.length + relay.wait.length,
     setNick(n) {
       S.me.nick = n;
       LS.set('tt.nick', n);
@@ -4819,9 +4933,11 @@ const Board = (() => {
   const initials = (n) => {
     const w = String(n || '?').trim().split(/\s+/).filter(Boolean);
     if (!w.length) return '?';
-    if (w.length === 1) return w[0].slice(0, 2);
+    // by character, not by UTF-16 unit, so an emoji or accented letter isn't cut in half
+    const first = (s) => [...s][0] || '';
+    if (w.length === 1) return [...w[0]].slice(0, 2).join('');
     const last = w[w.length - 1];
-    return (w[0][0] + (/^\d+$/.test(last) ? w[1] ? w[1][0] : '' : last[0])).toUpperCase();
+    return (first(w[0]) + (/^\d+$/.test(last) ? w[1] ? first(w[1]) : '' : first(last))).toUpperCase();
   };
   const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
@@ -4911,7 +5027,8 @@ const Board = (() => {
       }
     });
     Store.on('tokens', () => {
-      if (sel && !S.tokens.has(sel)) sel = null;
+      // a token that was hidden or fogged since it was picked is no longer the player's to hold
+      if (sel && !sceneTokens().some((t) => t.id === sel)) sel = null;
       renderTokens();
       renderTemplates();
       renderHud();
@@ -4972,7 +5089,12 @@ const Board = (() => {
     const changed = sc.id !== sceneId;
     if (changed) {
       sel = null;
-      aim = null;
+      if (aim) {
+        // an area being placed belongs to the old scene: drop it for everyone, not just this screen
+        aim = null;
+        Store.pushPresence({ aim: null });
+        if (tool === 'template') tool = 'select';
+      }
       fitted = false;
       gridPreview = null;
       dismissedMsg = false;
@@ -5385,14 +5507,17 @@ const Board = (() => {
     const t = S.tokens.get(id);
     if (!t) return false;
     if (t.scene !== sceneId) {
+      // only the DM moves the whole table to another scene
+      if (!S.dm) return false;
       Store.Act.setGame({ scene: t.scene });
-    }
+    } else if (!S.dm && !sceneTokens().some((x) => x.id === id)) return false;
     const rr = tokenRectPx(t);
     centerOn(rr.x + rr.s / 2, rr.y + rr.s / 2);
     if (select) selectTok(id);
     return true;
   }
   function selectTok(id) {
+    if (id && !S.dm && !sceneTokens().some((t) => t.id === id)) return;
     sel = id;
     renderTokens();
     renderHud();
@@ -5653,7 +5778,7 @@ const Board = (() => {
     const rule = diagRule();
     if (myRuler) {
       const ft = Core.distanceFt(myRuler.b[0] - myRuler.a[0], myRuler.b[1] - myRuler.a[1], rule);
-      html += rulerSvg(myRuler.a, myRuler.b, S.me.color, ft + ' ft');
+      html += rulerSvg(myRuler.a, myRuler.b, safeColor(S.me.color) || '#d9a647', ft + ' ft');
     }
     S.peers.forEach((p) => {
       const ru = p.presence && p.presence.ru;
@@ -5901,6 +6026,15 @@ const Board = (() => {
     if (!G) return;
     clearTimeout(G.lp);
     if (G.mode === 'tok') endTokDrag(true);
+    // a second finger turns a half-drawn wall or ruler into a pinch: don't leave them stuck on the map
+    if (G.mode === 'wall') {
+      wallDraft = null;
+      renderFx();
+    } else if (G.mode === 'ruler') {
+      myRuler = null;
+      renderFx();
+      Store.pushPresence({ ru: null });
+    }
     root.classList.remove('panning');
     G = null;
   }
@@ -5995,6 +6129,8 @@ const Board = (() => {
   /* -------------------------------------------------------- keyboard */
   function onKey(e) {
     if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+    // arrow keys move a token only while the map (or nothing in particular) has the focus
+    if (e.key !== 'Escape' && !(e.target === document.body || root.contains(e.target))) return;
     if (document.querySelector('.sheet')) return;
     if (e.key === 'Escape') {
       if (aim) cancelAim();
@@ -6038,7 +6174,7 @@ const Board = (() => {
         }
         setTool(tool === t ? 'select' : t);
         if (t === 'measure' && tool === 'measure' && UIx) UIx.toast('Drag across the map to measure.');
-        if (t === 'ping' && tool === 'ping' && UIx) UIx.toast('Tap the map to ping. Long-press works with any tool.');
+        if (t === 'ping' && tool === 'ping' && UIx) UIx.toast('Tap the map to ping. With the normal pointer, a long press on an empty spot pings too.');
         break;
       }
       case 'fog-toggle':
@@ -6131,7 +6267,7 @@ const Board = (() => {
     initStrip.hidden = false;
     let html = `<span class="round-chip">Round ${esc(S.game.round || 1)}</span>`;
     for (const e of list) {
-      const tokId = e.tok || (e.char ? ([...S.tokens.values()].find((t) => t.char === e.char) || {}).id : null);
+      const tokId = e.tok || (e.char ? ([...S.tokens.values()].find((t) => t.char === e.char && t.scene === sceneId) || {}).id : null);
       const v = UIx.initVisual(e);
       html += `<button type="button" class="init-chip${S.game.turn === e.id ? ' now' : ''}" data-act="init-focus" data-tok="${esc(tokId || '')}">
         <span class="disc sm${v.monster ? ' monster' : ''}" style="--c:${v.color}">${esc(initials(v.name))}</span><span>${esc(v.name)}</span><b>${esc(e.val)}</b></button>`;
@@ -6493,10 +6629,12 @@ const UI = (() => {
     Store.Act.log(e);
     rollToast(Object.assign({ col: S.me.color }, e));
   }
-  function rollD20(who, label, bonus, mode) {
+  function rollD20(who, label, bonus, mode, priv) {
     const m = mode || 'normal';
     const r = Core.roll(Core.d20Expr(bonus, m));
-    postRoll({ who, label: label + ROLL_MODE[m], rolls: [mk(r, '')] });
+    const e = { who, label: label + ROLL_MODE[m], rolls: [mk(r, '')] };
+    if (priv) e.priv = 1;
+    postRoll(e);
     return r;
   }
   // opts: { gwf: reroll 1s and 2s on the weapon's damage, brutal: extra dice on a crit }
@@ -7064,6 +7202,16 @@ const UI = (() => {
     const nh = Math.max(0, hp.hp - left);
     const patch = { hp: nh, tmp: tmp - fromTmp };
     if (nh === 0 && hp.hp > 0) patch.death = { s: 0, f: 0 };
+    // already down: any damage is a failed death save (rules: 'Damage at 0 Hit Points')
+    else if (hp.hp <= 0 && left > 0) {
+      const dt = ch.death || {};
+      patch.death = { s: Number(dt.s) || 0, f: Math.min(3, (Number(dt.f) || 0) + 1) };
+    }
+    // damage left over after dropping to 0 that is at least the hero's maximum kills outright
+    if (hp.hp > 0 && left - hp.hp >= hp.max) {
+      patch.death = { s: 0, f: 3 };
+      setTimeout(() => toast(ch.name + ' took massive damage and died outright.', 'warn'), 0);
+    }
     Store.Act.patchChar(ch.id, patch);
     return nh;
   }
@@ -7105,7 +7253,7 @@ const UI = (() => {
         H.mode = b.dataset.m;
         return renderPanel('heroes', true);
       case 'roll-check':
-        rollD20(who, Core.ABIL_NAME[b.dataset.ab] + ' check', d.mods[b.dataset.ab] + (d.joat || 0), takeMode());
+        rollD20(who, Core.ABIL_NAME[b.dataset.ab] + ' check', d.mods[b.dataset.ab] + Math.max(d.joat || 0, (d.halfOn || {})[b.dataset.ab] || 0), takeMode());
         break;
       case 'roll-save':
         rollD20(who, Core.ABIL_NAME[b.dataset.ab] + ' save', d.saves[b.dataset.ab].bonus, takeMode());
@@ -7457,6 +7605,14 @@ const UI = (() => {
   function builderHtml() {
     const R = D.rules;
     const c = H.draft;
+    // a homebrew class that was deleted (or a saved draft from older data) would leave the
+    // builder with no class at all: fall back to the first class and say so
+    if (!(typeof c.cls === 'string' && Object.prototype.hasOwnProperty.call(R.classes, c.cls))) {
+      const was = c.cls;
+      c.cls = Object.keys(R.classes)[0];
+      c.subclass = '';
+      if (was) setTimeout(() => toast('This hero’s class isn’t on this table any more, so the builder switched to ' + R.classes[c.cls].n + '. Pick the class you want.', 'warn'), 0);
+    }
     const cls = R.classes[c.cls];
     const race = R.races[c.race];
     const d = Core.derive(c, R, Store.featsFor(c));
@@ -7528,7 +7684,7 @@ const UI = (() => {
       const guide = [];
       if (d.cast.cantrips) guide.push(`${d.cast.cantrips} cantrips`);
       if (d.cast.known) guide.push(`${d.cast.known} spells known`);
-      if (d.cast.prepared) guide.push(`${d.cast.prepared} spells prepared each day (${Core.ABIL_SHORT[d.cast.ab]} mod + level)`);
+      if (d.cast.prepared) guide.push(`${d.cast.prepared} spells prepared each day (${Core.ABIL_SHORT[d.cast.ab]} mod + ${c.cls === 'paladin' || (cls.hb && cls.castType !== 'full' && cls.castType !== 'pact') ? 'half your level' : 'level'})`);
       spellSec = html`<details class="fold" open><summary>Spells <span class="small muted">${nCantrip} cantrips · ${nLeveled} spells</span></summary><div class="fold-in">
         <p class="hint">At level ${lvl}: ${guide.join(', ') || 'no spells yet'}. ${maxL ? `Highest slot: ${ord(maxL)} level.` : 'No spell slots yet at this level.'}${c.cls === 'wizard' ? ' Wizards: pick the spells you have prepared.' : ''}</p>
         ${D.spells ? html`<div class="seg" style="flex-wrap:wrap">${lvTabs}</div>
@@ -7915,7 +8071,8 @@ const UI = (() => {
     if (c.hpMode === 'manual' && !(Number(c.hpManual) > 0)) c.hpMode = 'avg';
     const existing = H.editId && S.chars.get(H.editId);
     if (existing) {
-      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx'].forEach((k) => {
+      // things that change at the table while the builder is open: keep the live values, not the builder's old copy
+      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx', 'inv', 'coins'].forEach((k) => {
         if (existing[k] !== undefined) c[k] = Store.clone(existing[k]);
       });
       const max = Core.derive(c, R, Store.featsFor(c)).hpMax;
@@ -8075,7 +8232,9 @@ const UI = (() => {
   function openStatBlock(monIdx, tokId) {
     const m = D.monstersById && D.monstersById.get(monIdx);
     if (!m) {
-      Store.loadData('monsters').then(() => openStatBlock(monIdx, tokId)).catch(() => toast('Couldn’t load monsters.', 'warn'));
+      // load once; if the monster still isn't there it was removed, so say so instead of trying forever
+      if (D.monstersById) toast('That monster isn’t in the list any more.', 'warn');
+      else Store.loadData('monsters').then(() => (D.monstersById ? openStatBlock(monIdx, tokId) : toast('Couldn’t load monsters.', 'warn'))).catch(() => toast('Couldn’t load monsters.', 'warn'));
       return;
     }
     Sheet.open({
@@ -8268,13 +8427,15 @@ const UI = (() => {
       const ch = S.chars.get(t.char);
       if (!ch) return;
       const d = Store.derived(ch);
+      if (!d) return toast('This hero’s sheet couldn’t be worked out, so no roll was made.', 'warn');
       const r = rollD20(ch.name, 'Initiative', d.init);
       if (r) addHeroInit(ch, r.t, d);
       return;
     }
     const m = t.mon && D.monstersById ? D.monstersById.get(t.mon) : null;
     const dex = m ? Core.abMod(m.abil[1]) : 0;
-    const r = rollD20(t.name, 'Initiative', dex);
+    // a hidden token's (or a monster's) roll stays in the DM's log, like the "roll for all monsters" button
+    const r = rollD20(t.name, 'Initiative', dex, 'normal', t.hidden || t.kind === 'monster');
     if (r) Store.Act.initSet(null, { name: t.name, val: r.t, dex, kind: t.kind, tok: t.id, hidden: t.hidden ? 1 : 0, ts: Date.now() });
   }
   function openTokenMore(t) {
@@ -8810,7 +8971,9 @@ const UI = (() => {
     const list = initOrder(true);
     const active = !!S.game.combat;
     const cur = S.init.get(S.game.turn);
-    const curName = cur ? initVisual(cur).name : '';
+    const curV = cur ? initVisual(cur) : null;
+    // players don't learn a hidden creature's name from whose turn it is
+    const curName = !curV ? '' : !S.dm && curV.hidden ? 'Someone' : curV.name;
     const heroesNoInit = [...S.chars.values()].filter((c) => ![...S.init.values()].some((e) => e.char === c.id));
     const rows = list.map((e) => {
       const v = initVisual(e);
@@ -8872,7 +9035,9 @@ const UI = (() => {
       case 'focus': {
         const e = S.init.get(b.dataset.id);
         if (!e) return;
-        const tok = e.tok || (e.char && ([...S.tokens.values()].find((t) => t.char === e.char) || {}).id);
+        // a hero can have a token on several maps: prefer the one on the map being shown
+        const toks = e.char ? [...S.tokens.values()].filter((t) => t.char === e.char) : [];
+        const tok = e.tok || ((toks.find((t) => t.scene === S.game.scene) || toks[0] || {}).id);
         if (tok) {
           show('table');
           setTimeout(() => Board.focusToken(tok), 40);
@@ -8897,6 +9062,7 @@ const UI = (() => {
         const ch = S.chars.get(S.myChar);
         if (!ch) return;
         const d = Store.derived(ch);
+        if (!d) return toast('Your hero’s sheet couldn’t be worked out, so no roll was made.', 'warn');
         const r = rollD20(ch.name, 'Initiative', d.init);
         const tok = [...S.tokens.values()].find((t) => t.char === ch.id);
         if (r) Store.Act.initSet(null, { name: ch.name, val: r.t, dex: d.mods.dex, kind: 'pc', char: ch.id, tok: tok ? tok.id : null, ts: Date.now() });
@@ -8906,7 +9072,8 @@ const UI = (() => {
   function combatChange(t) {
     if (t.id === 'initEdit' && CI.edit) {
       const v = Math.floor(Number(t.value));
-      if (Number.isFinite(v)) Store.Act.initPatch(CI.edit, { val: v });
+      // an emptied box means "never mind", not 0
+      if (String(t.value).trim() !== '' && Number.isFinite(v)) Store.Act.initPatch(CI.edit, { val: v });
       CI.edit = null;
       renderPanel('combat', true);
     }
@@ -9588,7 +9755,7 @@ const UI = (() => {
           ${fSel('spellList', 'Spell list', [...Object.keys(R.classes).filter((k) => !/^hb-/.test(k) && R.classes[k].cast).map((k) => [k, R.classes[k].n + ' spells']), ['own', 'Only spells tagged with this class']])}</div>
           <div class="card"><div class="card-title"><h3>Subclass</h3></div><div class="grid3">${fNum('subLevel', 'Chosen at level')}${fText('subName', 'Called', 'Path, Oath, Circle…', 40)}${fText('subLevels', 'Subclass features at levels', '3, 7, 10, 15, 18', 60)}</div>
             <p class="hint">Heroes choose their ${f.subName || 'subclass'} in the hero builder at level ${f.subLevel || 3}. The feature levels give new subclasses for this class their framework.</p>
-            ${HB.id ? html`<div class="list">${[...S.hb.values()].filter((x) => x.kind === 'subclass' && x.cls === 'hb-' + HB.id).map((x) => html`<div class="row"><span class="main"><span class="title">${x.name}</span></span><button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${x.id}">${icon('edit')} Edit</button></div>`)}</div>
+            ${HB.id ? html`<div class="list">${[...S.hb.values()].filter((x) => x.kind === 'subclass' && x.cls === 'hb-' + HB.id).map((x) => html`<div class="row"><span class="main"><span class="title">${x.name}</span></span>${canEditHb(x) ? html`<button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${x.id}">${icon('edit')} Edit</button>` : ''}</div>`)}</div>
               <button type="button" class="btn btn-sm" data-act="hb-new-sub">${icon('plus')} New ${f.subName || 'subclass'} for this class</button>` : html`<p class="hint">Save the class first, then you can add its subclasses here.</p>`}</div>
           ${rowsEditor('features', 'Class features', 'Feature', featureRow)}
           <p class="hint">Proficiency bonus, Ability Score Improvements (levels 4, 8, 12, 16, 19) and spell slots follow the standard tables.</p>`;
@@ -9612,9 +9779,12 @@ const UI = (() => {
     const classIds = {};
     BOOK.raws.forEach((r) => {
       if (Core.bookKindOf(r.kind) !== 'class' || !(r.name || r.n)) return;
-      const k = bookKey('class', r.name || r.n);
+      // the saved class keeps only the first 60 characters of its name, so key it the same way
+      const full = String(r.name || r.n);
+      const k = bookKey('class', full.slice(0, 60));
       if (!BOOK.ids[k]) BOOK.ids[k] = Store.uid('h');
-      classIds[String(r.name || r.n).toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
+      classIds[full.toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
+      classIds[full.slice(0, 60).toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
     });
     const have = new Set([...S.hb.values()].map((x) => bookKey(x.kind || 'feat', x.name)));
     const seen = new Set();
@@ -9654,10 +9824,15 @@ const UI = (() => {
     toast(`Read ${plural(added, 'entry', 'entries')}${res.cut ? '. The file looks cut off, so some entries may be missing' : ''}.`, res.cut ? 'warn' : '');
     return true;
   }
+  // the name of a class that is in this import but not saved yet
+  function bookClassName(id, dflt) {
+    const r = BOOK.raws.find((x) => Core.bookKindOf(x.kind) === 'class' && 'hb-' + BOOK.ids[bookKey('class', String(x.name || x.n || '').slice(0, 60))] === id);
+    return r ? String(r.name || r.n).slice(0, 60) : dflt;
+  }
   function bookSummary(f) {
     if (f.kind === 'spell') {
       const sp = Core.spellFromHomebrew(Object.assign({ id: 'x' }, f));
-      return `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}${sp.cls.length ? ' · ' + sp.cls.map((c) => (D.rules.classes[c] ? D.rules.classes[c].n : (BOOK.raws.find((r) => 'hb-' + BOOK.ids[bookKey('class', r.name || r.n)] === c) || { name: c }).name)).join(', ') : ''}`;
+      return `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}${sp.cls.length ? ' · ' + sp.cls.map((c) => (D.rules.classes[c] ? D.rules.classes[c].n : bookClassName(c, c))).join(', ') : ''}`;
     }
     if (f.kind === 'monster') {
       const m = Core.monsterFromHomebrew(Object.assign({ id: 'x' }, f));
@@ -9665,7 +9840,7 @@ const UI = (() => {
     }
     if (f.kind === 'subclass') {
       const C = D.rules.classes[f.cls];
-      const cname = C ? C.n : (BOOK.raws.find((r) => 'hb-' + BOOK.ids[bookKey('class', r.name || r.n)] === f.cls) || { name: 'Class' }).name;
+      const cname = C ? C.n : bookClassName(f.cls, 'Class');
       return `${cname} · ${plural((f.features || []).length, 'feature')}`;
     }
     return hbSummary(f);
@@ -9707,14 +9882,21 @@ const UI = (() => {
     const rows = bookRows().filter((r) => r.on);
     let n = 0;
     let big = 0;
+    // classes from this import that are being saved now, or were saved before
+    const savedCls = new Set(rows.filter((r) => r.kind === 'class').map((r) => 'hb-' + BOOK.ids[r.key]));
+    const missingCls = (id) => typeof id === 'string' && id.startsWith('hb-') && !savedCls.has(id) && !S.hb.has(id.slice(3));
+    let orphan = 0;
     rows.forEach((r) => {
       const doc = Object.assign(Store.clone(r.doc), { by: S.me.pk, byName: S.me.nick || '' });
+      // the person said this book is official: every entry stays private, whatever a single entry says
+      if (BOOK.origin === 'official') doc.origin = 'official';
       if (doc.origin === 'official') doc.vis = 'me';
+      if ((r.kind === 'subclass' && missingCls(doc.cls)) || (r.kind === 'spell' && Array.isArray(doc.cls) && doc.cls.some(missingCls))) orphan++;
       if (JSON.stringify(doc).length >= 250000) return big++;
       Store.Act.saveHomebrew(r.kind === 'class' ? BOOK.ids[r.key] : null, doc);
       n++;
     });
-    toast(`Added ${plural(n, 'entry', 'entries')} to Homebrew${big ? `; ${big} had too much text and were left out` : ''}.`, big ? 'warn' : '');
+    toast(`Added ${plural(n, 'entry', 'entries')} to Homebrew${big ? `; ${big} had too much text and were left out` : ''}${orphan ? `. ${plural(orphan, 'subclass or spell', 'subclasses or spells')} belong to a class you didn’t add, so they won’t show up in the builder until that class is imported` : ''}.`, big || orphan ? 'warn' : '');
     Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false });
     HB.view = 'list';
     const first = rows[0];
@@ -9751,8 +9933,8 @@ const UI = (() => {
       case 'hb-import':
         pickFile('.json,application/json').then((file) => file && file.text()).then((txt) => {
           if (!txt) return;
-          let n = 0;
           let skipped = 0;
+          const writes = [];
           try {
             const data = JSON.parse(txt);
             if (!data || data.type !== 'tavern-table-homebrew' || !Array.isArray(data.items)) throw new Error('bad');
@@ -9761,16 +9943,22 @@ const UI = (() => {
               if (!x || typeof x !== 'object' || !/^[A-Za-z0-9_-]{1,80}$/.test(String(x.id)) || !HB_KINDS.some((k) => k[0] === (x.kind || 'feat'))) return skipped++;
               const key = (x.kind || 'feat') + '|' + String(x.name).toLowerCase();
               if (S.hb.has(x.id) || have.has(key)) return skipped++; // already here: never duplicated or overwritten
-              const doc = Object.assign({}, x);
+              // the person importing becomes its maker here: otherwise a private (official) entry
+              // would belong to someone from another table, and nobody here could see or edit it
+              const doc = Object.assign({}, x, { by: S.me.pk, byName: S.me.nick || '' });
               delete doc.id;
-              Store.W.set('homebrew/' + x.id, doc);
+              if (doc.origin === 'official') doc.vis = 'me';
+              writes.push(Store.W.set('homebrew/' + x.id, doc));
               have.add(key);
-              n++;
             });
           } catch (er) {
             return toast('That file isn’t a Tavern Table homebrew export.', 'warn');
           }
-          toast(`Imported ${n} new ${n === 1 ? 'entry' : 'entries'}${skipped ? `, skipped ${skipped} already here` : ''}.`);
+          return Promise.all(writes).then((res) => {
+            const n = res.filter((ok) => ok !== false).length;
+            const failed = res.length - n;
+            toast(`Imported ${n} new ${n === 1 ? 'entry' : 'entries'}${skipped ? `, skipped ${skipped} already here` : ''}${failed ? `; ${failed} couldn’t be saved` : ''}.`, failed ? 'warn' : '');
+          });
         });
         return;
       case 'hb-book':
@@ -9843,6 +10031,7 @@ const UI = (() => {
       case 'hb-edit': {
         const doc = S.hb.get(b.dataset.id);
         if (!doc) return;
+        if (!canEditHb(doc)) return toast('Only the DM or the person who made it can change this.', 'warn');
         HB.view = 'edit';
         HB.id = doc.id;
         HB.draft = Object.assign(hbDefault(doc.kind || 'feat'), Store.clone(doc));
@@ -9874,13 +10063,22 @@ const UI = (() => {
       }
       case 'hb-new-sub': {
         if (!HB.id) return;
-        HB.kind = 'subclass';
         const clsId = 'hb-' + HB.id;
-        HB.id = null;
-        HB.draft = hbDefault('subclass');
-        HB.draft.cls = clsId;
-        subclassLevels(clsId).forEach((n) => HB.draft.features.push({ lvl: String(n), name: '', desc: '', effects: [] }));
-        break;
+        const go = () => {
+          HB.kind = 'subclass';
+          HB.id = null;
+          HB.draft = hbDefault('subclass');
+          HB.draft.cls = clsId;
+          subclassLevels(clsId).forEach((n) => HB.draft.features.push({ lvl: String(n), name: '', desc: '', effects: [] }));
+          renderPanel('homebrew', true);
+          panels.homebrew.el.scrollTop = 0;
+        };
+        // don't throw away changes to the class that haven't been saved yet
+        const saved = S.hb.get(HB.id);
+        const base = saved ? Object.assign(hbDefault(saved.kind || 'class'), Store.clone(saved)) : null;
+        if (base) delete base.id;
+        if (f && base && JSON.stringify(base) !== JSON.stringify(f)) return confirmSheet('Leave this class without saving?', 'You changed this class but haven’t saved it. If you start a subclass now, those changes are lost. Save the class first to keep them.', 'Leave without saving', go);
+        return go();
       }
       case 'hb-tog':
         if (f && path === 'img') f.img = '';
@@ -9926,6 +10124,7 @@ const UI = (() => {
           return;
         }
         const existing = HB.id && S.hb.get(HB.id);
+        if (existing && !canEditHb(existing)) return toast('Only the DM or the person who made it can change this.', 'warn');
         const doc = Object.assign(Store.clone(f), { name, desc: String(f.desc || '').slice(0, 6000), by: existing ? existing.by : S.me.pk, byName: existing ? existing.byName || Store.accountName(existing.by) : S.me.nick || '' });
         if (sizeOk(doc)) {
           Store.Act.saveHomebrew(HB.id, doc);
@@ -10192,7 +10391,7 @@ const UI = (() => {
   }
 
   function openAccount() {
-    const st = { err: '', busy: false, pick: '' };
+    const st = { err: '', busy: false, pick: '', name: null };
     Sheet.open({
       title: 'Welcome to the table',
       render() {
@@ -10202,7 +10401,7 @@ const UI = (() => {
             <label class="field"><span>PIN</span><input type="password" id="acPin" inputmode="numeric" maxlength="6" autocomplete="current-password"></label>
             <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="signin">Sign in</button></div></div>` : ''}
           <div class="card"><div class="card-title"><h3>${list.length ? 'New here? Make an account' : 'Make your account'}</h3></div>
-            <label class="field"><span>Name</span><input type="text" id="acName" maxlength="40" value="${S.me.nick || ''}" autocomplete="off"></label>
+            <label class="field"><span>Name</span><input type="text" id="acName" maxlength="40" value="${st.name != null ? st.name : S.me.nick || ''}" autocomplete="off"></label>
             <div class="grid2"><label class="field"><span>PIN (4–6 digits)</span><input type="password" id="acNew" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
             <label class="field"><span>PIN again</span><input type="password" id="acNew2" inputmode="numeric" maxlength="6" autocomplete="new-password"></label></div>
             <div class="btn-row end"><button type="button" class="btn ${list.length ? '' : 'btn-primary'}" data-act="create" ${st.busy ? 'disabled' : ''}>Create account</button></div>
@@ -10219,6 +10418,7 @@ const UI = (() => {
         }
         if (a === 'create') {
           const pin = $('#acNew').value;
+          st.name = $('#acName').value; // keep what they typed when the form redraws with a message
           if (pin !== $('#acNew2').value) {
             st.err = 'The two PINs aren’t the same.';
             return draw();

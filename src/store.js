@@ -212,21 +212,29 @@ const Store = (() => {
       bc = new BroadcastChannel('tt.local.db' + campSuffix(cid || 'main'));
     } catch (e) { /* no channel */ }
     let saveT = 0;
+    let saveFailed = false;
     // save right after the current batch of changes. Not on a timer: browsers slow timers down in
     // background tabs, and a DM's hosting tab often is one, so a reload could lose the last changes.
+    let stopped = false;
     function persist() {
-      if (saveT) return;
+      if (saveT || stopped) return;
       saveT = 1;
       queueMicrotask(() => {
         saveT = 0;
+        if (stopped) return;
         try {
           const o = {};
           docs.forEach((d, p) => {
             if (!p.startsWith('mapchunks/')) o[p] = d;
           });
           localStorage.setItem(KEY, JSON.stringify(o));
+          if (saveFailed) toastFn('This device can save the table again.');
+          saveFailed = false;
         } catch (e) {
           console.warn('saving the table on this device failed', e);
+          // the page keeps working from memory, but a reload would lose every change since: say so once
+          if (!saveFailed) toastWarn('This device’s storage is full, so changes aren’t being saved. Download a backup (People and settings) and remove old maps or pictures.');
+          saveFailed = true;
         }
       });
     }
@@ -261,6 +269,12 @@ const Store = (() => {
     }
     if (bc) bc.onmessage = (ev) => {
       const m = ev.data;
+      // a backup was restored in another tab: this tab's copy is old, so stop saving it and load the new one
+      if (m && m.t === 'reload') {
+        stopped = true;
+        try { location.reload(); } catch (e) { /* ignore */ }
+        return;
+      }
       if (!m || m.t !== 'w') return;
       if (m.d === null) M.del(m.p);
       else M.set(m.p, Object.freeze(m.d));
@@ -480,7 +494,8 @@ const Store = (() => {
     const conn = { peer: null, owner: false, ready: false, live: false, onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
     let first = null;
     conn.firstHello = new Promise((res) => (first = res));
-    const es = new EventSource('api/events' + q);
+    let es = null;
+    let retryMs = 2000;
     const on = (ev, fn) => es.addEventListener(ev, (e) => {
       let m = null;
       try {
@@ -490,7 +505,12 @@ const Store = (() => {
       }
       fn(m);
     });
+    // A stream the browser gives up on (an error page, "table is full", a proxy's 502 while the
+    // server restarts) is CLOSED for good; it is opened again here, waiting longer each time.
+    const open = () => {
+    es = new EventSource('api/events' + q);
     on('hello', (m) => {
+      retryMs = 2000;
       conn.peer = m.peer;
       conn.owner = !!m.owner;
       conn.live = true;
@@ -511,10 +531,17 @@ const Store = (() => {
         lastCheck = Date.now();
         fetch('api/me', { cache: 'no-store' }).then((r) => r.status === 401 && signedOut()).catch(() => {});
       }
+      if (es.readyState === 2) {
+        es.close();
+        setTimeout(open, retryMs);
+        retryMs = Math.min(30000, retryMs * 2);
+      }
       if (!conn.live) return;
       conn.live = false;
       if (conn.onState) conn.onState(false);
     };
+    };
+    open();
     conn.post = async (url, body) => {
       let r;
       try {
@@ -809,7 +836,7 @@ const Store = (() => {
       size: () => clients.size,
       join(id, send, owner) {
         if (clients.size >= 30 && !owner) return false;
-        clients.set(id, { send, presence: {}, t: Date.now() });
+        clients.set(id, { send, presence: {}, t: Date.now(), owner: !!owner });
         send({ t: 'hello', peer: id, owner: !!owner });
         send({ t: 'snap', docs: B.all() });
         peersSoon();
@@ -826,6 +853,14 @@ const Store = (() => {
           const p = m.p;
           if (typeof p !== 'string' || !HUB_PATH.test(p) || !['set', 'upd', 'del'].includes(m.t)) return { code: 'invalid_argument' };
           if (m.t !== 'del' && (!isObj(m.d) || sizeOf(m.d) > 300000)) return { code: 'invalid_argument' };
+          // friends write only where the app itself writes: no new collections, no replacing or
+          // deleting the table's game state, and no deleting or replacing someone's account
+          if (!c.owner) {
+            const col = p.slice(0, p.indexOf('/'));
+            if (!CAMP_COLS.includes(col) && !GLOBAL_COLS.includes(col)) return { code: 'permission_denied' };
+            if (col === 'game' && m.t !== 'upd') return { code: 'permission_denied' };
+            if (col === 'accounts' && (m.t === 'del' || (m.t === 'set' && B.peek(p)))) return { code: 'permission_denied' };
+          }
           try {
             if (m.t === 'set') await B.set(p, m.d);
             else if (m.t === 'upd') await B.upd(p, m.d);
@@ -1272,7 +1307,18 @@ const Store = (() => {
   /* ------------------------------------------------------------ relay */
   const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
   const RELAY_MAX = 2300;
-  const relay = { seq: 0, ops: [] };
+  const relay = { seq: 0, ops: [], wait: [] };
+  const RELAY_QUEUE = 3000;
+  // move waiting pieces into the shared queue, oldest first, while there is room;
+  // a piece never jumps ahead of an older one and nothing is thrown away
+  function relayPump() {
+    let moved = false;
+    while (relay.wait.length && (!relay.ops.length || sizeOf(relay.ops.concat([relay.wait[0]])) <= RELAY_QUEUE)) {
+      relay.ops.push(relay.wait.shift());
+      moved = true;
+    }
+    return moved;
+  }
   const execState = { applied: new Map(), lastAck: '' };
   let myPresence = {};
 
@@ -1316,14 +1362,10 @@ const Store = (() => {
       toastWarn('Only someone with edit access can do that.');
       return false;
     }
-    for (const part of splitOp(op)) {
-      const prev = relay.ops.length ? relay.ops[relay.ops.length - 1] : null;
-      if (prev && prev.p === path && prev.t !== 'del' && part.t === 'upd' && sizeOf(deepMerge(prev.d, part.d)) <= RELAY_MAX) {
-        prev.d = deepMerge(prev.d, part.d);
-        prev.s = ++relay.seq;
-      } else relay.ops.push({ s: ++relay.seq, p: path, t: part.t, d: part.d });
-    }
-    while (relay.ops.length > 1 && sizeOf(relay.ops) > 3000) relay.ops.shift();
+    // each piece is its own step: merging into a step the editor may already have applied
+    // could undo someone else's change in between
+    for (const part of splitOp(op)) relay.wait.push({ s: ++relay.seq, p: path, t: part.t, d: part.d });
+    relayPump();
     pushPresence({ ops: relay.ops });
     emit('relay');
     return true;
@@ -1347,7 +1389,8 @@ const Store = (() => {
       if (ack) {
         const n = relay.ops.length;
         relay.ops = relay.ops.filter((o) => o.s > ack);
-        if (relay.ops.length !== n) {
+        const moved = relayPump();
+        if (relay.ops.length !== n || moved) {
           pushPresence({ ops: relay.ops.length ? relay.ops : null });
           emit('relay');
         }
@@ -2102,7 +2145,7 @@ const Store = (() => {
     LS.set('tt.acct', id);
     // the account's own settings win over whatever this device had
     LS.set('tt.nick', a.name || '');
-    if (a.color) LS.set('tt.color', a.color);
+    if (a.color && /^#[0-9a-f]{3,8}$/i.test(String(a.color))) LS.set('tt.color', a.color);
     LS.set('tt.role', a.dm ? 'dm' : 'player');
     LS.set('tt.char', (a.playing && a.playing[S.camp]) || null);
     return true;
@@ -2149,7 +2192,8 @@ const Store = (() => {
       LS.set('tt.nick', a.name);
       changed = true;
     }
-    if (a.color && a.color !== S.me.color) {
+    // the color goes into the page's styles: take only a plain #hex color from an account document
+    if (a.color && /^#[0-9a-f]{3,8}$/i.test(String(a.color)) && a.color !== S.me.color) {
       S.me.color = a.color;
       LS.set('tt.color', a.color);
       changed = true;
@@ -2301,6 +2345,14 @@ const Store = (() => {
       }
       if (Object.keys(chunks).length) await idbAll('tt.local.maps' + sfx, chunks);
     }
+    // other open tabs would otherwise save their old copy over the restored one
+    ['main'].concat(Object.keys(b.tables).filter((cid) => CAMP_RE.test(cid) && cid !== 'main')).forEach((cid) => {
+      try {
+        const ch = new BroadcastChannel('tt.local.db' + campSuffix(cid));
+        ch.postMessage({ t: 'reload' });
+        ch.close();
+      } catch (e) { /* no channel */ }
+    });
     return true;
   }
 
@@ -2366,7 +2418,7 @@ const Store = (() => {
     derived, heroHp, featsFor,
     pushPresence,
     presence: () => myPresence,
-    relayPending: () => relay.ops.length,
+    relayPending: () => relay.ops.length + relay.wait.length,
     setNick(n) {
       S.me.nick = n;
       LS.set('tt.nick', n);

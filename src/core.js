@@ -135,7 +135,14 @@ const Core = (() => {
   function critExpr(expr) {
     const t = parseDice(expr);
     if (!t) return expr;
-    return termsToExpr(t.map((x) => (x.value !== undefined ? x : Object.assign({}, x, { count: x.count * 2, keep: null }))));
+    // a term over 50 dice stays two terms of its own size, so no single term passes the 100-dice limit
+    const out = [];
+    t.forEach((x) => {
+      if (x.value !== undefined) out.push(x);
+      else if (x.count * 2 <= 100) out.push(Object.assign({}, x, { count: x.count * 2, keep: null }));
+      else out.push(Object.assign({}, x, { keep: null }), Object.assign({}, x, { keep: null }));
+    });
+    return termsToExpr(out);
   }
 
   // Highest possible total of an expression (Supreme Healing)
@@ -159,7 +166,9 @@ const Core = (() => {
 
   // Replace "MOD" in SRD heal strings and tidy spacing
   function cleanExpr(s, modVal) {
-    return String(s).replace(/MOD/g, String(modVal >= 0 ? modVal : '(' + modVal + ')')).replace(/\s+/g, '').replace(/\+\(-/g, '-').replace(/\)/g, '').replace(/\+-/g, '-');
+    // the modifier goes in as a plain number, then the signs are tidied: "+-2" is "-2", "--2" is "+2", a leading "+" goes
+    const n = Number(modVal) || 0;
+    return String(s).replace(/MOD/g, String(n)).replace(/\s+/g, '').replace(/\+-/g, '-').replace(/--/g, '+').replace(/-\+/g, '-').replace(/^\+/, '');
   }
 
   /* ---------------------------------------------- character derivation */
@@ -186,10 +195,14 @@ const Core = (() => {
   }
 
   function asiPoints(c, R) {
-    const cls = R.classes[c.cls];
+    const cls = own(R.classes, c.cls);
     if (!cls) return 0;
-    const L = cls.levels[clamp(c.level || 1, 1, 20) - 1];
-    return (L ? L.asi || 0 : 0) * 2;
+    // the most improvements any level up to this one gives (the SRD data counts the rogue's down at some levels)
+    let n = 0;
+    cls.levels.slice(0, clamp(c.level || 1, 1, 20)).forEach((L) => {
+      n = Math.max(n, (L && L.asi) || 0);
+    });
+    return n * 2;
   }
 
   function pointBuyCost(base) {
@@ -203,7 +216,7 @@ const Core = (() => {
   }
 
   function weaponProficient(widx, c, R) {
-    const cls = R.classes[c.cls];
+    const cls = own(R.classes, c.cls);
     if (cls && cls.weapons.includes(widx)) return true;
     const traits = raceTraitIds(c, R);
     for (const t of traits) {
@@ -255,6 +268,8 @@ const Core = (() => {
   const ATTACK_FILTERS = ['any', 'melee', 'ranged', 'heavy', 'finesse', 'light', 'thrown', 'unarmed', 'spell', 'item'];
   const DAMAGE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
   const int = (v, lo, hi) => clamp(Math.round(Number(v) || 0), lo, hi);
+  // a lookup by name that ignores built-in object names ("constructor", "toString")
+  const own = (o, k) => (o && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   function cleanDmg(src) {
     const t = parseDice(String(src || ''));
@@ -398,7 +413,8 @@ const Core = (() => {
       if (castType === 'full') return tableOf('wizard')[l - 1].slots.slice();
       if (castType === 'half') return (tableOf('paladin')[l - 1].slots || zero).slice();
       if (castType === 'pact') return tableOf('warlock')[l - 1].slots.slice();
-      if (castType === 'third') return Math.floor(l / 3) > 0 ? tableOf('wizard')[Math.floor(l / 3) - 1].slots.slice() : zero.slice();
+      // Eldritch Knight / Arcane Trickster table: from level 3, the wizard row at ceil(level / 3)
+      if (castType === 'third') return l >= 3 ? tableOf('wizard')[Math.ceil(l / 3) - 1].slots.slice() : zero.slice();
       return zero.slice();
     };
     const feats = featureLevels(f.features, 'hb-' + f.id);
@@ -482,7 +498,7 @@ const Core = (() => {
     const m = {
       i: 'hb-' + f.id, n: txt(f.name, 60) || 'Homebrew monster', size: SIZES.includes(f.size) ? f.size : 'Medium', type: txt(f.type, 40).toLowerCase() || 'monstrosity',
       align: txt(f.align, 40) || 'unaligned', ac: int(f.ac, 1, 40), acn: txt(f.acn, 60), hp, hd: hd && parseDice(hd) ? hd : String(hp), speed: txt(f.speed, 80) || '30 ft.',
-      abil: ab.map((v) => int(v, 1, 30)), cr, xp: CR_XP[CR_LIST.indexOf(cr)], pb: cr < 5 ? 2 : cr < 9 ? 3 : cr < 13 ? 4 : cr < 17 ? 5 : cr < 21 ? 6 : cr < 25 ? 7 : cr < 29 ? 8 : 9,
+      abil: ab.map((v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? 10 : int(v, 1, 30))), cr, xp: CR_XP[CR_LIST.indexOf(cr)], pb: cr < 5 ? 2 : cr < 9 ? 3 : cr < 13 ? 4 : cr < 17 ? 5 : cr < 21 ? 6 : cr < 25 ? 7 : cr < 29 ? 8 : 9,
       senses: txt(f.senses, 120), lang: txt(f.lang, 120), vul: txt(f.vul, 120), res: txt(f.res, 160), imm: txt(f.imm, 160), cimm: txt(f.cimm, 160),
       traits: rows(f.traits), actions: rows(f.actions), legend: rows(f.legend), react: rows(f.react), hb: true,
       img: typeof f.img === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(f.img) && f.img.length < 120000 ? f.img : null,
@@ -570,7 +586,7 @@ const Core = (() => {
   }
 
   // mechanics of SRD class and subclass features, written as effect sources
-  function builtinSources(c, level, cs, sub) {
+  function builtinSources(c, level, cs, sub, mods) {
     const out = [];
     const src = (id, name, effects) => out.push({ id, name, effects, builtin: true });
     if (c.cls === 'barbarian') {
@@ -593,6 +609,10 @@ const Core = (() => {
       src('b-life', 'Life Domain', [{ t: 'spells', mode: 'fixed', list }, { t: 'armorProf', cat: 'Heavy' }]);
       if (level >= 8) src('b-divine-strike', 'Divine Strike', [{ t: 'attack', when: 'toggle', filter: 'any', dmg: level >= 14 ? '2d8' : '1d8', dmgType: 'radiant' }]);
     }
+    // class features that change saving throws
+    if (c.cls === 'monk' && level >= 14) src('b-diamond-soul', 'Diamond Soul', ABILS.map((ab) => ({ t: 'saveProf', ab })));
+    if (c.cls === 'rogue' && level >= 15) src('b-slippery-mind', 'Slippery Mind', [{ t: 'saveProf', ab: 'wis' }]);
+    if (c.cls === 'paladin' && level >= 6 && mods) src('b-aura-protection', 'Aura of Protection', [{ t: 'save', ab: 'all', n: Math.max(1, mods.cha) }]);
     out.push(...srdOptionSources(c, level, cs, sub));
     // fighting styles the player picked
     const styles = (Array.isArray(c.styles) ? c.styles : []).filter((x) => (STYLES[c.cls] || []).includes(x)).slice(0, styleSlots(c, level, sub));
@@ -625,7 +645,7 @@ const Core = (() => {
     fx.forEach((e) => {
       if (e.t === 'ability' && fb[e.ab] !== undefined) fb[e.ab] += int(e.n, -4, 4);
     });
-    const cls = R.classes[c.cls] || Object.values(R.classes)[0];
+    const cls = own(R.classes, c.cls) || Object.values(R.classes)[0];
     const level = clamp(parseInt(c.level, 10) || 1, 1, 20);
     const L = cls.levels[level - 1] || {};
     const pb = L.pb || proficiencyBonus(level);
@@ -643,7 +663,7 @@ const Core = (() => {
     }
     const sub = (cls.subs || []).find((s) => s.i === c.subclass && level >= s.start) || null;
     const csNow = L.cs || {};
-    const bi = builtinSources(c, level, csNow, sub);
+    const bi = builtinSources(c, level, csNow, sub, mods);
     const biFx = featEffects(bi.sources);
     fx.push(...biFx);
     const ex2 = expandOptions(biFx, picks, level);
@@ -685,7 +705,7 @@ const Core = (() => {
     const passive = 10 + skills.perception.bonus + sumOf(fx, 'passive');
 
     // armor & AC
-    const armor = c.armor && c.armor !== ARMORLESS ? R.armor[c.armor] : null;
+    const armor = c.armor && c.armor !== ARMORLESS ? own(R.armor, c.armor) || null : null;
     const shield = !!c.shield;
     let ac;
     let acNote = '';
@@ -728,6 +748,8 @@ const Core = (() => {
     const cs = L.cs || {};
     if (c.cls === 'monk' && !armor && !shield && cs.unarmored_movement) speed += cs.unarmored_movement;
     if (c.cls === 'barbarian' && level >= 5 && !(armor && armor.cat === 'Heavy')) speed += 10;
+    // heavy armor without the Strength it asks for: 10 ft slower (dwarves don't mind)
+    if (armor && armor.str && scores.str < armor.str && c.race !== 'dwarf') speed -= 10;
     speed += (parseInt(c.speedBonus, 10) || 0) + sumOf(fx, 'speed');
 
     // hit points
@@ -790,10 +812,10 @@ const Core = (() => {
       else at.range = W.props.includes('reach') ? 'reach 10 ft' : 'reach 5 ft';
       return at;
     };
-    for (const w of c.weapons || []) if (R.weapons[w]) attacks.push(weaponAttack(w, R.weapons[w]));
+    for (const w of c.weapons || []) if (own(R.weapons, w)) attacks.push(weaponAttack(w, R.weapons[w]));
     // an equipped magic item can be a weapon of its own
     (feats || []).forEach((f) => {
-      if (f && f.kind === 'item' && R.weapons[f.weapon]) attacks.push(weaponAttack(f.weapon, R.weapons[f.weapon], String(f.name || R.weapons[f.weapon].n).slice(0, 60), String(f.id)));
+      if (f && f.kind === 'item' && own(R.weapons, f.weapon)) attacks.push(weaponAttack(f.weapon, R.weapons[f.weapon], String(f.name || R.weapons[f.weapon].n).slice(0, 60), String(f.id)));
     });
     const unarmedM = ma ? Math.max(strM, dexM) : strM;
     attacks.push({ id: 'unarmed', n: 'Unarmed Strike', hit: unarmedM + pb, dmg: ma ? ma + exprMod(unarmedM) : String(Math.max(1, 1 + unarmedM)), ty: 'Bludgeoning', prof: true, range: 'reach 5 ft', tags: ['melee', 'unarmed'] });
@@ -817,7 +839,7 @@ const Core = (() => {
         if (m.adv) at.adv = true;
         if (m.toggle && !at.using.includes(m.feat)) at.using.push(m.feat);
       });
-      const W = R.weapons[at.src ? (feats || []).find((f) => String(f.id) === at.src).weapon : at.id];
+      const W = own(R.weapons, at.src ? ((feats || []).find((f) => String(f.id) === at.src) || {}).weapon : at.id);
       const melee = at.tags.includes('melee') && at.id !== 'unarmed';
       if (melee && W && bi.styles.includes('dueling') && !W.props.includes('two-handed')) at.dmg += '+2';
       if (melee && W && bi.styles.includes('great-weapon-fighting') && (W.props.includes('two-handed') || W.props.includes('versatile'))) at.gwf = true;
@@ -828,7 +850,8 @@ const Core = (() => {
       }
     });
     const critMin = Math.min(20, ...fx.filter((e) => e.t === 'crit').map((e) => int(e.min, 15, 20)));
-    const extraAttacks = Math.max(cs.extra_attacks || 0, ...fx.filter((e) => e.t === 'extraAttack').map((e) => int(e.n, 1, 3)));
+    const classExtra = ['barbarian', 'monk', 'paladin', 'ranger'].includes(c.cls) && level >= 5 ? 1 : 0;
+    const extraAttacks = Math.max(cs.extra_attacks || 0, classExtra, ...fx.filter((e) => e.t === 'extraAttack').map((e) => int(e.n, 1, 3)));
     const armorTraining = [...new Set(fx.filter((e) => e.t === 'armorProf').map((e) => e.cat))];
     // spells from features and feats: always-prepared lists, or the player's picks
     const granted = [];
@@ -938,7 +961,7 @@ const Core = (() => {
 
     return {
       level, pb, scores, mods, saves, skills, passive, init, speed, hpMax, ac, acNote, cast, attacks, breath,
-      features, traits, resources, classSpecific, hitDice: level + 'd' + hd, hd, sub, cls, race, joat,
+      features, traits, resources, classSpecific, hitDice: level + 'd' + hd, hd, sub, cls, race, joat, halfOn,
       expertiseSlots: expertiseSlots(c), asiPoints: asiPoints(c, R), racial: rb,
       critMin, toggles: atkFx.filter((m) => m.toggle), feats: (feats || []).filter(Boolean),
       choices, granted, armorTraining, styles: bi.styles, styleSlots: styleSlots(c, level, sub), styleOptions: STYLES[c.cls] || [], extraAttacks,
@@ -1399,7 +1422,15 @@ const Core = (() => {
     }
     return out.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   }
-  const looseJson = (s) => JSON.parse(String(s).replace(/^\uFEFF/, '').replace(/,\s*([}\]])/g, '$1'));
+  // strict JSON first, so text inside strings is never touched; only then forgive trailing commas
+  const looseJson = (s) => {
+    const t = String(s).replace(/^\uFEFF/, '');
+    try {
+      return JSON.parse(t);
+    } catch (e) {
+      return JSON.parse(t.replace(/,\s*([}\]])/g, '$1'));
+    }
+  };
   function parseBookAnswer(text) {
     const src = String(text || '').slice(0, 5000000);
     const res = { entries: [], book: '', origin: '', cut: false, blocks: 0 };
@@ -1424,13 +1455,34 @@ const Core = (() => {
     };
     const fences = [...src.matchAll(/```[a-zA-Z]*\s*\n?([\s\S]*?)(?:```|$)/g)].map((m) => m[1]).filter((s) => /[{[]/.test(s));
     const parts = fences.length ? fences : [src];
+    // a file nested thousands of levels deep is not a book: stop instead of running out of stack
+    const safeTake = (x, hint) => {
+      try {
+        take(x, hint);
+        return true;
+      } catch (e) {
+        if (e instanceof RangeError) return false;
+        throw e;
+      }
+    };
     for (const part of parts) {
       res.blocks++;
       const s = part.trim();
-      try {
-        take(looseJson(s.slice(Math.max(0, Math.min(...['{', '['].map((c) => (s.indexOf(c) < 0 ? Infinity : s.indexOf(c))))))));
+      const start = Math.max(0, Math.min(...['{', '['].map((c) => (s.indexOf(c) < 0 ? Infinity : s.indexOf(c)))));
+      const end = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
+      // the whole block, then the block without any chat before or after it
+      let whole = null;
+      for (const piece of [s.slice(start), end > start ? s.slice(start, end + 1) : null]) {
+        if (piece === null || whole) continue;
+        try {
+          whole = { v: looseJson(piece) };
+        } catch (e) { /* not whole: an answer cut off, or text around it */ }
+      }
+      if (whole) {
+        safeTake(whole.v);
         continue;
-      } catch (e) { /* not whole: an answer cut off, or text around it */ }
+      }
+      if (s.length > 2000000) continue; // too big to search piece by piece
       // salvage every complete entry; anything inside an entry already taken is skipped
       const m = s.match(/"origin"\s*:\s*"(official|homebrew)"/);
       if (m && !res.origin) res.origin = m[1];
@@ -1446,13 +1498,22 @@ const Core = (() => {
         } catch (e) {
           continue;
         }
-        if (o && typeof o === 'object' && (o.kind || Array.isArray(o.items)) && (typeof o.name === 'string' || Array.isArray(o.items))) {
-          take(o);
+        const named = o && typeof o === 'object' && (typeof o.name === 'string' || typeof o.n === 'string');
+        // an entry without "kind" inside a list like "spells": [...] takes its kind from that list's name
+        let hint = '';
+        if (named && !o.kind && !(o.type && bookKindOf(o.type))) {
+          const keys = [...s.slice(Math.max(0, a - 20000), a).matchAll(/"([A-Za-z ]{1,30})"\s*:\s*\[/g)];
+          hint = keys.length ? bookKindOf(keys[keys.length - 1][1]) || '' : '';
+        }
+        if (o && typeof o === 'object' && (Array.isArray(o.items) || (named && (o.kind || (o.type && bookKindOf(o.type)) || hint)))) {
+          safeTake(o, hint || undefined);
           until = z;
           found++;
         }
       }
-      if (found || /"kind"\s*:/.test(s)) res.cut = true;
+      // cut off only when an entry starts after the last one that was read whole
+      const rest = until < 0 ? s : s.slice(until);
+      if (/"(kind|name)"\s*:/.test(rest)) res.cut = true;
     }
     return res;
   }
@@ -1464,9 +1525,10 @@ const Core = (() => {
   };
   const boolOf = (v) => v === true || /^(yes|true|y|1)$/i.test(String(v == null ? '' : v).trim());
   const numStr = (v, lo, hi) => {
-    const s = String(v == null ? '' : v).replace(/[^0-9.+-]/g, '');
-    const n = Number(s);
-    return s !== '' && Number.isFinite(n) ? String(clamp(Math.round(n), lo, hi)) : '';
+    // the first number only: "12 (15 with mage armor)" is 12, "40 (9d8)" is 40, "15-foot" is 15
+    const m = /[+-]?\d+(\.\d+)?/.exec(String(v == null ? '' : v));
+    const n = m ? Number(m[0]) : NaN;
+    return Number.isFinite(n) ? String(clamp(Math.round(n), lo, hi)) : '';
   };
   const SAFE_FX = { ability: ['ab', 'n'], ac: ['n'], speed: ['n'], init: ['n'], hpPerLevel: ['n'], passive: ['n'], save: ['ab', 'n'], saveProf: ['ab'], skillProf: ['sk'], resource: ['name', 'max', 'reset'], extraAttack: ['n'], armorProf: ['cat'], attack: ['when', 'filter', 'hit', 'dmg', 'dmgType'], crit: ['min'] };
   function bookEffects(list, R, notes) {
@@ -1502,9 +1564,9 @@ const Core = (() => {
   function classIdOf(v, R, extra) {
     const s = String(v || '').toLowerCase().trim();
     if (!s || !R) return '';
-    if (R.classes[s]) return s;
+    if (Object.prototype.hasOwnProperty.call(R.classes, s)) return s;
     for (const k in R.classes) if (String(R.classes[k].n).toLowerCase() === s) return k;
-    return extra && extra[s] ? extra[s] : '';
+    return extra && Object.prototype.hasOwnProperty.call(extra, s) && typeof extra[s] === 'string' ? extra[s] : '';
   }
   function bookEntry(raw, R, ctx) {
     const c = ctx || {};
@@ -1533,7 +1595,7 @@ const Core = (() => {
       doc.attune = boolOf(raw.attune);
       const w = String(raw.weapon || '').toLowerCase().trim().replace(/\s+/g, '-');
       if (w && R) {
-        const wid = R.weapons[w] ? w : Object.keys(R.weapons).find((k) => String(R.weapons[k].n).toLowerCase() === String(raw.weapon).toLowerCase().trim());
+        const wid = Object.prototype.hasOwnProperty.call(R.weapons, w) ? w : Object.keys(R.weapons).find((k) => String(R.weapons[k].n).toLowerCase() === String(raw.weapon).toLowerCase().trim());
         if (wid) doc.weapon = wid;
         else notes.push(`Weapon “${txt(raw.weapon, 30)}” isn't in the app's weapon list, so it's treated as not a weapon.`);
       }
