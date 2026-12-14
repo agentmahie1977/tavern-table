@@ -98,6 +98,13 @@ python3 -m http.server          # then open http://localhost:8000/test.html (sol
   skip the sign-in prompt unless the address has `?acct`.
 - Backup/restore: `Store.backup()`/`restore()` cover every campaign (server `api/backup`/`api/restore`,
   claude.ai db reads, or this device's localStorage + IndexedDB). Homebrew export/import never overwrites.
+- Book import (Homebrew > Import from a book): the app reads one set JSON file
+  (`{"type":"tavern-table-book","v":1,"book","origin","items":[{kind,name,...}]}`); `Core.bookPrompt()` is the
+  copyable instructions for making that file (by hand or with any AI chat, outside the app; the site calls no AI),
+  `Core.parseBookAnswer()` reads it (code fences, trailing commas, cut-off answers), `Core.bookEntry()` turns one
+  item into a homebrew doc. Official-book entries get `vis: 'me'`: the client hides others' private docs, and in
+  accounts mode server.js and php/api.php don't send them to anyone else (`hiddenFrom` / `hidden_text`).
+  Admin backups still include them.
 - Monster pictures: `art/<monsterId>` (global) or a homebrew monster's `img`; `Store.monImg()`.
 - Trackers: `reset` short/long/dawn/never/none + `regain` (number or dice); `Core.restRecovery()`.
 - Inventories: hero `ch.inv` [{id, n, q, note, hb, eq, at}] and `ch.coins`; party items `party/*`,

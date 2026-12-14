@@ -223,6 +223,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; }
 .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; background: var(--felt-deep); border: 1px solid var(--line-2); color: var(--ink-2); white-space: nowrap; }
 .badge.brass { border-color: var(--brass); color: var(--brass-hi); }
 .badge.red { border-color: rgba(226, 101, 79, 0.6); color: #ffb3a3; }
+.warn-text { color: var(--warn); }
 .badge.green { border-color: rgba(114, 198, 144, 0.6); color: #a9e6bf; }
 details.fold { border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); }
 details.fold > summary { cursor: pointer; list-style: none; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; }
@@ -1951,6 +1952,331 @@ const Core = (() => {
     return tokenCells(tok).some(([c, r]) => !!fogState.visible[c + ',' + r]);
   }
 
+  /* ------------------------------------------- book import (any AI chat) */
+  // People take a book to any AI chat with BOOK_PROMPT, then paste or open the answer here.
+  // parseBookAnswer finds the entries in that answer (whole JSON, several code blocks, or an
+  // answer cut off part way); bookEntry turns one into a homebrew draft for the review screen.
+  const BOOK_KIND = {
+    feat: 'feat', feats: 'feat', item: 'item', items: 'item', magicitem: 'item', magicitems: 'item', wondrousitem: 'item',
+    spell: 'spell', spells: 'spell', cantrip: 'spell', cantrips: 'spell', monster: 'monster', monsters: 'monster', creature: 'monster',
+    creatures: 'monster', statblock: 'monster', npc: 'monster', npcs: 'monster', subclass: 'subclass', subclasses: 'subclass',
+    archetype: 'subclass', class: 'class', classes: 'class',
+  };
+  const bookKindOf = (k) => BOOK_KIND[String(k || '').toLowerCase().replace(/[^a-z]/g, '')] || null;
+  function bookPrompt(opts) {
+    const o = opts || {};
+    const book = String(o.book || '').replace(/["\\\n\r]/g, ' ').trim().slice(0, 80) || 'the book I give you';
+    const origin = o.origin === 'official' ? 'official' : 'homebrew';
+    return [
+      `Tavern Table book file format. To make the file with an AI chat, give it the book and these instructions. To write it yourself, follow the same shape.`,
+      '',
+      `Task: read ${book === 'the book I give you' ? book : '"' + book + '"'}, find every feat, magic item, spell, monster (or NPC stat block), subclass and class in it, and write them out as JSON in exactly the shape below.`,
+      '',
+      'Rules:',
+      '- Only include what is really in the book. Never invent an entry or a number. If the book doesn\'t give a value, leave that field out.',
+      '- Copy game numbers exactly: levels, dice, damage, AC, hit points, ranges, save DCs, challenge ratings.',
+      '- For "desc", write a short summary of what it does in your own words (at most about 120 words). Don\'t copy the book\'s text.',
+      '- Skip races, backgrounds, ordinary equipment, adventures and rules text. The app doesn\'t take them yet.',
+      '- Answer with one JSON code block and nothing else. If you run out of room, stop after a complete entry, and when I say "continue", send the next entries as a new JSON block in the same shape.',
+      '',
+      'The JSON:',
+      `{"type":"tavern-table-book","v":1,"book":"${book === 'the book I give you' ? 'BOOK TITLE' : book}","origin":"${origin}","items":[ ...entries... ]}`,
+      '',
+      'Each entry has "kind" and "name" plus the fields for its kind:',
+      '- feat: {"kind":"feat","name":"","desc":"","effects":[]}',
+      '- item (magic item): {"kind":"item","name":"","desc":"","rarity":"common|uncommon|rare|very rare|legendary|artifact","attune":true|false,"weapon":"longsword (only if it is a weapon)","effects":[]}',
+      '- spell: {"kind":"spell","name":"","desc":"","lvl":0-9 (0 = cantrip),"school":"Evocation","cls":["wizard","sorcerer"],"time":"1 action","range":"60 feet","comp":"V, S, M","dur":"Instantaneous","conc":false,"ritual":false,"atk":"melee|ranged (only for a spell attack)","save":"str|dex|con|int|wis|cha","saveOn":"half|none","dmg":"8d6","dmgType":"fire","dmgUp":"1d6 (extra per slot level above)","heal":"1d8+MOD","healUp":"1d8","area":"circle|cone|cube|line","areaSize":20,"higher":"short note on casting at higher levels"}',
+      '- monster: {"kind":"monster","name":"","desc":"","size":"Tiny|Small|Medium|Large|Huge|Gargantuan","type":"undead","align":"chaotic evil","ac":15,"acn":"natural armor","hp":45,"hd":"6d10+12","speed":"30 ft., fly 60 ft.","abil":[STR,DEX,CON,INT,WIS,CHA],"cr":"1/2","saves":{"dex":5},"senses":"darkvision 60 ft., passive Perception 12","lang":"Common","vul":"","res":"","imm":"","cimm":"","traits":[{"n":"","d":""}],"actions":[{"n":"Bite","d":"","hit":5,"dmg":"2d6+3","dmgType":"piercing","save":"dex","dc":13,"saveOn":"half","area":"cone","areaSize":15}],"legend":[{"n":"","d":""}],"react":[{"n":"","d":""}]}',
+      '- subclass: {"kind":"subclass","name":"","desc":"","cls":"fighter (the class it belongs to)","features":[{"lvl":3,"name":"","desc":"","act":"action|bonus|reaction|other"}]}',
+      '- class: {"kind":"class","name":"","desc":"","hd":10,"saves":["str","con"],"armor":["Light","Medium","Heavy","Shield"],"weapons":"simple|martial|none","skillsChoose":2,"skills":["athletics","perception"],"cast":"none|full|half|third|pact","castAb":"int","cantrips":0,"subLevel":3,"subName":"Path","subLevels":"3, 7, 10, 15, 18","features":[{"lvl":1,"name":"","desc":""}]}',
+      '',
+      'Optional "effects" (only when the book clearly says so), for feats, magic items and features:',
+      '{"t":"ability","ab":"str","n":1}  {"t":"ac","n":1}  {"t":"speed","n":10}  {"t":"init","n":5}  {"t":"save","ab":"all","n":1}  {"t":"saveProf","ab":"wis"}  {"t":"skillProf","sk":"perception"}  {"t":"resource","name":"Uses","max":"pb|1|2|3|str|dex|con|int|wis|cha","reset":"short|long|dawn"}  {"t":"extraAttack","n":1}  {"t":"armorProf","cat":"Medium"}  {"t":"attack","when":"always","filter":"melee","hit":1,"dmg":"1"}',
+    ].join('\n');
+  }
+  // every balanced {...} in some text, outermost first; used when the answer isn't valid JSON as a whole
+  function jsonObjects(text) {
+    const out = [];
+    const stack = [];
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') stack.push(i);
+      else if (ch === '}' && stack.length) {
+        const s = stack.pop();
+        out.push([s, i + 1]);
+      }
+    }
+    return out.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  }
+  const looseJson = (s) => JSON.parse(String(s).replace(/^\uFEFF/, '').replace(/,\s*([}\]])/g, '$1'));
+  function parseBookAnswer(text) {
+    const src = String(text || '').slice(0, 5000000);
+    const res = { entries: [], book: '', origin: '', cut: false, blocks: 0 };
+    const meta = (o) => {
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+      if (!res.book && typeof o.book === 'string') res.book = o.book.slice(0, 80);
+      if (!res.origin && (o.origin === 'official' || o.origin === 'homebrew')) res.origin = o.origin;
+    };
+    const take = (x, hint) => {
+      if (Array.isArray(x)) return x.forEach((y) => take(y, hint));
+      if (!x || typeof x !== 'object') return;
+      meta(x);
+      if (Array.isArray(x.items)) return take(x.items, hint);
+      if ((typeof x.name === 'string' || typeof x.n === 'string') && (x.kind || x.type || hint)) {
+        const k = x.kind || (x.type && bookKindOf(x.type) ? x.type : '') || hint;
+        return res.entries.push(Object.assign({}, x, { kind: k }));
+      }
+      // grouped by kind: {"spells":[...], "monsters":[...]}
+      Object.keys(x).forEach((key) => {
+        if (Array.isArray(x[key]) && bookKindOf(key)) take(x[key], bookKindOf(key));
+      });
+    };
+    const fences = [...src.matchAll(/```[a-zA-Z]*\s*\n?([\s\S]*?)(?:```|$)/g)].map((m) => m[1]).filter((s) => /[{[]/.test(s));
+    const parts = fences.length ? fences : [src];
+    for (const part of parts) {
+      res.blocks++;
+      const s = part.trim();
+      try {
+        take(looseJson(s.slice(Math.max(0, Math.min(...['{', '['].map((c) => (s.indexOf(c) < 0 ? Infinity : s.indexOf(c))))))));
+        continue;
+      } catch (e) { /* not whole: an answer cut off, or text around it */ }
+      // salvage every complete entry; anything inside an entry already taken is skipped
+      const m = s.match(/"origin"\s*:\s*"(official|homebrew)"/);
+      if (m && !res.origin) res.origin = m[1];
+      const b = s.match(/"book"\s*:\s*"([^"\\]{1,80})"/);
+      if (b && !res.book) res.book = b[1];
+      let until = -1;
+      let found = 0;
+      for (const [a, z] of jsonObjects(s)) {
+        if (a < until) continue;
+        let o;
+        try {
+          o = looseJson(s.slice(a, z));
+        } catch (e) {
+          continue;
+        }
+        if (o && typeof o === 'object' && (o.kind || Array.isArray(o.items)) && (typeof o.name === 'string' || Array.isArray(o.items))) {
+          take(o);
+          until = z;
+          found++;
+        }
+      }
+      if (found || /"kind"\s*:/.test(s)) res.cut = true;
+    }
+    return res;
+  }
+  // one entry from an AI answer -> { kind, doc, notes } where doc has only the fields the app knows
+  // (the caller lays it over the editor's defaults), or { kind: null, skip } for things it can't take.
+  const abOf = (v) => {
+    const s = String(v || '').toLowerCase().trim();
+    return ABILS.find((a) => s === a || s === ABIL_NAME[a].toLowerCase() || s.slice(0, 3) === a) || '';
+  };
+  const boolOf = (v) => v === true || /^(yes|true|y|1)$/i.test(String(v == null ? '' : v).trim());
+  const numStr = (v, lo, hi) => {
+    const s = String(v == null ? '' : v).replace(/[^0-9.+-]/g, '');
+    const n = Number(s);
+    return s !== '' && Number.isFinite(n) ? String(clamp(Math.round(n), lo, hi)) : '';
+  };
+  const SAFE_FX = { ability: ['ab', 'n'], ac: ['n'], speed: ['n'], init: ['n'], hpPerLevel: ['n'], passive: ['n'], save: ['ab', 'n'], saveProf: ['ab'], skillProf: ['sk'], resource: ['name', 'max', 'reset'], extraAttack: ['n'], armorProf: ['cat'], attack: ['when', 'filter', 'hit', 'dmg', 'dmgType'], crit: ['min'] };
+  function bookEffects(list, R, notes) {
+    const out = [];
+    (Array.isArray(list) ? list : []).slice(0, 20).forEach((raw) => {
+      const t = raw && (raw.t || raw.type);
+      if (!SAFE_FX[t]) {
+        if (raw) notes.push(`Left out an effect the app can't read (${String(t || 'no type').slice(0, 20)}).`);
+        return;
+      }
+      const e = { t };
+      for (const k of SAFE_FX[t]) {
+        const v = raw[k];
+        if (v == null || v === '') continue;
+        if (k === 'n' || k === 'hit') e[k] = clamp(Math.round(Number(v) || 0), -20, 60);
+        else if (k === 'ab') e[k] = String(v).toLowerCase() === 'all' && t === 'save' ? 'all' : abOf(v) || 'str';
+        else if (k === 'sk') e[k] = R && R.skills[String(v).toLowerCase().replace(/\s+/g, '-')] ? String(v).toLowerCase().replace(/\s+/g, '-') : '';
+        else if (k === 'max') e[k] = ['pb', '1', '2', '3', '4', '5'].includes(String(v)) ? String(v) : abOf(v) || 'pb';
+        else if (k === 'reset') e[k] = RESETS.includes(v) ? v : 'long';
+        else if (k === 'cat') e[k] = ['Light', 'Medium', 'Heavy', 'Shield'].find((c) => c.toLowerCase() === String(v).toLowerCase().replace(/ armor$/, '').replace(/s$/, '')) || 'Light';
+        else if (k === 'when') e[k] = v === 'toggle' ? 'toggle' : 'always';
+        else if (k === 'filter') e[k] = ATTACK_FILTERS.includes(v) ? v : 'any';
+        else if (k === 'dmgType') e[k] = DAMAGE_TYPES.includes(String(v).toLowerCase()) ? String(v).toLowerCase() : '';
+        else if (k === 'min') e[k] = String(v) === '18' ? '18' : '19';
+        else e[k] = String(v).slice(0, 40);
+      }
+      if (t === 'skillProf' && !e.sk) return notes.push('Left out a skill proficiency the app doesn\'t know.');
+      out.push(e);
+    });
+    return out;
+  }
+  // a class (SRD or homebrew) by its id or name
+  function classIdOf(v, R, extra) {
+    const s = String(v || '').toLowerCase().trim();
+    if (!s || !R) return '';
+    if (R.classes[s]) return s;
+    for (const k in R.classes) if (String(R.classes[k].n).toLowerCase() === s) return k;
+    return extra && extra[s] ? extra[s] : '';
+  }
+  function bookEntry(raw, R, ctx) {
+    const c = ctx || {};
+    const notes = [];
+    const kind = bookKindOf(raw && raw.kind);
+    if (!kind) return { kind: null, skip: String((raw && raw.kind) || 'unknown').slice(0, 30) };
+    const name = txt(raw.name || raw.n, 60).trim();
+    if (!name) return { kind: null, skip: 'no name' };
+    const desc = txt(raw.desc || raw.description || raw.d, kind === 'spell' ? 6000 : 3000);
+    const origin = raw.origin === 'official' || raw.origin === 'homebrew' ? raw.origin : c.origin === 'official' ? 'official' : 'homebrew';
+    const doc = { kind, name, desc, origin, src: txt(raw.book || raw.src || c.book, 80) };
+    const str = (k, n) => {
+      if (raw[k] != null && raw[k] !== '') doc[k] = txt(raw[k], n || 60);
+    };
+    const dice = (k, label) => {
+      const v = String(raw[k] == null ? '' : raw[k]).replace(/\s+/g, '');
+      if (!v) return;
+      if (parseDice(v.replace(/MOD/gi, '0'))) doc[k] = v.replace(/mod/g, 'MOD');
+      else notes.push(`${label} “${txt(raw[k], 20)}” isn't dice the app can roll, so it was left out.`);
+    };
+    if (kind === 'feat' || kind === 'item') doc.effects = bookEffects(raw.effects, R, notes);
+    if (kind === 'item') {
+      const r = String(raw.rarity || '').toLowerCase().trim();
+      doc.rarity = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'].includes(r) ? r : 'uncommon';
+      if (r && doc.rarity !== r) notes.push(`Rarity “${txt(raw.rarity, 20)}” isn't one the app knows; set to uncommon.`);
+      doc.attune = boolOf(raw.attune);
+      const w = String(raw.weapon || '').toLowerCase().trim().replace(/\s+/g, '-');
+      if (w && R) {
+        const wid = R.weapons[w] ? w : Object.keys(R.weapons).find((k) => String(R.weapons[k].n).toLowerCase() === String(raw.weapon).toLowerCase().trim());
+        if (wid) doc.weapon = wid;
+        else notes.push(`Weapon “${txt(raw.weapon, 30)}” isn't in the app's weapon list, so it's treated as not a weapon.`);
+      }
+    }
+    if (kind === 'spell') {
+      const lv = String(raw.lvl == null ? raw.level == null ? '' : raw.level : raw.lvl).toLowerCase();
+      const n = /cantrip/.test(lv) ? 0 : parseInt(lv, 10);
+      if (Number.isFinite(n) && n >= 0 && n <= 9) doc.lvl = String(n);
+      else notes.push('The spell level was missing; set to 1st. Check it.');
+      const sc = SCHOOLS.find((x) => x.toLowerCase() === String(raw.school || '').toLowerCase().trim());
+      if (sc) doc.school = sc;
+      else if (raw.school) notes.push(`School “${txt(raw.school, 20)}” isn't one of the eight; set to Evocation.`);
+      const cls = (Array.isArray(raw.cls) ? raw.cls : Array.isArray(raw.classes) ? raw.classes : String(raw.cls || raw.classes || '').split(/[,;/]/)).map((x) => classIdOf(x, R, c.classIds)).filter(Boolean);
+      doc.cls = cls.filter((x, i) => cls.indexOf(x) === i);
+      ['time', 'range', 'comp', 'dur'].forEach((k) => str(k));
+      doc.conc = boolOf(raw.conc || raw.concentration);
+      doc.ritual = boolOf(raw.ritual);
+      if (raw.atk === 'melee' || raw.atk === 'ranged') doc.atk = raw.atk;
+      if (raw.save) doc.save = abOf(raw.save);
+      if (raw.saveOn === 'none') doc.saveOn = 'none';
+      dice('dmg', 'Damage');
+      dice('dmgUp', 'Extra damage');
+      dice('heal', 'Healing');
+      dice('healUp', 'Extra healing');
+      if (raw.dmgType) {
+        const t = String(raw.dmgType).toLowerCase().trim();
+        if (DAMAGE_TYPES.includes(t)) doc.dmgType = t;
+        else notes.push(`Damage type “${txt(raw.dmgType, 20)}” isn't one the app knows.`);
+      }
+      const area = { sphere: 'circle', radius: 'circle', circle: 'circle', emanation: 'circle', cylinder: 'circle', cone: 'cone', cube: 'cube', square: 'cube', line: 'line' }[String(raw.area || '').toLowerCase().trim()];
+      if (area) {
+        doc.area = area;
+        if (numStr(raw.areaSize, 5, 400)) doc.areaSize = numStr(raw.areaSize, 5, 400);
+      }
+      str('higher', 2000);
+      if (doc.cls.length === 0) notes.push('No class spell list was given, so no class can pick it in the hero builder until you tag one.');
+    }
+    if (kind === 'monster') {
+      const size = SIZES.find((x) => x.toLowerCase() === String(raw.size || '').toLowerCase().trim());
+      if (size) doc.size = size;
+      ['type', 'align', 'acn', 'speed', 'senses', 'lang', 'vul', 'res', 'imm', 'cimm'].forEach((k) => str(k, k === 'speed' ? 80 : 160));
+      if (numStr(raw.ac, 1, 40)) doc.ac = numStr(raw.ac, 1, 40);
+      else notes.push('Armor class was missing; check it.');
+      if (numStr(raw.hp, 1, 9999)) doc.hp = numStr(raw.hp, 1, 9999);
+      else notes.push('Hit points were missing; check them.');
+      const hd = String(raw.hd || '').replace(/\s+/g, '');
+      if (hd && parseDice(hd)) doc.hd = hd;
+      const ab = Array.isArray(raw.abil) ? raw.abil : raw.abil && typeof raw.abil === 'object' ? ABILS.map((a) => raw.abil[a]) : ABILS.map((a) => raw[a]);
+      if (ab.filter((v) => numStr(v, 1, 30)).length === 6) doc.abil = ab.map((v) => numStr(v, 1, 30));
+      else notes.push('Some ability scores were missing; they show as 10.');
+      const cr = String(raw.cr == null ? '' : raw.cr).trim();
+      const crN = cr.includes('/') ? Number(cr.split('/')[0]) / Number(cr.split('/')[1]) : Number(cr);
+      if (cr && CR_LIST.includes(crN)) doc.cr = String(crN);
+      else notes.push('Challenge rating was missing or unusual; set to 1. Check it.');
+      const saves = {};
+      if (raw.saves && typeof raw.saves === 'object') Object.keys(raw.saves).forEach((k) => {
+        const a = abOf(k);
+        if (a && Number.isFinite(Number(raw.saves[k]))) saves[a] = String(Math.round(Number(raw.saves[k])));
+      });
+      doc.saves = saves;
+      const rows = (list, withRoll) => (Array.isArray(list) ? list : []).slice(0, 20).map((a) => {
+        if (!a || !(a.n || a.name)) return null;
+        const r = { n: txt(a.n || a.name, 60), d: txt(a.d || a.desc, 2000) };
+        if (!withRoll) return r;
+        Object.assign(r, { hit: '', dmg: '', dmgType: '', save: '', dc: '', saveOn: 'half', area: '', areaSize: '15' });
+        if (a.hit !== '' && a.hit != null && Number.isFinite(Number(String(a.hit).replace('+', '')))) r.hit = String(Math.round(Number(String(a.hit).replace('+', ''))));
+        const dm = String(a.dmg || '').replace(/\s+/g, '');
+        if (dm && parseDice(dm)) r.dmg = dm;
+        else if (dm) notes.push(`“${r.n}”: damage “${txt(a.dmg, 20)}” isn't one roll the app can make; it's in the text only.`);
+        if (DAMAGE_TYPES.includes(String(a.dmgType || '').toLowerCase())) r.dmgType = String(a.dmgType).toLowerCase();
+        if (abOf(a.save)) {
+          r.save = abOf(a.save);
+          r.dc = numStr(a.dc, 1, 40) || '10';
+          r.saveOn = a.saveOn === 'none' ? 'none' : 'half';
+        }
+        const ar = { sphere: 'circle', radius: 'circle', circle: 'circle', cone: 'cone', cube: 'cube', square: 'cube', line: 'line' }[String(a.area || '').toLowerCase()];
+        if (ar) {
+          r.area = ar;
+          r.areaSize = numStr(a.areaSize, 5, 400) || '15';
+        }
+        return r;
+      }).filter(Boolean);
+      doc.traits = rows(raw.traits);
+      doc.actions = rows(raw.actions, true);
+      doc.legend = rows(raw.legend || raw.legendary);
+      doc.react = rows(raw.react || raw.reactions);
+    }
+    const features = () => (Array.isArray(raw.features) ? raw.features : []).slice(0, 40).map((ft) => {
+      if (!ft || !(ft.name || ft.n)) return null;
+      const lvl = numStr(ft.lvl == null ? ft.level : ft.lvl, 1, 20);
+      if (!lvl) notes.push(`Feature “${txt(ft.name || ft.n, 40)}” had no level; set to 1.`);
+      return {
+        lvl: lvl || '1', name: txt(ft.name || ft.n, 60), desc: txt(ft.desc || ft.d, 3000), act: ['action', 'bonus', 'reaction', 'other'].includes(ft.act) ? ft.act : '',
+        costRes: '', costN: '', roll: '', note: '', effects: bookEffects(ft.effects, R, notes),
+      };
+    }).filter(Boolean);
+    if (kind === 'subclass') {
+      const cid = classIdOf(raw.cls || raw.class, R, c.classIds);
+      if (cid) doc.cls = cid;
+      else {
+        doc.cls = 'fighter';
+        notes.push(`The class “${txt(raw.cls || raw.class || 'none given', 30)}” isn't in the app; set to Fighter. Change it before heroes pick this.`);
+      }
+      doc.features = features();
+    }
+    if (kind === 'class') {
+      if (['6', '8', '10', '12'].includes(String(raw.hd).replace(/^d/i, ''))) doc.hd = String(raw.hd).replace(/^d/i, '');
+      const sv = (Array.isArray(raw.saves) ? raw.saves : []).map(abOf).filter(Boolean).slice(0, 2);
+      if (sv.length === 2) doc.saves = sv;
+      if (Array.isArray(raw.armor)) doc.armor = raw.armor.map((a) => ['Light', 'Medium', 'Heavy', 'Shield'].find((x) => x.toLowerCase() === String(a).toLowerCase().replace(/ armor$/, '').replace(/s$/, ''))).filter(Boolean);
+      if (['simple', 'martial', 'none'].includes(raw.weapons)) doc.weapons = raw.weapons;
+      if (numStr(raw.skillsChoose, 0, 6)) doc.skillsChoose = numStr(raw.skillsChoose, 0, 6);
+      if (Array.isArray(raw.skills) && R) doc.skills = raw.skills.map((s) => String(s).toLowerCase().trim().replace(/\s+/g, '-')).filter((s) => R.skills[s]);
+      if (['none', 'full', 'half', 'third', 'pact'].includes(raw.cast)) doc.cast = raw.cast;
+      if (abOf(raw.castAb)) doc.castAb = abOf(raw.castAb);
+      if (numStr(raw.cantrips, 0, 10)) doc.cantrips = numStr(raw.cantrips, 0, 10);
+      if (numStr(raw.subLevel, 1, 20)) doc.subLevel = numStr(raw.subLevel, 1, 20);
+      str('subName', 40);
+      if (raw.subLevels) doc.subLevels = (Array.isArray(raw.subLevels) ? raw.subLevels.join(', ') : txt(raw.subLevels, 60));
+      if (doc.cast && doc.cast !== 'none') doc.spellList = 'own';
+      doc.features = features();
+    }
+    return { kind, doc, notes };
+  }
+
   return {
     ABILS, ABIL_NAME, ABIL_SHORT, SIZE_CELLS, STANDARD_ARRAY, POINT_COST, XP_THRESH, MINUS,
     clamp, abMod, fmtMod, exprMod, parseDice, termsToExpr, roll, d20Expr, critExpr, avgExpr, maxExpr, cleanExpr,
@@ -1959,6 +2285,7 @@ const Core = (() => {
     templateCells, tokenCells, cellsHit, distanceFt, edgePoint, CONE_HALF,
     EFFECT_TYPES, ATTACK_FILTERS, DAMAGE_TYPES, featEffects, describeEffect, cleanDmg,
     RESETS, RESET_LABEL, cleanRegain, restRecovery, STYLES, LIFE_SPELLS, SRD_USE, optionCount, expandOptions, SCHOOLS, SIZES, SHAPES, CR_LIST, CR_XP, scaleExpr, featureLevels, homebrewClass, spellFromHomebrew, monsterFromHomebrew, crValue,
+    bookPrompt, parseBookAnswer, bookEntry, bookKindOf,
     tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
     _setRng: (f) => { rng = f; },
   };
@@ -3425,7 +3752,13 @@ const Store = (() => {
     col('chars', 'chars', 'chars');
     col('init', 'init', 'init');
     col('encounters', 'encs', 'encs');
-    col('homebrew', 'hb', 'homebrew');
+    // official book content someone imported is theirs alone (vis "me"); the server leaves it out for
+    // others in accounts mode, and elsewhere it's at least kept out of their lists
+    B.watchCol('homebrew', null, (rows, meta) => {
+      S.hb = mapFrom(rows.filter((r) => !(r.raw && r.raw.vis === 'me' && r.raw.by !== (S.me && S.me.pk))), S.hb);
+      markLoaded('hb', meta);
+      emit('homebrew');
+    }, err('homebrew'));
     col('party', 'party', 'party');
     col('accounts', 'accounts', 'accounts');
     col('art', 'art', 'art');
@@ -9270,20 +9603,138 @@ const UI = (() => {
       <div class="save-bar">${existing && canEditHb(existing) ? html`<button type="button" class="btn btn-danger" data-act="hb-remove">${icon('trash')} Delete</button>` : ''}<span class="grow"></span>
         <button type="button" class="btn btn-ghost" data-act="hb-back">Cancel</button><button type="button" class="btn btn-primary" data-act="hb-save">${icon('check')} Save</button></div>`;
   }
+  /* ---- import from a book: the person asks any AI chat with a ready prompt, then pastes the answer */
+  const BOOK = { title: '', origin: 'homebrew', text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false };
+  const bookKey = (kind, name) => kind + '|' + String(name || '').toLowerCase().trim();
+  // the entries found so far, ready to review; classes get their ids first so spells and subclasses can name them
+  function bookRows() {
+    const R = D.rules;
+    const classIds = {};
+    BOOK.raws.forEach((r) => {
+      if (Core.bookKindOf(r.kind) !== 'class' || !(r.name || r.n)) return;
+      const k = bookKey('class', r.name || r.n);
+      if (!BOOK.ids[k]) BOOK.ids[k] = Store.uid('h');
+      classIds[String(r.name || r.n).toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
+    });
+    const have = new Set([...S.hb.values()].map((x) => bookKey(x.kind || 'feat', x.name)));
+    const seen = new Set();
+    const rows = [];
+    BOOK.raws.forEach((raw) => {
+      const e = Core.bookEntry(raw, R, { origin: BOOK.origin, book: BOOK.title, classIds });
+      if (!e.kind) return;
+      const key = bookKey(e.kind, e.doc.name);
+      if (seen.has(key)) return; // the same entry from a later answer: the first one counts
+      seen.add(key);
+      const dup = have.has(key);
+      rows.push({ key, kind: e.kind, doc: Object.assign(hbDefault(e.kind), e.doc), notes: e.notes, dup, on: !dup && !BOOK.off.has(key) });
+    });
+    return rows;
+  }
+  function bookRead(text) {
+    const res = Core.parseBookAnswer(text);
+    if (!res.entries.length) {
+      toast(res.cut ? 'That file was cut off before the first entry ended. If an AI made it, ask it to continue and add the next part.' : 'No entries found. Check the file follows the instructions in step 1.', 'warn');
+      return false;
+    }
+    if (!BOOK.title && res.book && res.book !== 'BOOK TITLE') BOOK.title = res.book;
+    // a file that says official makes the import private; one that says homebrew never undoes the person's own choice
+    if (res.origin === 'official') BOOK.origin = 'official';
+    let added = 0;
+    res.entries.slice(0, 2000 - BOOK.raws.length).forEach((x) => {
+      const k = Core.bookKindOf(x.kind);
+      if (!k) {
+        const label = String(x.kind || 'other').toLowerCase().slice(0, 30);
+        BOOK.skipped[label] = (BOOK.skipped[label] || 0) + 1;
+        return;
+      }
+      BOOK.raws.push(x);
+      added++;
+    });
+    BOOK.cut = res.cut;
+    toast(`Read ${plural(added, 'entry', 'entries')}${res.cut ? '. The file looks cut off, so some entries may be missing' : ''}.`, res.cut ? 'warn' : '');
+    return true;
+  }
+  function bookSummary(f) {
+    if (f.kind === 'spell') {
+      const sp = Core.spellFromHomebrew(Object.assign({ id: 'x' }, f));
+      return `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}${sp.cls.length ? ' · ' + sp.cls.map((c) => (D.rules.classes[c] ? D.rules.classes[c].n : (BOOK.raws.find((r) => 'hb-' + BOOK.ids[bookKey('class', r.name || r.n)] === c) || { name: c }).name)).join(', ') : ''}`;
+    }
+    if (f.kind === 'monster') {
+      const m = Core.monsterFromHomebrew(Object.assign({ id: 'x' }, f));
+      return `CR ${Core.crLabel(m.cr)} ${m.size.toLowerCase()} ${m.type} · AC ${m.ac} · HP ${m.hp} · ${plural(m.actions.length, 'action')}`;
+    }
+    if (f.kind === 'subclass') {
+      const C = D.rules.classes[f.cls];
+      const cname = C ? C.n : (BOOK.raws.find((r) => 'hb-' + BOOK.ids[bookKey('class', r.name || r.n)] === f.cls) || { name: 'Class' }).name;
+      return `${cname} · ${plural((f.features || []).length, 'feature')}`;
+    }
+    return hbSummary(f);
+  }
+  function hbBookHtml() {
+    const rows = bookRows();
+    const prompt = Core.bookPrompt({ book: BOOK.title, origin: BOOK.origin });
+    const on = rows.filter((r) => r.on);
+    const skipped = Object.keys(BOOK.skipped);
+    const official = BOOK.origin === 'official';
+    return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-back">${icon('back')} Homebrew</button><h2>Import from a book</h2></div>
+      <p class="hint">The app reads a file in one set format and puts each entry in the right section: feats, magic items, spells, monsters, subclasses and classes. The app itself sends your book nowhere. You can write the file yourself from the sample, or copy the instructions below into an AI chat of your choice to make it for you. You check everything before it’s added.</p>
+      <div class="card"><div class="card-title"><h3>1. Make the file</h3></div>
+        <div class="grid2"><label class="field"><span>Book title</span><input type="text" id="bk-title" value="${BOOK.title}" maxlength="80" placeholder="The book’s name" autocomplete="off"></label>
+        <div class="field"><span>This book is</span><div class="chips"><button type="button" class="chip" data-act="bk-origin" data-v="homebrew" aria-pressed="${!official}">Homebrew</button><button type="button" class="chip" data-act="bk-origin" data-v="official" aria-pressed="${official}">An official book I own</button></div></div></div>
+        <p class="hint">${official ? 'Official content you import is only shown to you, so friends who don’t own the book don’t see it.' : 'Homebrew you import is shared with everyone at the table, like the homebrew you write here.'}</p>
+        <label class="field"><span>Instructions for the file (also works as a prompt for an AI chat)</span><textarea id="bk-prompt" readonly rows="6">${prompt}</textarea></label>
+        <div class="btn-row"><button type="button" class="btn btn-primary" data-act="bk-copy">${icon('check')} Copy the instructions</button><button type="button" class="btn btn-ghost" data-act="bk-sample">Download a sample file</button></div>
+        <p class="hint">To use an AI: open its chat, attach the book (or paste its pages), then paste the instructions. If it stops part way, type “continue” and paste each answer below. For a long book, send a few chapters at a time.</p></div>
+      <div class="card"><div class="card-title"><h3>2. Upload or paste the file</h3></div>
+        <div class="btn-row"><button type="button" class="btn btn-primary" data-act="bk-file">${icon('upload')} Upload the file</button></div>
+        <label class="field"><span>Or paste it here</span><textarea id="bk-text" rows="6" placeholder="Paste the file’s text, or an AI’s whole answer with its code block">${BOOK.text}</textarea></label>
+        <div class="btn-row"><button type="button" class="btn" data-act="bk-read">Read what I pasted</button></div>
+        <p class="hint">You can add several files or answers one after another; each one adds to the list below.</p></div>
+      ${rows.length || skipped.length ? html`<div class="card"><div class="card-title"><h3>3. Check before adding</h3></div>
+        <p class="hint">Found ${HB_KINDS.map(([k, label]) => [rows.filter((r) => r.kind === k).length, label.toLowerCase()]).filter(([n]) => n).map(([n, l]) => n + ' ' + l).join(', ') || 'nothing the app can take'}.${skipped.length ? ` Not taken (the app has no section for them yet): ${skipped.map((k) => BOOK.skipped[k] + ' ' + k).join(', ')}.` : ''}</p>
+        ${BOOK.cut ? html`<p class="hint warn-text">The last file looks cut off, so entries after the last complete one are missing. If an AI made it, ask it to “continue” and add the next part.</p>` : ''}
+        <p class="hint">Check names and numbers against your copy of the book, above all if an AI made the file. A note under an entry says what was missing or left out. You can edit every entry later in Homebrew.</p>
+        ${rows.length ? html`<div class="chips"><button type="button" class="chip" data-act="bk-all" data-v="1">Select all</button><button type="button" class="chip" data-act="bk-all" data-v="0">Select none</button></div>` : ''}
+        ${HB_KINDS.map(([k, label]) => {
+          const list = rows.filter((r) => r.kind === k);
+          return list.length ? html`<div class="label">${label}</div><div class="list">${list.map((r) => html`<div class="row"><span class="main"><span class="title" style="display:block">${r.doc.name} <span class="badge ${r.doc.origin === 'official' ? 'brass' : ''}">${r.doc.origin === 'official' ? 'Official · only you' : 'Homebrew'}</span>${r.dup ? html` <span class="badge red">Already in Homebrew</span>` : ''}</span>
+              <span class="sub" style="display:block">${bookSummary(r.doc)}</span>${r.notes.length ? html`<span class="sub warn-text" style="display:block">${r.notes.join(' ')}</span>` : ''}</span>
+              <button type="button" class="chip" data-act="bk-tog" data-k="${r.key}" aria-pressed="${r.on}" ${r.dup ? 'disabled' : ''} aria-label="Add ${r.doc.name}">${r.dup ? 'Kept as is' : r.on ? 'Add' : 'Skip'}</button></div>`)}</div>` : '';
+        })}
+        <div class="save-bar"><button type="button" class="btn btn-ghost" data-act="bk-clear">Start over</button><span class="grow"></span><button type="button" class="btn btn-primary" data-act="bk-save" ${on.length ? '' : 'disabled'}>${icon('check')} Add ${plural(on.length, 'entry', 'entries')} to Homebrew</button></div></div>` : ''}`;
+  }
+  function bookSave() {
+    const rows = bookRows().filter((r) => r.on);
+    let n = 0;
+    let big = 0;
+    rows.forEach((r) => {
+      const doc = Object.assign(Store.clone(r.doc), { by: S.me.pk, byName: S.me.nick || '' });
+      if (doc.origin === 'official') doc.vis = 'me';
+      if (JSON.stringify(doc).length >= 250000) return big++;
+      Store.Act.saveHomebrew(r.kind === 'class' ? BOOK.ids[r.key] : null, doc);
+      n++;
+    });
+    toast(`Added ${plural(n, 'entry', 'entries')} to Homebrew${big ? `; ${big} had too much text and were left out` : ''}.`, big ? 'warn' : '');
+    Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false });
+    HB.view = 'list';
+    const first = rows[0];
+    if (first) HB.kind = first.kind;
+  }
   function hbRender() {
     if (!rulesReady()) return html`<div class="empty"><h3>Opening the rulebook…</h3></div>`;
     if (HB.view === 'edit' && HB.draft) return hbEditHtml();
+    if (HB.view === 'book') return hbBookHtml();
     const kind = HB.kind;
     const list = [...S.hb.values()].filter((f) => (f.kind || 'feat') === kind).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const count = (k) => [...S.hb.values()].filter((f) => (f.kind || 'feat') === k).length;
     const where = { feat: 'Heroes take feats in the hero builder.', item: 'Add items to a hero’s inventory by name, then equip them on the sheet.', spell: 'Spells appear in the hero builder for the classes you tag, and on spell cards.', monster: 'Monsters appear in the Encounter tab’s bestiary.', subclass: 'Subclasses appear in the hero builder.', class: 'Classes appear in the hero builder.' }[kind];
     return html`<div class="panel-head"><h2>Homebrew</h2>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} New ${kindName(kind)}</button>`}</div>
-      <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button>`}</div>
+      <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button><button type="button" class="btn btn-sm" data-act="hb-book">${icon('upload')} Import from a book</button>`}</div>
       <div class="chips">${HB_KINDS.map(([k, label]) => html`<button type="button" class="chip" data-act="hb-kind" data-k="${k}" aria-pressed="${k === kind}">${label}${count(k) ? ` · ${count(k)}` : ''}</button>`)}</div>
-      ${list.length ? html`<div class="list">${list.map((f) => html`<div class="row"><span class="main"><span class="title" style="display:block">${f.name || 'Untitled'}</span><span class="sub" style="display:block">${hbSummary(f)}${f.byName || Store.accountName(f.by) ? ' · by ' + (f.byName || Store.accountName(f.by)) : ''}</span></span>
+      ${list.length ? html`<div class="list">${list.map((f) => html`<div class="row"><span class="main"><span class="title" style="display:block">${f.name || 'Untitled'}${f.vis === 'me' ? html` <span class="badge brass">Official · only you</span>` : ''}</span><span class="sub" style="display:block">${hbSummary(f)}${f.src ? ' · ' + f.src : ''}${f.byName || Store.accountName(f.by) ? ' · by ' + (f.byName || Store.accountName(f.by)) : ''}</span></span>
           ${canEditHb(f) ? html`<button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${f.id}">${icon('edit')} Edit</button>` : ''}</div>`)}</div>`
         : html`<div class="empty"><h3>No homebrew ${kindName(kind)}s yet</h3><p class="hint">Write your table’s own and pick what they do from menus, so the app can apply them.</p>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} Make a ${kindName(kind)}</button>`}</div>`}
-      <p class="hint">${where} Everything here belongs to this campaign and is shared with everyone at the table.</p>`;
+      <p class="hint">${where} Everything here belongs to this campaign and is shared with everyone at the table, except official book content you import, which only you see.</p>`;
   }
   function hbAct(a, b) {
     const f = HB.draft;
@@ -9322,6 +9773,68 @@ const UI = (() => {
           toast(`Imported ${n} new ${n === 1 ? 'entry' : 'entries'}${skipped ? `, skipped ${skipped} already here` : ''}.`);
         });
         return;
+      case 'hb-book':
+        HB.view = 'book';
+        break;
+      case 'bk-origin':
+        BOOK.origin = b.dataset.v === 'official' ? 'official' : 'homebrew';
+        break;
+      case 'bk-copy': {
+        const box = $('#bk-prompt');
+        const text = Core.bookPrompt({ book: BOOK.title, origin: BOOK.origin });
+        const fallback = () => {
+          if (box) {
+            box.focus();
+            box.select();
+          }
+          toast('Select the prompt in the box and copy it.', 'warn');
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast('Prompt copied. Paste it into any AI chat with your book.'), fallback);
+        else fallback();
+        return;
+      }
+      case 'bk-sample': {
+        const sample = { type: 'tavern-table-book', v: 1, book: 'Sample book', origin: 'homebrew', items: [
+          { kind: 'feat', name: 'Quick Reflexes', desc: 'You react faster than most.', effects: [{ t: 'init', n: 2 }] },
+          { kind: 'item', name: 'Ember Ring', desc: 'A warm ring that wards off cold.', rarity: 'uncommon', attune: true, effects: [{ t: 'ac', n: 1 }] },
+          { kind: 'spell', name: 'Spark Bolt', desc: 'A bolt of sparks streaks at a creature.', lvl: 1, school: 'Evocation', cls: ['wizard', 'sorcerer'], time: '1 action', range: '60 feet', comp: 'V, S', dur: 'Instantaneous', atk: 'ranged', dmg: '2d8', dmgType: 'lightning', dmgUp: '1d8' },
+          { kind: 'monster', name: 'Cinder Rat', desc: 'A rat with smouldering fur.', size: 'Tiny', type: 'beast', align: 'unaligned', ac: 12, hp: 7, hd: '2d4+2', speed: '30 ft.', abil: [4, 14, 12, 2, 10, 4], cr: '1/8', senses: 'darkvision 30 ft., passive Perception 10', lang: '—', traits: [{ n: 'Warm Fur', d: 'It takes no damage from mild heat.' }], actions: [{ n: 'Bite', d: 'Melee weapon attack.', hit: 4, dmg: '1d4+2', dmgType: 'fire' }] },
+          { kind: 'subclass', name: 'Path of Embers', desc: 'Barbarians whose rage smoulders.', cls: 'barbarian', features: [{ lvl: 3, name: 'Smoulder', desc: 'Your rage gives off heat.', act: 'bonus' }] },
+          { kind: 'class', name: 'Lamplighter', desc: 'A keeper of small, steady magic.', hd: 8, saves: ['int', 'wis'], armor: ['Light'], weapons: 'simple', skillsChoose: 2, skills: ['arcana', 'insight', 'perception'], cast: 'half', castAb: 'int', cantrips: 0, subLevel: 3, subName: 'Order', subLevels: '3, 7, 15', features: [{ lvl: 1, name: 'Steady Light', desc: 'You can light a lamp with a word.' }] },
+        ] };
+        saveFile('tavern-table-book-sample.json', JSON.stringify(sample, null, 2));
+        return;
+      }
+      case 'bk-read': {
+        const box = $('#bk-text');
+        const text = box ? box.value : BOOK.text;
+        if (!String(text || '').trim()) return toast('Paste the AI’s answer into the box first.', 'warn');
+        if (bookRead(text)) BOOK.text = '';
+        else BOOK.text = text;
+        break;
+      }
+      case 'bk-file':
+        pickFile('.json,.txt,.md,application/json,text/plain,text/markdown').then((file) => file && file.text()).then((txt) => {
+          if (!txt) return;
+          bookRead(txt);
+          renderPanel('homebrew', true);
+        }).catch(() => toast('That file couldn’t be read.', 'warn'));
+        return;
+      case 'bk-tog':
+        if (BOOK.off.has(b.dataset.k)) BOOK.off.delete(b.dataset.k);
+        else BOOK.off.add(b.dataset.k);
+        break;
+      case 'bk-all':
+        if (b.dataset.v === '1') BOOK.off.clear();
+        else bookRows().forEach((r) => BOOK.off.add(r.key));
+        break;
+      case 'bk-clear':
+        Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false });
+        break;
+      case 'bk-save':
+        if (S.readOnly) return;
+        bookSave();
+        break;
       case 'hb-new':
         HB.view = 'edit';
         HB.id = null;
@@ -9437,7 +9950,7 @@ const UI = (() => {
     }
     const keep = panels.homebrew.el.scrollTop;
     renderPanel('homebrew', true);
-    panels.homebrew.el.scrollTop = ['hb-kind', 'hb-new', 'hb-edit', 'hb-back', 'hb-save'].includes(a) ? 0 : keep;
+    panels.homebrew.el.scrollTop = ['hb-kind', 'hb-new', 'hb-edit', 'hb-back', 'hb-save', 'hb-book', 'bk-save'].includes(a) ? 0 : keep;
   }
   function sizeOk(doc) {
     if (JSON.stringify(doc).length < 250000) return true;
@@ -9446,6 +9959,8 @@ const UI = (() => {
   }
   // typing updates the draft only; summaries and dependent fields refresh when a field is left (change)
   function hbInput(t) {
+    if (t.id === 'bk-title') BOOK.title = t.value.slice(0, 80);
+    if (t.id === 'bk-text') BOOK.text = t.value;
     if (t.id === 'hb-spq') {
       HB.spq = t.value;
       panels.homebrew.typing = false;
@@ -9464,7 +9979,7 @@ const UI = (() => {
       }).catch((er) => toast(er.message || 'That picture couldn’t be used.', 'warn'));
     }
     hbInput(t);
-    if (t.dataset.path) {
+    if (t.dataset.path || t.id === 'bk-title') {
       panels.homebrew.typing = false;
       const keep = panels.homebrew.el.scrollTop;
       renderPanel('homebrew', true);

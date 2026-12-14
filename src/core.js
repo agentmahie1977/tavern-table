@@ -1334,6 +1334,331 @@ const Core = (() => {
     return tokenCells(tok).some(([c, r]) => !!fogState.visible[c + ',' + r]);
   }
 
+  /* ------------------------------------------- book import (any AI chat) */
+  // People take a book to any AI chat with BOOK_PROMPT, then paste or open the answer here.
+  // parseBookAnswer finds the entries in that answer (whole JSON, several code blocks, or an
+  // answer cut off part way); bookEntry turns one into a homebrew draft for the review screen.
+  const BOOK_KIND = {
+    feat: 'feat', feats: 'feat', item: 'item', items: 'item', magicitem: 'item', magicitems: 'item', wondrousitem: 'item',
+    spell: 'spell', spells: 'spell', cantrip: 'spell', cantrips: 'spell', monster: 'monster', monsters: 'monster', creature: 'monster',
+    creatures: 'monster', statblock: 'monster', npc: 'monster', npcs: 'monster', subclass: 'subclass', subclasses: 'subclass',
+    archetype: 'subclass', class: 'class', classes: 'class',
+  };
+  const bookKindOf = (k) => BOOK_KIND[String(k || '').toLowerCase().replace(/[^a-z]/g, '')] || null;
+  function bookPrompt(opts) {
+    const o = opts || {};
+    const book = String(o.book || '').replace(/["\\\n\r]/g, ' ').trim().slice(0, 80) || 'the book I give you';
+    const origin = o.origin === 'official' ? 'official' : 'homebrew';
+    return [
+      `Tavern Table book file format. To make the file with an AI chat, give it the book and these instructions. To write it yourself, follow the same shape.`,
+      '',
+      `Task: read ${book === 'the book I give you' ? book : '"' + book + '"'}, find every feat, magic item, spell, monster (or NPC stat block), subclass and class in it, and write them out as JSON in exactly the shape below.`,
+      '',
+      'Rules:',
+      '- Only include what is really in the book. Never invent an entry or a number. If the book doesn\'t give a value, leave that field out.',
+      '- Copy game numbers exactly: levels, dice, damage, AC, hit points, ranges, save DCs, challenge ratings.',
+      '- For "desc", write a short summary of what it does in your own words (at most about 120 words). Don\'t copy the book\'s text.',
+      '- Skip races, backgrounds, ordinary equipment, adventures and rules text. The app doesn\'t take them yet.',
+      '- Answer with one JSON code block and nothing else. If you run out of room, stop after a complete entry, and when I say "continue", send the next entries as a new JSON block in the same shape.',
+      '',
+      'The JSON:',
+      `{"type":"tavern-table-book","v":1,"book":"${book === 'the book I give you' ? 'BOOK TITLE' : book}","origin":"${origin}","items":[ ...entries... ]}`,
+      '',
+      'Each entry has "kind" and "name" plus the fields for its kind:',
+      '- feat: {"kind":"feat","name":"","desc":"","effects":[]}',
+      '- item (magic item): {"kind":"item","name":"","desc":"","rarity":"common|uncommon|rare|very rare|legendary|artifact","attune":true|false,"weapon":"longsword (only if it is a weapon)","effects":[]}',
+      '- spell: {"kind":"spell","name":"","desc":"","lvl":0-9 (0 = cantrip),"school":"Evocation","cls":["wizard","sorcerer"],"time":"1 action","range":"60 feet","comp":"V, S, M","dur":"Instantaneous","conc":false,"ritual":false,"atk":"melee|ranged (only for a spell attack)","save":"str|dex|con|int|wis|cha","saveOn":"half|none","dmg":"8d6","dmgType":"fire","dmgUp":"1d6 (extra per slot level above)","heal":"1d8+MOD","healUp":"1d8","area":"circle|cone|cube|line","areaSize":20,"higher":"short note on casting at higher levels"}',
+      '- monster: {"kind":"monster","name":"","desc":"","size":"Tiny|Small|Medium|Large|Huge|Gargantuan","type":"undead","align":"chaotic evil","ac":15,"acn":"natural armor","hp":45,"hd":"6d10+12","speed":"30 ft., fly 60 ft.","abil":[STR,DEX,CON,INT,WIS,CHA],"cr":"1/2","saves":{"dex":5},"senses":"darkvision 60 ft., passive Perception 12","lang":"Common","vul":"","res":"","imm":"","cimm":"","traits":[{"n":"","d":""}],"actions":[{"n":"Bite","d":"","hit":5,"dmg":"2d6+3","dmgType":"piercing","save":"dex","dc":13,"saveOn":"half","area":"cone","areaSize":15}],"legend":[{"n":"","d":""}],"react":[{"n":"","d":""}]}',
+      '- subclass: {"kind":"subclass","name":"","desc":"","cls":"fighter (the class it belongs to)","features":[{"lvl":3,"name":"","desc":"","act":"action|bonus|reaction|other"}]}',
+      '- class: {"kind":"class","name":"","desc":"","hd":10,"saves":["str","con"],"armor":["Light","Medium","Heavy","Shield"],"weapons":"simple|martial|none","skillsChoose":2,"skills":["athletics","perception"],"cast":"none|full|half|third|pact","castAb":"int","cantrips":0,"subLevel":3,"subName":"Path","subLevels":"3, 7, 10, 15, 18","features":[{"lvl":1,"name":"","desc":""}]}',
+      '',
+      'Optional "effects" (only when the book clearly says so), for feats, magic items and features:',
+      '{"t":"ability","ab":"str","n":1}  {"t":"ac","n":1}  {"t":"speed","n":10}  {"t":"init","n":5}  {"t":"save","ab":"all","n":1}  {"t":"saveProf","ab":"wis"}  {"t":"skillProf","sk":"perception"}  {"t":"resource","name":"Uses","max":"pb|1|2|3|str|dex|con|int|wis|cha","reset":"short|long|dawn"}  {"t":"extraAttack","n":1}  {"t":"armorProf","cat":"Medium"}  {"t":"attack","when":"always","filter":"melee","hit":1,"dmg":"1"}',
+    ].join('\n');
+  }
+  // every balanced {...} in some text, outermost first; used when the answer isn't valid JSON as a whole
+  function jsonObjects(text) {
+    const out = [];
+    const stack = [];
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') stack.push(i);
+      else if (ch === '}' && stack.length) {
+        const s = stack.pop();
+        out.push([s, i + 1]);
+      }
+    }
+    return out.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  }
+  const looseJson = (s) => JSON.parse(String(s).replace(/^\uFEFF/, '').replace(/,\s*([}\]])/g, '$1'));
+  function parseBookAnswer(text) {
+    const src = String(text || '').slice(0, 5000000);
+    const res = { entries: [], book: '', origin: '', cut: false, blocks: 0 };
+    const meta = (o) => {
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+      if (!res.book && typeof o.book === 'string') res.book = o.book.slice(0, 80);
+      if (!res.origin && (o.origin === 'official' || o.origin === 'homebrew')) res.origin = o.origin;
+    };
+    const take = (x, hint) => {
+      if (Array.isArray(x)) return x.forEach((y) => take(y, hint));
+      if (!x || typeof x !== 'object') return;
+      meta(x);
+      if (Array.isArray(x.items)) return take(x.items, hint);
+      if ((typeof x.name === 'string' || typeof x.n === 'string') && (x.kind || x.type || hint)) {
+        const k = x.kind || (x.type && bookKindOf(x.type) ? x.type : '') || hint;
+        return res.entries.push(Object.assign({}, x, { kind: k }));
+      }
+      // grouped by kind: {"spells":[...], "monsters":[...]}
+      Object.keys(x).forEach((key) => {
+        if (Array.isArray(x[key]) && bookKindOf(key)) take(x[key], bookKindOf(key));
+      });
+    };
+    const fences = [...src.matchAll(/```[a-zA-Z]*\s*\n?([\s\S]*?)(?:```|$)/g)].map((m) => m[1]).filter((s) => /[{[]/.test(s));
+    const parts = fences.length ? fences : [src];
+    for (const part of parts) {
+      res.blocks++;
+      const s = part.trim();
+      try {
+        take(looseJson(s.slice(Math.max(0, Math.min(...['{', '['].map((c) => (s.indexOf(c) < 0 ? Infinity : s.indexOf(c))))))));
+        continue;
+      } catch (e) { /* not whole: an answer cut off, or text around it */ }
+      // salvage every complete entry; anything inside an entry already taken is skipped
+      const m = s.match(/"origin"\s*:\s*"(official|homebrew)"/);
+      if (m && !res.origin) res.origin = m[1];
+      const b = s.match(/"book"\s*:\s*"([^"\\]{1,80})"/);
+      if (b && !res.book) res.book = b[1];
+      let until = -1;
+      let found = 0;
+      for (const [a, z] of jsonObjects(s)) {
+        if (a < until) continue;
+        let o;
+        try {
+          o = looseJson(s.slice(a, z));
+        } catch (e) {
+          continue;
+        }
+        if (o && typeof o === 'object' && (o.kind || Array.isArray(o.items)) && (typeof o.name === 'string' || Array.isArray(o.items))) {
+          take(o);
+          until = z;
+          found++;
+        }
+      }
+      if (found || /"kind"\s*:/.test(s)) res.cut = true;
+    }
+    return res;
+  }
+  // one entry from an AI answer -> { kind, doc, notes } where doc has only the fields the app knows
+  // (the caller lays it over the editor's defaults), or { kind: null, skip } for things it can't take.
+  const abOf = (v) => {
+    const s = String(v || '').toLowerCase().trim();
+    return ABILS.find((a) => s === a || s === ABIL_NAME[a].toLowerCase() || s.slice(0, 3) === a) || '';
+  };
+  const boolOf = (v) => v === true || /^(yes|true|y|1)$/i.test(String(v == null ? '' : v).trim());
+  const numStr = (v, lo, hi) => {
+    const s = String(v == null ? '' : v).replace(/[^0-9.+-]/g, '');
+    const n = Number(s);
+    return s !== '' && Number.isFinite(n) ? String(clamp(Math.round(n), lo, hi)) : '';
+  };
+  const SAFE_FX = { ability: ['ab', 'n'], ac: ['n'], speed: ['n'], init: ['n'], hpPerLevel: ['n'], passive: ['n'], save: ['ab', 'n'], saveProf: ['ab'], skillProf: ['sk'], resource: ['name', 'max', 'reset'], extraAttack: ['n'], armorProf: ['cat'], attack: ['when', 'filter', 'hit', 'dmg', 'dmgType'], crit: ['min'] };
+  function bookEffects(list, R, notes) {
+    const out = [];
+    (Array.isArray(list) ? list : []).slice(0, 20).forEach((raw) => {
+      const t = raw && (raw.t || raw.type);
+      if (!SAFE_FX[t]) {
+        if (raw) notes.push(`Left out an effect the app can't read (${String(t || 'no type').slice(0, 20)}).`);
+        return;
+      }
+      const e = { t };
+      for (const k of SAFE_FX[t]) {
+        const v = raw[k];
+        if (v == null || v === '') continue;
+        if (k === 'n' || k === 'hit') e[k] = clamp(Math.round(Number(v) || 0), -20, 60);
+        else if (k === 'ab') e[k] = String(v).toLowerCase() === 'all' && t === 'save' ? 'all' : abOf(v) || 'str';
+        else if (k === 'sk') e[k] = R && R.skills[String(v).toLowerCase().replace(/\s+/g, '-')] ? String(v).toLowerCase().replace(/\s+/g, '-') : '';
+        else if (k === 'max') e[k] = ['pb', '1', '2', '3', '4', '5'].includes(String(v)) ? String(v) : abOf(v) || 'pb';
+        else if (k === 'reset') e[k] = RESETS.includes(v) ? v : 'long';
+        else if (k === 'cat') e[k] = ['Light', 'Medium', 'Heavy', 'Shield'].find((c) => c.toLowerCase() === String(v).toLowerCase().replace(/ armor$/, '').replace(/s$/, '')) || 'Light';
+        else if (k === 'when') e[k] = v === 'toggle' ? 'toggle' : 'always';
+        else if (k === 'filter') e[k] = ATTACK_FILTERS.includes(v) ? v : 'any';
+        else if (k === 'dmgType') e[k] = DAMAGE_TYPES.includes(String(v).toLowerCase()) ? String(v).toLowerCase() : '';
+        else if (k === 'min') e[k] = String(v) === '18' ? '18' : '19';
+        else e[k] = String(v).slice(0, 40);
+      }
+      if (t === 'skillProf' && !e.sk) return notes.push('Left out a skill proficiency the app doesn\'t know.');
+      out.push(e);
+    });
+    return out;
+  }
+  // a class (SRD or homebrew) by its id or name
+  function classIdOf(v, R, extra) {
+    const s = String(v || '').toLowerCase().trim();
+    if (!s || !R) return '';
+    if (R.classes[s]) return s;
+    for (const k in R.classes) if (String(R.classes[k].n).toLowerCase() === s) return k;
+    return extra && extra[s] ? extra[s] : '';
+  }
+  function bookEntry(raw, R, ctx) {
+    const c = ctx || {};
+    const notes = [];
+    const kind = bookKindOf(raw && raw.kind);
+    if (!kind) return { kind: null, skip: String((raw && raw.kind) || 'unknown').slice(0, 30) };
+    const name = txt(raw.name || raw.n, 60).trim();
+    if (!name) return { kind: null, skip: 'no name' };
+    const desc = txt(raw.desc || raw.description || raw.d, kind === 'spell' ? 6000 : 3000);
+    const origin = raw.origin === 'official' || raw.origin === 'homebrew' ? raw.origin : c.origin === 'official' ? 'official' : 'homebrew';
+    const doc = { kind, name, desc, origin, src: txt(raw.book || raw.src || c.book, 80) };
+    const str = (k, n) => {
+      if (raw[k] != null && raw[k] !== '') doc[k] = txt(raw[k], n || 60);
+    };
+    const dice = (k, label) => {
+      const v = String(raw[k] == null ? '' : raw[k]).replace(/\s+/g, '');
+      if (!v) return;
+      if (parseDice(v.replace(/MOD/gi, '0'))) doc[k] = v.replace(/mod/g, 'MOD');
+      else notes.push(`${label} “${txt(raw[k], 20)}” isn't dice the app can roll, so it was left out.`);
+    };
+    if (kind === 'feat' || kind === 'item') doc.effects = bookEffects(raw.effects, R, notes);
+    if (kind === 'item') {
+      const r = String(raw.rarity || '').toLowerCase().trim();
+      doc.rarity = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'].includes(r) ? r : 'uncommon';
+      if (r && doc.rarity !== r) notes.push(`Rarity “${txt(raw.rarity, 20)}” isn't one the app knows; set to uncommon.`);
+      doc.attune = boolOf(raw.attune);
+      const w = String(raw.weapon || '').toLowerCase().trim().replace(/\s+/g, '-');
+      if (w && R) {
+        const wid = R.weapons[w] ? w : Object.keys(R.weapons).find((k) => String(R.weapons[k].n).toLowerCase() === String(raw.weapon).toLowerCase().trim());
+        if (wid) doc.weapon = wid;
+        else notes.push(`Weapon “${txt(raw.weapon, 30)}” isn't in the app's weapon list, so it's treated as not a weapon.`);
+      }
+    }
+    if (kind === 'spell') {
+      const lv = String(raw.lvl == null ? raw.level == null ? '' : raw.level : raw.lvl).toLowerCase();
+      const n = /cantrip/.test(lv) ? 0 : parseInt(lv, 10);
+      if (Number.isFinite(n) && n >= 0 && n <= 9) doc.lvl = String(n);
+      else notes.push('The spell level was missing; set to 1st. Check it.');
+      const sc = SCHOOLS.find((x) => x.toLowerCase() === String(raw.school || '').toLowerCase().trim());
+      if (sc) doc.school = sc;
+      else if (raw.school) notes.push(`School “${txt(raw.school, 20)}” isn't one of the eight; set to Evocation.`);
+      const cls = (Array.isArray(raw.cls) ? raw.cls : Array.isArray(raw.classes) ? raw.classes : String(raw.cls || raw.classes || '').split(/[,;/]/)).map((x) => classIdOf(x, R, c.classIds)).filter(Boolean);
+      doc.cls = cls.filter((x, i) => cls.indexOf(x) === i);
+      ['time', 'range', 'comp', 'dur'].forEach((k) => str(k));
+      doc.conc = boolOf(raw.conc || raw.concentration);
+      doc.ritual = boolOf(raw.ritual);
+      if (raw.atk === 'melee' || raw.atk === 'ranged') doc.atk = raw.atk;
+      if (raw.save) doc.save = abOf(raw.save);
+      if (raw.saveOn === 'none') doc.saveOn = 'none';
+      dice('dmg', 'Damage');
+      dice('dmgUp', 'Extra damage');
+      dice('heal', 'Healing');
+      dice('healUp', 'Extra healing');
+      if (raw.dmgType) {
+        const t = String(raw.dmgType).toLowerCase().trim();
+        if (DAMAGE_TYPES.includes(t)) doc.dmgType = t;
+        else notes.push(`Damage type “${txt(raw.dmgType, 20)}” isn't one the app knows.`);
+      }
+      const area = { sphere: 'circle', radius: 'circle', circle: 'circle', emanation: 'circle', cylinder: 'circle', cone: 'cone', cube: 'cube', square: 'cube', line: 'line' }[String(raw.area || '').toLowerCase().trim()];
+      if (area) {
+        doc.area = area;
+        if (numStr(raw.areaSize, 5, 400)) doc.areaSize = numStr(raw.areaSize, 5, 400);
+      }
+      str('higher', 2000);
+      if (doc.cls.length === 0) notes.push('No class spell list was given, so no class can pick it in the hero builder until you tag one.');
+    }
+    if (kind === 'monster') {
+      const size = SIZES.find((x) => x.toLowerCase() === String(raw.size || '').toLowerCase().trim());
+      if (size) doc.size = size;
+      ['type', 'align', 'acn', 'speed', 'senses', 'lang', 'vul', 'res', 'imm', 'cimm'].forEach((k) => str(k, k === 'speed' ? 80 : 160));
+      if (numStr(raw.ac, 1, 40)) doc.ac = numStr(raw.ac, 1, 40);
+      else notes.push('Armor class was missing; check it.');
+      if (numStr(raw.hp, 1, 9999)) doc.hp = numStr(raw.hp, 1, 9999);
+      else notes.push('Hit points were missing; check them.');
+      const hd = String(raw.hd || '').replace(/\s+/g, '');
+      if (hd && parseDice(hd)) doc.hd = hd;
+      const ab = Array.isArray(raw.abil) ? raw.abil : raw.abil && typeof raw.abil === 'object' ? ABILS.map((a) => raw.abil[a]) : ABILS.map((a) => raw[a]);
+      if (ab.filter((v) => numStr(v, 1, 30)).length === 6) doc.abil = ab.map((v) => numStr(v, 1, 30));
+      else notes.push('Some ability scores were missing; they show as 10.');
+      const cr = String(raw.cr == null ? '' : raw.cr).trim();
+      const crN = cr.includes('/') ? Number(cr.split('/')[0]) / Number(cr.split('/')[1]) : Number(cr);
+      if (cr && CR_LIST.includes(crN)) doc.cr = String(crN);
+      else notes.push('Challenge rating was missing or unusual; set to 1. Check it.');
+      const saves = {};
+      if (raw.saves && typeof raw.saves === 'object') Object.keys(raw.saves).forEach((k) => {
+        const a = abOf(k);
+        if (a && Number.isFinite(Number(raw.saves[k]))) saves[a] = String(Math.round(Number(raw.saves[k])));
+      });
+      doc.saves = saves;
+      const rows = (list, withRoll) => (Array.isArray(list) ? list : []).slice(0, 20).map((a) => {
+        if (!a || !(a.n || a.name)) return null;
+        const r = { n: txt(a.n || a.name, 60), d: txt(a.d || a.desc, 2000) };
+        if (!withRoll) return r;
+        Object.assign(r, { hit: '', dmg: '', dmgType: '', save: '', dc: '', saveOn: 'half', area: '', areaSize: '15' });
+        if (a.hit !== '' && a.hit != null && Number.isFinite(Number(String(a.hit).replace('+', '')))) r.hit = String(Math.round(Number(String(a.hit).replace('+', ''))));
+        const dm = String(a.dmg || '').replace(/\s+/g, '');
+        if (dm && parseDice(dm)) r.dmg = dm;
+        else if (dm) notes.push(`“${r.n}”: damage “${txt(a.dmg, 20)}” isn't one roll the app can make; it's in the text only.`);
+        if (DAMAGE_TYPES.includes(String(a.dmgType || '').toLowerCase())) r.dmgType = String(a.dmgType).toLowerCase();
+        if (abOf(a.save)) {
+          r.save = abOf(a.save);
+          r.dc = numStr(a.dc, 1, 40) || '10';
+          r.saveOn = a.saveOn === 'none' ? 'none' : 'half';
+        }
+        const ar = { sphere: 'circle', radius: 'circle', circle: 'circle', cone: 'cone', cube: 'cube', square: 'cube', line: 'line' }[String(a.area || '').toLowerCase()];
+        if (ar) {
+          r.area = ar;
+          r.areaSize = numStr(a.areaSize, 5, 400) || '15';
+        }
+        return r;
+      }).filter(Boolean);
+      doc.traits = rows(raw.traits);
+      doc.actions = rows(raw.actions, true);
+      doc.legend = rows(raw.legend || raw.legendary);
+      doc.react = rows(raw.react || raw.reactions);
+    }
+    const features = () => (Array.isArray(raw.features) ? raw.features : []).slice(0, 40).map((ft) => {
+      if (!ft || !(ft.name || ft.n)) return null;
+      const lvl = numStr(ft.lvl == null ? ft.level : ft.lvl, 1, 20);
+      if (!lvl) notes.push(`Feature “${txt(ft.name || ft.n, 40)}” had no level; set to 1.`);
+      return {
+        lvl: lvl || '1', name: txt(ft.name || ft.n, 60), desc: txt(ft.desc || ft.d, 3000), act: ['action', 'bonus', 'reaction', 'other'].includes(ft.act) ? ft.act : '',
+        costRes: '', costN: '', roll: '', note: '', effects: bookEffects(ft.effects, R, notes),
+      };
+    }).filter(Boolean);
+    if (kind === 'subclass') {
+      const cid = classIdOf(raw.cls || raw.class, R, c.classIds);
+      if (cid) doc.cls = cid;
+      else {
+        doc.cls = 'fighter';
+        notes.push(`The class “${txt(raw.cls || raw.class || 'none given', 30)}” isn't in the app; set to Fighter. Change it before heroes pick this.`);
+      }
+      doc.features = features();
+    }
+    if (kind === 'class') {
+      if (['6', '8', '10', '12'].includes(String(raw.hd).replace(/^d/i, ''))) doc.hd = String(raw.hd).replace(/^d/i, '');
+      const sv = (Array.isArray(raw.saves) ? raw.saves : []).map(abOf).filter(Boolean).slice(0, 2);
+      if (sv.length === 2) doc.saves = sv;
+      if (Array.isArray(raw.armor)) doc.armor = raw.armor.map((a) => ['Light', 'Medium', 'Heavy', 'Shield'].find((x) => x.toLowerCase() === String(a).toLowerCase().replace(/ armor$/, '').replace(/s$/, ''))).filter(Boolean);
+      if (['simple', 'martial', 'none'].includes(raw.weapons)) doc.weapons = raw.weapons;
+      if (numStr(raw.skillsChoose, 0, 6)) doc.skillsChoose = numStr(raw.skillsChoose, 0, 6);
+      if (Array.isArray(raw.skills) && R) doc.skills = raw.skills.map((s) => String(s).toLowerCase().trim().replace(/\s+/g, '-')).filter((s) => R.skills[s]);
+      if (['none', 'full', 'half', 'third', 'pact'].includes(raw.cast)) doc.cast = raw.cast;
+      if (abOf(raw.castAb)) doc.castAb = abOf(raw.castAb);
+      if (numStr(raw.cantrips, 0, 10)) doc.cantrips = numStr(raw.cantrips, 0, 10);
+      if (numStr(raw.subLevel, 1, 20)) doc.subLevel = numStr(raw.subLevel, 1, 20);
+      str('subName', 40);
+      if (raw.subLevels) doc.subLevels = (Array.isArray(raw.subLevels) ? raw.subLevels.join(', ') : txt(raw.subLevels, 60));
+      if (doc.cast && doc.cast !== 'none') doc.spellList = 'own';
+      doc.features = features();
+    }
+    return { kind, doc, notes };
+  }
+
   return {
     ABILS, ABIL_NAME, ABIL_SHORT, SIZE_CELLS, STANDARD_ARRAY, POINT_COST, XP_THRESH, MINUS,
     clamp, abMod, fmtMod, exprMod, parseDice, termsToExpr, roll, d20Expr, critExpr, avgExpr, maxExpr, cleanExpr,
@@ -1342,6 +1667,7 @@ const Core = (() => {
     templateCells, tokenCells, cellsHit, distanceFt, edgePoint, CONE_HALF,
     EFFECT_TYPES, ATTACK_FILTERS, DAMAGE_TYPES, featEffects, describeEffect, cleanDmg,
     RESETS, RESET_LABEL, cleanRegain, restRecovery, STYLES, LIFE_SPELLS, SRD_USE, optionCount, expandOptions, SCHOOLS, SIZES, SHAPES, CR_LIST, CR_XP, scaleExpr, featureLevels, homebrewClass, spellFromHomebrew, monsterFromHomebrew, crValue,
+    bookPrompt, parseBookAnswer, bookEntry, bookKindOf,
     tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
     _setRng: (f) => { rng = f; },
   };

@@ -1457,7 +1457,13 @@ const Store = (() => {
     col('chars', 'chars', 'chars');
     col('init', 'init', 'init');
     col('encounters', 'encs', 'encs');
-    col('homebrew', 'hb', 'homebrew');
+    // official book content someone imported is theirs alone (vis "me"); the server leaves it out for
+    // others in accounts mode, and elsewhere it's at least kept out of their lists
+    B.watchCol('homebrew', null, (rows, meta) => {
+      S.hb = mapFrom(rows.filter((r) => !(r.raw && r.raw.vis === 'me' && r.raw.by !== (S.me && S.me.pk))), S.hb);
+      markLoaded('hb', meta);
+      emit('homebrew');
+    }, err('homebrew'));
     col('party', 'party', 'party');
     col('accounts', 'accounts', 'accounts');
     col('art', 'art', 'art');

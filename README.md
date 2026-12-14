@@ -44,6 +44,9 @@ with the db, room and user capabilities. Friends with a Claude account join as E
 - **Homebrew feats:** write your table's own feats and pick their effects from menus
   (attack trade-offs with an on/off switch, ability and AC bonuses, proficiencies,
   limited-use trackers, wider crit range). Hero sheets apply them automatically.
+- **Import from a book:** copy the app's instructions, make a file in that set format (by hand or with
+  any AI chat), then upload or paste it; the app sorts each entry into feats, items, spells, monsters,
+  subclasses and classes after you check them. Entries from an official book stay visible only to you.
 - Encounter builder with difficulty ratings over the SRD monsters, initiative tracker,
   shared dice log
 

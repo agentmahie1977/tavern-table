@@ -278,6 +278,19 @@ async function accountsSuite() {
   await no('player deletes the DM’s homebrew', w(P, 'del', 'homebrew/h2'));
   await ok('player edits own homebrew', w(P, 'upd', 'homebrew/h1', { name: 'Luckier' }));
   await ok('DM deletes a player’s homebrew', w(D, 'del', 'homebrew/h1'));
+  // official book content: only the person who imported it receives it
+  await ok('player imports a private official entry', w(P, 'set', 'homebrew/hp', { kind: 'feat', name: 'Book feat', by: pip, vis: 'me', origin: 'official' }));
+  r = await go('GET', '/api/doc?p=homebrew/hp', { cookie: P });
+  check('private entry: the owner reads it', r.j.d && r.j.d.name === 'Book feat', r.j);
+  r = await go('GET', '/api/doc?p=homebrew/hp', { cookie: D });
+  check('private entry: others get nothing', r.status === 200 && r.j.d === null, r.j);
+  const evH = await sse(port, D);
+  check('private entry: not in someone else’s snapshot', evH.events.snap && !evH.events.snap.docs['homebrew/hp'], evH.events.snap && Object.keys(evH.events.snap.docs));
+  evH.req.destroy();
+  const evO = await sse(port, P);
+  check('private entry: in the owner’s snapshot', evO.events.snap && evO.events.snap.docs['homebrew/hp'], evO.events.snap && Object.keys(evO.events.snap.docs));
+  evO.req.destroy();
+  await ok('player deletes own private entry', w(P, 'del', 'homebrew/hp'));
   // party, init
   await ok('player adds a party item', w(P, 'set', 'party/i1', { n: 'Rope', q: 1, by: pip }));
   await ok('player edits a party item', w(P, 'upd', 'party/i1', { q: 2 }));

@@ -216,6 +216,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; }
 .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; background: var(--felt-deep); border: 1px solid var(--line-2); color: var(--ink-2); white-space: nowrap; }
 .badge.brass { border-color: var(--brass); color: var(--brass-hi); }
 .badge.red { border-color: rgba(226, 101, 79, 0.6); color: #ffb3a3; }
+.warn-text { color: var(--warn); }
 .badge.green { border-color: rgba(114, 198, 144, 0.6); color: #a9e6bf; }
 details.fold { border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); }
 details.fold > summary { cursor: pointer; list-style: none; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; }

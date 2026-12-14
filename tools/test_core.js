@@ -348,4 +348,49 @@ eq(Core.restRecovery(trk, { c: 1 }, 'dawn', () => 6).res, { c: 0 }, 'never more 
 eq([Core.cleanRegain('all'), Core.cleanRegain(' 2 '), Core.cleanRegain('1d6+1'), Core.cleanRegain('<x>')], ['', '2', '1d6+1', '']);
 d = Core.derive(Object.assign({}, archer, { customRes: [{ id: 'q', n: 'Arrows of luck', max: 3, reset: 'dawn', regain: '1d3' }] }), R, [{ id: 'm1', name: 'Wand', effects: [{ t: 'resource', name: 'Charges', max: 5, reset: 'short', regain: '2' }] }]);
 eq(d.resources.filter((x) => x.custom || x.feat).map((x) => [x.reset, x.regain]), [['dawn', '1d3'], ['short', '2']]);
+
+// ---- book import: answers from any AI chat
+{
+  const P = Core.bookPrompt({ book: 'Ash "Tome"', origin: 'official' });
+  ok(/"origin":"official"/.test(P) && /Ash  Tome/.test(P) && /Never invent/.test(P), 'prompt carries the book and the origin, quotes removed');
+  ok(/"origin":"homebrew"/.test(Core.bookPrompt({})), 'homebrew by default');
+  const whole = 'Sure!\n```json\n{"type":"tavern-table-book","v":1,"book":"Ash Tome","origin":"official","items":[' +
+    '{"kind":"spell","name":"Ember Lance","lvl":"3rd","school":"evocation","cls":["Wizard","sorcerer","bard?"],"save":"Dexterity","dmg":"8d6","dmgUp":"1d6","dmgType":"Fire","area":"line","areaSize":60},' +
+    '{"kind":"Magic Item","name":"Cinder Blade","rarity":"Rare","attune":"yes","weapon":"Longsword","effects":[{"t":"attack","filter":"item","hit":1,"dmg":"1"},{"t":"teleport"}]},' +
+    '{"kind":"monster","name":"Ash Hound","size":"medium","ac":13,"hp":22,"hd":"4d8 + 4","abil":{"str":14,"dex":12,"con":12,"int":3,"wis":12,"cha":6},"cr":"1/2","saves":{"Dex":3},' +
+    '"actions":[{"n":"Bite","hit":"+4","dmg":"1d8+2","dmgType":"piercing"},{"n":"Ash Breath","dmg":"2d6 fire","save":"con","dc":11,"area":"cone","areaSize":15}]},' +
+    '{"kind":"race","name":"Ashling"},' +
+    '],}\n```\nLet me know!';
+  const r = Core.parseBookAnswer(whole);
+  eq([r.book, r.origin, r.cut, r.entries.length], ['Ash Tome', 'official', false, 4], 'whole answer with trailing commas');
+  const [sp, it, mon, race] = r.entries.map((e) => Core.bookEntry(e, R, { origin: r.origin, book: r.book }));
+  eq([sp.kind, sp.doc.lvl, sp.doc.school, sp.doc.cls, sp.doc.save, sp.doc.dmgType, sp.doc.area, sp.doc.areaSize, sp.doc.origin, sp.doc.src], ['spell', '3', 'Evocation', ['wizard', 'sorcerer'], 'dex', 'fire', 'line', '60', 'official', 'Ash Tome']);
+  const s2 = Core.spellFromHomebrew(Object.assign({ id: 'x' }, sp.doc));
+  eq([s2.lvl, s2.dc.ability, s2.dmg.slot['3'], s2.dmg.slot['5'], s2.area.shape], [3, 'dex', '8d6', '8d6+2d6', 'line'], 'the draft converts like a hand-made spell');
+  eq([it.kind, it.doc.rarity, it.doc.attune, it.doc.weapon, it.doc.effects.map((e) => e.t)], ['item', 'rare', true, 'longsword', ['attack']]);
+  ok(it.notes.some((x) => /teleport/.test(x)), 'unknown effect named in a note');
+  eq([mon.doc.size, mon.doc.ac, mon.doc.hd, mon.doc.abil, mon.doc.cr, mon.doc.saves], ['Medium', '13', '4d8+4', ['14', '12', '12', '3', '12', '6'], '0.5', { dex: '3' }]);
+  eq([mon.doc.actions[0].hit, mon.doc.actions[0].dmg, mon.doc.actions[1].dmg, mon.doc.actions[1].save, mon.doc.actions[1].dc, mon.doc.actions[1].area], ['4', '1d8+2', '', 'con', '11', 'cone']);
+  ok(mon.notes.some((x) => /Ash Breath/.test(x)), 'damage that is not one roll is noted');
+  const m2 = Core.monsterFromHomebrew(Object.assign({ id: 'y' }, mon.doc));
+  eq([m2.cr, m2.xp, m2.hp, m2.actions[0].hit], [0.5, 100, 22, 4]);
+  eq([race.kind, race.skip], [null, 'race'], 'kinds the app has no section for are skipped');
+  // an answer cut off part way keeps every complete entry
+  const cut = Core.parseBookAnswer('```json\n{"type":"tavern-table-book","origin":"homebrew","items":[{"kind":"feat","name":"Tough Hide","effects":[{"t":"ac","n":1}]},{"kind":"subclass","name":"Path of Ash","cls":"Barbarian","features":[{"lvl":3,"name":"Cinders","effects":[{"t":"resource","name":"Cinders","max":"pb","reset":"long"}]},{"name":"Ashwalk"}]},{"kind":"item","name":"Half');
+  eq([cut.cut, cut.origin, cut.entries.map((e) => e.name)], [true, 'homebrew', ['Tough Hide', 'Path of Ash']]);
+  const sub = Core.bookEntry(cut.entries[1], R, {});
+  eq([sub.doc.cls, sub.doc.features.map((f) => f.lvl), sub.doc.features[0].effects[0].max], ['barbarian', ['3', '1'], 'pb']);
+  ok(sub.notes.some((x) => /Ashwalk/.test(x)), 'feature without a level noted');
+  // grouped by kind, several blocks, and a class that a spell and a subclass in the same answer name
+  const g = Core.parseBookAnswer('Part 1\n```json\n{"classes":[{"name":"Ashcaller","hd":"d8","saves":["Wisdom","cha"],"cast":"full","castAb":"wis","features":[{"lvl":1,"name":"Kindle"}]}]}\n```\nPart 2\n```\n{"spells":[{"name":"Spark","level":"cantrip","cls":"Ashcaller, Wizard"}],"subclasses":[{"name":"Circle of Soot","cls":"Ashcaller"}]}\n```');
+  eq([g.blocks, g.entries.map((e) => e.kind + ':' + e.name)], [2, ['class:Ashcaller', 'spell:Spark', 'subclass:Circle of Soot']]);
+  const ids = { ashcaller: 'hb-h123' };
+  const cl = Core.bookEntry(g.entries[0], R, { classIds: ids });
+  eq([cl.doc.hd, cl.doc.saves, cl.doc.cast, cl.doc.castAb, cl.doc.spellList], ['8', ['wis', 'cha'], 'full', 'wis', 'own']);
+  eq(Core.bookEntry(g.entries[1], R, { classIds: ids }).doc.cls, ['hb-h123', 'wizard']);
+  eq(Core.bookEntry(g.entries[2], R, { classIds: ids }).doc.cls, 'hb-h123');
+  eq(Core.bookEntry({ kind: 'spell', name: '' }, R, {}).kind, null, 'no name: skipped');
+  ok(Core.bookEntry({ kind: 'spell', name: 'Odd', dmg: 'lots' }, R, {}).notes.some((x) => /lots/.test(x)), 'bad dice noted, not kept');
+  eq(Core.parseBookAnswer('no json here').entries, []);
+}
 console.log('core tests passed:', n);

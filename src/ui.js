@@ -3361,20 +3361,138 @@ const UI = (() => {
       <div class="save-bar">${existing && canEditHb(existing) ? html`<button type="button" class="btn btn-danger" data-act="hb-remove">${icon('trash')} Delete</button>` : ''}<span class="grow"></span>
         <button type="button" class="btn btn-ghost" data-act="hb-back">Cancel</button><button type="button" class="btn btn-primary" data-act="hb-save">${icon('check')} Save</button></div>`;
   }
+  /* ---- import from a book: the person asks any AI chat with a ready prompt, then pastes the answer */
+  const BOOK = { title: '', origin: 'homebrew', text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false };
+  const bookKey = (kind, name) => kind + '|' + String(name || '').toLowerCase().trim();
+  // the entries found so far, ready to review; classes get their ids first so spells and subclasses can name them
+  function bookRows() {
+    const R = D.rules;
+    const classIds = {};
+    BOOK.raws.forEach((r) => {
+      if (Core.bookKindOf(r.kind) !== 'class' || !(r.name || r.n)) return;
+      const k = bookKey('class', r.name || r.n);
+      if (!BOOK.ids[k]) BOOK.ids[k] = Store.uid('h');
+      classIds[String(r.name || r.n).toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
+    });
+    const have = new Set([...S.hb.values()].map((x) => bookKey(x.kind || 'feat', x.name)));
+    const seen = new Set();
+    const rows = [];
+    BOOK.raws.forEach((raw) => {
+      const e = Core.bookEntry(raw, R, { origin: BOOK.origin, book: BOOK.title, classIds });
+      if (!e.kind) return;
+      const key = bookKey(e.kind, e.doc.name);
+      if (seen.has(key)) return; // the same entry from a later answer: the first one counts
+      seen.add(key);
+      const dup = have.has(key);
+      rows.push({ key, kind: e.kind, doc: Object.assign(hbDefault(e.kind), e.doc), notes: e.notes, dup, on: !dup && !BOOK.off.has(key) });
+    });
+    return rows;
+  }
+  function bookRead(text) {
+    const res = Core.parseBookAnswer(text);
+    if (!res.entries.length) {
+      toast(res.cut ? 'That file was cut off before the first entry ended. If an AI made it, ask it to continue and add the next part.' : 'No entries found. Check the file follows the instructions in step 1.', 'warn');
+      return false;
+    }
+    if (!BOOK.title && res.book && res.book !== 'BOOK TITLE') BOOK.title = res.book;
+    // a file that says official makes the import private; one that says homebrew never undoes the person's own choice
+    if (res.origin === 'official') BOOK.origin = 'official';
+    let added = 0;
+    res.entries.slice(0, 2000 - BOOK.raws.length).forEach((x) => {
+      const k = Core.bookKindOf(x.kind);
+      if (!k) {
+        const label = String(x.kind || 'other').toLowerCase().slice(0, 30);
+        BOOK.skipped[label] = (BOOK.skipped[label] || 0) + 1;
+        return;
+      }
+      BOOK.raws.push(x);
+      added++;
+    });
+    BOOK.cut = res.cut;
+    toast(`Read ${plural(added, 'entry', 'entries')}${res.cut ? '. The file looks cut off, so some entries may be missing' : ''}.`, res.cut ? 'warn' : '');
+    return true;
+  }
+  function bookSummary(f) {
+    if (f.kind === 'spell') {
+      const sp = Core.spellFromHomebrew(Object.assign({ id: 'x' }, f));
+      return `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}${sp.cls.length ? ' · ' + sp.cls.map((c) => (D.rules.classes[c] ? D.rules.classes[c].n : (BOOK.raws.find((r) => 'hb-' + BOOK.ids[bookKey('class', r.name || r.n)] === c) || { name: c }).name)).join(', ') : ''}`;
+    }
+    if (f.kind === 'monster') {
+      const m = Core.monsterFromHomebrew(Object.assign({ id: 'x' }, f));
+      return `CR ${Core.crLabel(m.cr)} ${m.size.toLowerCase()} ${m.type} · AC ${m.ac} · HP ${m.hp} · ${plural(m.actions.length, 'action')}`;
+    }
+    if (f.kind === 'subclass') {
+      const C = D.rules.classes[f.cls];
+      const cname = C ? C.n : (BOOK.raws.find((r) => 'hb-' + BOOK.ids[bookKey('class', r.name || r.n)] === f.cls) || { name: 'Class' }).name;
+      return `${cname} · ${plural((f.features || []).length, 'feature')}`;
+    }
+    return hbSummary(f);
+  }
+  function hbBookHtml() {
+    const rows = bookRows();
+    const prompt = Core.bookPrompt({ book: BOOK.title, origin: BOOK.origin });
+    const on = rows.filter((r) => r.on);
+    const skipped = Object.keys(BOOK.skipped);
+    const official = BOOK.origin === 'official';
+    return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-back">${icon('back')} Homebrew</button><h2>Import from a book</h2></div>
+      <p class="hint">The app reads a file in one set format and puts each entry in the right section: feats, magic items, spells, monsters, subclasses and classes. The app itself sends your book nowhere. You can write the file yourself from the sample, or copy the instructions below into an AI chat of your choice to make it for you. You check everything before it’s added.</p>
+      <div class="card"><div class="card-title"><h3>1. Make the file</h3></div>
+        <div class="grid2"><label class="field"><span>Book title</span><input type="text" id="bk-title" value="${BOOK.title}" maxlength="80" placeholder="The book’s name" autocomplete="off"></label>
+        <div class="field"><span>This book is</span><div class="chips"><button type="button" class="chip" data-act="bk-origin" data-v="homebrew" aria-pressed="${!official}">Homebrew</button><button type="button" class="chip" data-act="bk-origin" data-v="official" aria-pressed="${official}">An official book I own</button></div></div></div>
+        <p class="hint">${official ? 'Official content you import is only shown to you, so friends who don’t own the book don’t see it.' : 'Homebrew you import is shared with everyone at the table, like the homebrew you write here.'}</p>
+        <label class="field"><span>Instructions for the file (also works as a prompt for an AI chat)</span><textarea id="bk-prompt" readonly rows="6">${prompt}</textarea></label>
+        <div class="btn-row"><button type="button" class="btn btn-primary" data-act="bk-copy">${icon('check')} Copy the instructions</button><button type="button" class="btn btn-ghost" data-act="bk-sample">Download a sample file</button></div>
+        <p class="hint">To use an AI: open its chat, attach the book (or paste its pages), then paste the instructions. If it stops part way, type “continue” and paste each answer below. For a long book, send a few chapters at a time.</p></div>
+      <div class="card"><div class="card-title"><h3>2. Upload or paste the file</h3></div>
+        <div class="btn-row"><button type="button" class="btn btn-primary" data-act="bk-file">${icon('upload')} Upload the file</button></div>
+        <label class="field"><span>Or paste it here</span><textarea id="bk-text" rows="6" placeholder="Paste the file’s text, or an AI’s whole answer with its code block">${BOOK.text}</textarea></label>
+        <div class="btn-row"><button type="button" class="btn" data-act="bk-read">Read what I pasted</button></div>
+        <p class="hint">You can add several files or answers one after another; each one adds to the list below.</p></div>
+      ${rows.length || skipped.length ? html`<div class="card"><div class="card-title"><h3>3. Check before adding</h3></div>
+        <p class="hint">Found ${HB_KINDS.map(([k, label]) => [rows.filter((r) => r.kind === k).length, label.toLowerCase()]).filter(([n]) => n).map(([n, l]) => n + ' ' + l).join(', ') || 'nothing the app can take'}.${skipped.length ? ` Not taken (the app has no section for them yet): ${skipped.map((k) => BOOK.skipped[k] + ' ' + k).join(', ')}.` : ''}</p>
+        ${BOOK.cut ? html`<p class="hint warn-text">The last file looks cut off, so entries after the last complete one are missing. If an AI made it, ask it to “continue” and add the next part.</p>` : ''}
+        <p class="hint">Check names and numbers against your copy of the book, above all if an AI made the file. A note under an entry says what was missing or left out. You can edit every entry later in Homebrew.</p>
+        ${rows.length ? html`<div class="chips"><button type="button" class="chip" data-act="bk-all" data-v="1">Select all</button><button type="button" class="chip" data-act="bk-all" data-v="0">Select none</button></div>` : ''}
+        ${HB_KINDS.map(([k, label]) => {
+          const list = rows.filter((r) => r.kind === k);
+          return list.length ? html`<div class="label">${label}</div><div class="list">${list.map((r) => html`<div class="row"><span class="main"><span class="title" style="display:block">${r.doc.name} <span class="badge ${r.doc.origin === 'official' ? 'brass' : ''}">${r.doc.origin === 'official' ? 'Official · only you' : 'Homebrew'}</span>${r.dup ? html` <span class="badge red">Already in Homebrew</span>` : ''}</span>
+              <span class="sub" style="display:block">${bookSummary(r.doc)}</span>${r.notes.length ? html`<span class="sub warn-text" style="display:block">${r.notes.join(' ')}</span>` : ''}</span>
+              <button type="button" class="chip" data-act="bk-tog" data-k="${r.key}" aria-pressed="${r.on}" ${r.dup ? 'disabled' : ''} aria-label="Add ${r.doc.name}">${r.dup ? 'Kept as is' : r.on ? 'Add' : 'Skip'}</button></div>`)}</div>` : '';
+        })}
+        <div class="save-bar"><button type="button" class="btn btn-ghost" data-act="bk-clear">Start over</button><span class="grow"></span><button type="button" class="btn btn-primary" data-act="bk-save" ${on.length ? '' : 'disabled'}>${icon('check')} Add ${plural(on.length, 'entry', 'entries')} to Homebrew</button></div></div>` : ''}`;
+  }
+  function bookSave() {
+    const rows = bookRows().filter((r) => r.on);
+    let n = 0;
+    let big = 0;
+    rows.forEach((r) => {
+      const doc = Object.assign(Store.clone(r.doc), { by: S.me.pk, byName: S.me.nick || '' });
+      if (doc.origin === 'official') doc.vis = 'me';
+      if (JSON.stringify(doc).length >= 250000) return big++;
+      Store.Act.saveHomebrew(r.kind === 'class' ? BOOK.ids[r.key] : null, doc);
+      n++;
+    });
+    toast(`Added ${plural(n, 'entry', 'entries')} to Homebrew${big ? `; ${big} had too much text and were left out` : ''}.`, big ? 'warn' : '');
+    Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false });
+    HB.view = 'list';
+    const first = rows[0];
+    if (first) HB.kind = first.kind;
+  }
   function hbRender() {
     if (!rulesReady()) return html`<div class="empty"><h3>Opening the rulebook…</h3></div>`;
     if (HB.view === 'edit' && HB.draft) return hbEditHtml();
+    if (HB.view === 'book') return hbBookHtml();
     const kind = HB.kind;
     const list = [...S.hb.values()].filter((f) => (f.kind || 'feat') === kind).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const count = (k) => [...S.hb.values()].filter((f) => (f.kind || 'feat') === k).length;
     const where = { feat: 'Heroes take feats in the hero builder.', item: 'Add items to a hero’s inventory by name, then equip them on the sheet.', spell: 'Spells appear in the hero builder for the classes you tag, and on spell cards.', monster: 'Monsters appear in the Encounter tab’s bestiary.', subclass: 'Subclasses appear in the hero builder.', class: 'Classes appear in the hero builder.' }[kind];
     return html`<div class="panel-head"><h2>Homebrew</h2>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} New ${kindName(kind)}</button>`}</div>
-      <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button>`}</div>
+      <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button><button type="button" class="btn btn-sm" data-act="hb-book">${icon('upload')} Import from a book</button>`}</div>
       <div class="chips">${HB_KINDS.map(([k, label]) => html`<button type="button" class="chip" data-act="hb-kind" data-k="${k}" aria-pressed="${k === kind}">${label}${count(k) ? ` · ${count(k)}` : ''}</button>`)}</div>
-      ${list.length ? html`<div class="list">${list.map((f) => html`<div class="row"><span class="main"><span class="title" style="display:block">${f.name || 'Untitled'}</span><span class="sub" style="display:block">${hbSummary(f)}${f.byName || Store.accountName(f.by) ? ' · by ' + (f.byName || Store.accountName(f.by)) : ''}</span></span>
+      ${list.length ? html`<div class="list">${list.map((f) => html`<div class="row"><span class="main"><span class="title" style="display:block">${f.name || 'Untitled'}${f.vis === 'me' ? html` <span class="badge brass">Official · only you</span>` : ''}</span><span class="sub" style="display:block">${hbSummary(f)}${f.src ? ' · ' + f.src : ''}${f.byName || Store.accountName(f.by) ? ' · by ' + (f.byName || Store.accountName(f.by)) : ''}</span></span>
           ${canEditHb(f) ? html`<button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${f.id}">${icon('edit')} Edit</button>` : ''}</div>`)}</div>`
         : html`<div class="empty"><h3>No homebrew ${kindName(kind)}s yet</h3><p class="hint">Write your table’s own and pick what they do from menus, so the app can apply them.</p>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} Make a ${kindName(kind)}</button>`}</div>`}
-      <p class="hint">${where} Everything here belongs to this campaign and is shared with everyone at the table.</p>`;
+      <p class="hint">${where} Everything here belongs to this campaign and is shared with everyone at the table, except official book content you import, which only you see.</p>`;
   }
   function hbAct(a, b) {
     const f = HB.draft;
@@ -3413,6 +3531,68 @@ const UI = (() => {
           toast(`Imported ${n} new ${n === 1 ? 'entry' : 'entries'}${skipped ? `, skipped ${skipped} already here` : ''}.`);
         });
         return;
+      case 'hb-book':
+        HB.view = 'book';
+        break;
+      case 'bk-origin':
+        BOOK.origin = b.dataset.v === 'official' ? 'official' : 'homebrew';
+        break;
+      case 'bk-copy': {
+        const box = $('#bk-prompt');
+        const text = Core.bookPrompt({ book: BOOK.title, origin: BOOK.origin });
+        const fallback = () => {
+          if (box) {
+            box.focus();
+            box.select();
+          }
+          toast('Select the prompt in the box and copy it.', 'warn');
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast('Prompt copied. Paste it into any AI chat with your book.'), fallback);
+        else fallback();
+        return;
+      }
+      case 'bk-sample': {
+        const sample = { type: 'tavern-table-book', v: 1, book: 'Sample book', origin: 'homebrew', items: [
+          { kind: 'feat', name: 'Quick Reflexes', desc: 'You react faster than most.', effects: [{ t: 'init', n: 2 }] },
+          { kind: 'item', name: 'Ember Ring', desc: 'A warm ring that wards off cold.', rarity: 'uncommon', attune: true, effects: [{ t: 'ac', n: 1 }] },
+          { kind: 'spell', name: 'Spark Bolt', desc: 'A bolt of sparks streaks at a creature.', lvl: 1, school: 'Evocation', cls: ['wizard', 'sorcerer'], time: '1 action', range: '60 feet', comp: 'V, S', dur: 'Instantaneous', atk: 'ranged', dmg: '2d8', dmgType: 'lightning', dmgUp: '1d8' },
+          { kind: 'monster', name: 'Cinder Rat', desc: 'A rat with smouldering fur.', size: 'Tiny', type: 'beast', align: 'unaligned', ac: 12, hp: 7, hd: '2d4+2', speed: '30 ft.', abil: [4, 14, 12, 2, 10, 4], cr: '1/8', senses: 'darkvision 30 ft., passive Perception 10', lang: '—', traits: [{ n: 'Warm Fur', d: 'It takes no damage from mild heat.' }], actions: [{ n: 'Bite', d: 'Melee weapon attack.', hit: 4, dmg: '1d4+2', dmgType: 'fire' }] },
+          { kind: 'subclass', name: 'Path of Embers', desc: 'Barbarians whose rage smoulders.', cls: 'barbarian', features: [{ lvl: 3, name: 'Smoulder', desc: 'Your rage gives off heat.', act: 'bonus' }] },
+          { kind: 'class', name: 'Lamplighter', desc: 'A keeper of small, steady magic.', hd: 8, saves: ['int', 'wis'], armor: ['Light'], weapons: 'simple', skillsChoose: 2, skills: ['arcana', 'insight', 'perception'], cast: 'half', castAb: 'int', cantrips: 0, subLevel: 3, subName: 'Order', subLevels: '3, 7, 15', features: [{ lvl: 1, name: 'Steady Light', desc: 'You can light a lamp with a word.' }] },
+        ] };
+        saveFile('tavern-table-book-sample.json', JSON.stringify(sample, null, 2));
+        return;
+      }
+      case 'bk-read': {
+        const box = $('#bk-text');
+        const text = box ? box.value : BOOK.text;
+        if (!String(text || '').trim()) return toast('Paste the AI’s answer into the box first.', 'warn');
+        if (bookRead(text)) BOOK.text = '';
+        else BOOK.text = text;
+        break;
+      }
+      case 'bk-file':
+        pickFile('.json,.txt,.md,application/json,text/plain,text/markdown').then((file) => file && file.text()).then((txt) => {
+          if (!txt) return;
+          bookRead(txt);
+          renderPanel('homebrew', true);
+        }).catch(() => toast('That file couldn’t be read.', 'warn'));
+        return;
+      case 'bk-tog':
+        if (BOOK.off.has(b.dataset.k)) BOOK.off.delete(b.dataset.k);
+        else BOOK.off.add(b.dataset.k);
+        break;
+      case 'bk-all':
+        if (b.dataset.v === '1') BOOK.off.clear();
+        else bookRows().forEach((r) => BOOK.off.add(r.key));
+        break;
+      case 'bk-clear':
+        Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false });
+        break;
+      case 'bk-save':
+        if (S.readOnly) return;
+        bookSave();
+        break;
       case 'hb-new':
         HB.view = 'edit';
         HB.id = null;
@@ -3528,7 +3708,7 @@ const UI = (() => {
     }
     const keep = panels.homebrew.el.scrollTop;
     renderPanel('homebrew', true);
-    panels.homebrew.el.scrollTop = ['hb-kind', 'hb-new', 'hb-edit', 'hb-back', 'hb-save'].includes(a) ? 0 : keep;
+    panels.homebrew.el.scrollTop = ['hb-kind', 'hb-new', 'hb-edit', 'hb-back', 'hb-save', 'hb-book', 'bk-save'].includes(a) ? 0 : keep;
   }
   function sizeOk(doc) {
     if (JSON.stringify(doc).length < 250000) return true;
@@ -3537,6 +3717,8 @@ const UI = (() => {
   }
   // typing updates the draft only; summaries and dependent fields refresh when a field is left (change)
   function hbInput(t) {
+    if (t.id === 'bk-title') BOOK.title = t.value.slice(0, 80);
+    if (t.id === 'bk-text') BOOK.text = t.value;
     if (t.id === 'hb-spq') {
       HB.spq = t.value;
       panels.homebrew.typing = false;
@@ -3555,7 +3737,7 @@ const UI = (() => {
       }).catch((er) => toast(er.message || 'That picture couldn’t be used.', 'warn'));
     }
     hbInput(t);
-    if (t.dataset.path) {
+    if (t.dataset.path || t.id === 'bk-title') {
       panels.homebrew.typing = false;
       const keep = panels.homebrew.el.scrollTop;
       renderPanel('homebrew', true);

@@ -78,6 +78,10 @@ function deepMerge(a, b) {
 const isChunk = (p) => p.startsWith('mapchunks/');
 // homebrew belongs to the whole game: it lives in the main table and every campaign sees it
 const isGlobal = (p) => /^(homebrew|accounts|art)\//.test(p);
+// official book content someone imported (homebrew with vis "me") is theirs alone: in accounts mode
+// nobody else is sent it (others hear it as missing)
+const isPrivate = (p, d) => ACCOUNTS && !!d && d.vis === 'me' && p.startsWith('homebrew/');
+const hiddenFrom = (p, d, user) => isPrivate(p, d) && !!user && d.by !== user.id;
 
 // One table per campaign: the default campaign ("main") lives in DATA_DIR itself,
 // others in DATA_DIR/campaigns/<id>/. The list of campaigns is DATA_DIR/campaigns.json.
@@ -369,7 +373,9 @@ function broadcast(t, event, data) {
   const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
   // a homebrew change reaches everyone, whatever campaign they're in
   const to = event === 'doc' && data && isGlobal(data.p) ? [...tables.values()] : [t];
-  to.forEach((x) => x.clients.forEach((c) => c.res.write(msg)));
+  const priv = event === 'doc' && data && isPrivate(data.p, data.d);
+  const gone = priv ? 'event: doc\ndata: ' + JSON.stringify({ p: data.p, d: null }) + '\n\n' : '';
+  to.forEach((x) => x.clients.forEach((c) => c.res.write(priv && c.uid !== data.d.by ? gone : msg)));
 }
 function peersSoon(t) {
   if (t.peersTimer) return;
@@ -598,7 +604,7 @@ const server = http.createServer(async (req, res) => {
       t.clients.set(peer, { res, presence: {}, t: Date.now(), owner, uid: user && user.id, sess: sess && sess.h });
       send(res, 'hello', { peer, owner });
       const snap = Object.fromEntries([...t.docs].filter(([p]) => !isGlobal(p)));
-      table('main').docs.forEach((d, p) => isGlobal(p) && (snap[p] = pubDoc(p, d)));
+      table('main').docs.forEach((d, p) => isGlobal(p) && !hiddenFrom(p, d, user) && (snap[p] = pubDoc(p, d)));
       send(res, 'snap', { docs: snap });
       peersSoon(t);
       req.on('close', () => {
@@ -610,7 +616,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && route === '/api/doc') {
       const p = url.searchParams.get('p') || '';
       if (!PATH_RE.test(p)) return json(res, 400, { code: 'invalid_argument' });
-      const d = pubDoc(p, getDoc(t, p));
+      const raw = getDoc(t, p);
+      const d = hiddenFrom(p, raw, user) ? null : pubDoc(p, raw);
       // a map piece never changes (a new upload gets a new id): the browser may keep it
       return json(res, 200, { d }, d && p.startsWith('mapchunks/') ? 'private, max-age=31536000, immutable' : 'no-store');
     }

@@ -596,10 +596,17 @@ function stream_backup() {
 /* --------------------------------------------------------------- poll */
 // What server.js pushes over its live stream, asked for instead:
 // changed documents since `since` (or everything), and who is here.
-function snapshot_json($cid) {
+// official book content someone imported (homebrew with vis "me") is theirs alone: in accounts mode
+// nobody else is sent it (others see it as missing)
+function hidden_text($p, $text, $user) {
+  if (!ACCOUNTS || !$user || $text === null || strpos($p, 'homebrew/') !== 0 || strpos($text, '"vis":"me"') === false) return false;
+  $d = json_decode($text, false, 512);
+  return is_obj($d) && prop($d, 'vis') === 'me' && prop($d, 'by') !== $user['id'];
+}
+function snapshot_json($cid, $user = null) {
   $parts = array();
   $st = q('SELECT p, d FROM docs WHERE d IS NOT NULL AND ((cid = ? AND g = 0) OR (cid = ? AND g = 1))', array($cid, 'main'));
-  while ($r = $st->fetch(PDO::FETCH_NUM)) $parts[] = enc($r[0]) . ':' . pub_text($r[0], $r[1]);
+  while ($r = $st->fetch(PDO::FETCH_NUM)) if (!hidden_text($r[0], $r[1], $user)) $parts[] = enc($r[0]) . ':' . pub_text($r[0], $r[1]);
   return '{' . implode(',', $parts) . '}';
 }
 function peers_json($cid, $now) {
@@ -656,11 +663,11 @@ function poll($cid, $user, $sess) {
   $out = '{"seq":' . $seq . ',"pseq":' . $pseq;
   if ($hello) $out .= ',"hello":' . enc($hello);
   if ($since <= 0 || $since < $m['floor'] || $since > $seq) {
-    $out .= ',"snap":' . snapshot_json($cid);
+    $out .= ',"snap":' . snapshot_json($cid, $user);
   } elseif ($since < $seq) {
     $parts = array();
     $st = q('SELECT p, d FROM docs WHERE seq > ? AND (cid = ? OR (cid = ? AND g = 1)) ORDER BY seq', array($since, $cid, 'main'));
-    while ($r = $st->fetch(PDO::FETCH_NUM)) $parts[] = '{"p":' . enc($r[0]) . ',"d":' . ($r[1] === null ? 'null' : pub_text($r[0], $r[1])) . '}';
+    while ($r = $st->fetch(PDO::FETCH_NUM)) $parts[] = '{"p":' . enc($r[0]) . ',"d":' . ($r[1] === null || hidden_text($r[0], $r[1], $user) ? 'null' : pub_text($r[0], $r[1])) . '}';
     $out .= ',"docs":[' . implode(',', $parts) . ']';
   } else $out .= ',"docs":[]';
   // nothing new: the answer is just the two numbers (an idle poll costs next to nothing)
@@ -837,6 +844,7 @@ function route() {
       ? q1('SELECT d FROM chunks WHERE cid = ? AND p = ?', array(is_global($p) ? 'main' : $cid, $p))
       : q1('SELECT d FROM docs WHERE cid = ? AND p = ?', array(is_global($p) ? 'main' : $cid, $p));
     // a map piece never changes (a new upload gets a new id): the browser may keep it
+    if (hidden_text($p, $txt, $user)) $txt = null;
     json_out(200, '{"d":' . ($txt === null ? 'null' : pub_text($p, $txt)) . '}', $txt !== null && is_chunk($p) ? 'private, max-age=31536000, immutable' : 'no-store');
   }
   if ($method === 'POST' && $route === 'write') {
