@@ -2516,12 +2516,86 @@ const Store = (() => {
     if (/^hb-/.test(ch.subclass || '')) fromSource(S.hb.get(ch.subclass.slice(3)), 'subclass');
     return out;
   }
+  // Heroes that use someone's private entries (vis "me"): the device that can see the entries saves the
+  // finished numbers in the hero (ch.snap); devices that can't see them show those numbers.
+  const SNAP_V = 1;
+  // every homebrew entry a hero's numbers depend on, as "hb-<id>"
+  function hbRefs(ch) {
+    const out = [ch.cls, ch.subclass].filter((x) => typeof x === 'string' && /^hb-/.test(x));
+    (Array.isArray(ch.feats) ? ch.feats : []).forEach((id) => out.push('hb-' + id));
+    (Array.isArray(ch.inv) ? ch.inv : []).forEach((it) => it && it.hb && it.eq && out.push('hb-' + it.hb));
+    return [...new Set(out)];
+  }
+  const missingHb = (ch) => hbRefs(ch).filter((r) => !S.hb.has(r.slice(3)));
+  function readSnap(ch) {
+    if (typeof ch.snap !== 'string' || !ch.snap) return null;
+    try {
+      const s = JSON.parse(ch.snap);
+      return isObj(s) && isObj(s.d) && Array.isArray(s.priv) ? s : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function snapFor(ch, gone) {
+    const s = readSnap(ch);
+    if (!s || s.by === S.me.pk || !gone.some((r) => s.priv.includes(r))) return null;
+    // without the class nothing here could be right, so even older numbers are better; for a feat or an item,
+    // numbers from before the hero last changed are not
+    return gone.includes(ch.cls) || gone.includes(ch.subclass) || s.k === Core.buildKey(ch) ? s : null;
+  }
+  // can this device open the hero in the builder? A class it can't see would be replaced by another one.
+  // null = yes; { known } = no, and known says whether it's certain that the class is someone's private entry
+  function hiddenClass(ch) {
+    const gone = missingHb(ch).filter((r) => r === ch.cls || r === ch.subclass);
+    if (!gone.length) return null;
+    const s = readSnap(ch);
+    const known = !!s && s.by !== S.me.pk && gone.some((r) => s.priv.includes(r));
+    return { known, by: known ? s.by : null };
+  }
+  let snapT = 0;
+  function snapSoon() {
+    clearTimeout(snapT);
+    snapT = setTimeout(writeSnaps, 400);
+  }
+  function writeSnaps() {
+    if (!S.loaded || !loadedSet.has('hb') || !Data.rules || !Data.features || S.readOnly || !S.me.pk) return;
+    S.chars.forEach((ch) => {
+      if (!S.dm && ch.owner !== S.me.pk) return;
+      const refs = hbRefs(ch);
+      const priv = refs.filter((r) => (S.hb.get(r.slice(3)) || {}).vis === 'me');
+      const old = readSnap(ch);
+      const own = !!old && old.by === S.me.pk;
+      const clsGone = [ch.cls, ch.subclass].some((r) => refs.includes(r) && !S.hb.has(r.slice(3)));
+      // nothing private any more (or the entry was deleted): drop the numbers this person saved
+      if (!priv.length || clsGone) {
+        if (own) W.upd('chars/' + ch.id, { snap: '' });
+        return;
+      }
+      if (!own && missingHb(ch).length) return; // someone else's private entries too: this device can't work it out
+      const k = Core.buildKey(ch);
+      const h = Core.hashText(SNAP_V + Core.stableJson(refs.map((r) => {
+        const f = S.hb.get(r.slice(3));
+        return f ? [r, f.updated, f.kind, f.vis, f.name, f.effects, f.features] : [r];
+      })));
+      if (own && old.k === k && old.h === h) return;
+      const d = derived(ch);
+      if (!d) return;
+      W.upd('chars/' + ch.id, { snap: JSON.stringify({ v: SNAP_V, by: S.me.pk, k, h, priv, d: Core.snapDerived(d, (id) => (Data.features[id] || {}).n || '') }) });
+    });
+  }
+  ['chars', 'homebrew', 'data', 'loaded', 'me'].forEach((e) => on(e, snapSoon));
   function derived(ch) {
     if (!ch || !Data.rules) return null;
     let d = derivedCache.get(ch);
     if (!d) {
       try {
         d = Core.derive(ch, Data.rules, featsFor(ch));
+        const gone = missingHb(ch);
+        if (gone.length) {
+          const snap = snapFor(ch, gone);
+          if (snap) d = Object.assign(Core.applySnap(d, snap.d), { snapBy: snap.by });
+          else if (gone.includes(ch.cls)) d.noClass = true;
+        }
       } catch (e) {
         console.error('derive', e);
         return null;
@@ -2539,7 +2613,7 @@ const Store = (() => {
 
   return {
     S, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, boot, clone, deepMerge, colorFor, PALETTE,
-    derived, heroHp, featsFor,
+    derived, heroHp, featsFor, missingHb, hiddenClass,
     pushPresence,
     presence: () => myPresence,
     relayPending: () => relay.ops.length + relay.wait.length,

@@ -1975,6 +1975,71 @@ const Core = (() => {
     return tokenCells(tok).some(([c, r]) => !!fogState.visible[c + ',' + r]);
   }
 
+  /* ------------------------------ finished numbers for heroes that use private homebrew */
+  // A hero can use entries only their owner sees (official book content, vis "me"). Everyone else gets the
+  // finished numbers from the hero (ch.snap, a JSON string): names and numbers, never the entries' text.
+  const SNAP_KEYS = ['level', 'pb', 'scores', 'mods', 'saves', 'skills', 'passive', 'init', 'speed', 'hpMax', 'ac', 'acNote', 'cast', 'attacks', 'breath', 'features',
+    'traits', 'resources', 'classSpecific', 'hitDice', 'hd', 'joat', 'halfOn', 'critMin', 'toggles', 'granted', 'styles', 'extraAttacks', 'abilities', 'grantedCost',
+    'disciple', 'supremeHealing', 'songOfRest'];
+  // the parts of a hero the numbers are worked out from (not hit points, used slots, notes and the like)
+  const BUILD_KEYS = ['cls', 'subclass', 'level', 'race', 'subrace', 'background', 'base', 'asi', 'raceChoice', 'raceSkills', 'bgSkills', 'skills', 'expertise', 'armor', 'shield',
+    'weapons', 'feats', 'styles', 'picks', 'hpMode', 'hpManual', 'ancestry', 'acBonus', 'speedBonus', 'customRes', 'fx'];
+  function stableJson(v) {
+    if (Array.isArray(v)) return '[' + v.map(stableJson).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + stableJson(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  function hashText(s) {
+    let a = 0x811c9dc5;
+    let b = 5381;
+    for (let i = 0; i < s.length; i++) {
+      a = Math.imul(a ^ s.charCodeAt(i), 16777619) >>> 0;
+      b = (Math.imul(b, 33) + s.charCodeAt(i)) >>> 0;
+    }
+    return a.toString(36) + b.toString(36);
+  }
+  function buildKey(ch) {
+    const o = {};
+    BUILD_KEYS.forEach((k) => (o[k] = ch[k]));
+    o.worn = (Array.isArray(ch.inv) ? ch.inv : []).filter((it) => it && it.hb && it.eq).map((it) => [it.hb, !!it.at]);
+    return hashText(stableJson(o));
+  }
+  function snapDerived(d, featureName) {
+    const o = {};
+    SNAP_KEYS.forEach((k) => {
+      if (d[k] !== undefined) o[k] = d[k];
+    });
+    o.features = d.features.map((f) => Object.assign({}, f, { n: featureName ? featureName(f.id) : '' }));
+    // an ability from homebrew keeps its name, cost and roll; its wording stays with the owner
+    o.abilities = d.abilities.map((a) => Object.assign({}, a, { desc: a.featId || a.src === 'class' ? a.desc : '', note: a.featId || a.src === 'class' ? a.note : '' }));
+    o.granted = d.granted.map((g) => Object.assign({}, g, { note: '' }));
+    o.grantedCost = d.grantedCost.map((g) => Object.assign({}, g, { note: '' }));
+    o.cls = { n: d.cls.n };
+    o.sub = d.sub ? { n: d.sub.n } : null;
+    o.feats = d.feats.map((f) => ({ id: f.id, kind: f.kind || 'feat', name: txt(f.name, 60), effects: [] }));
+    return o;
+  }
+  // lay a hero's saved numbers over what this device works out itself; anything of the wrong shape is ignored
+  function applySnap(live, snap) {
+    const d = Object.assign({}, live);
+    const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    const nullable = { cast: 1, breath: 1, sub: 1, songOfRest: 1 };
+    SNAP_KEYS.concat(['cls', 'sub', 'feats']).forEach((k) => {
+      const v = snap[k];
+      if (v === undefined) return;
+      if (nullable[k]) {
+        if (v === null || (k === 'songOfRest' ? typeof v === 'string' : isObj(v))) d[k] = v;
+      } else if (Array.isArray(live[k])) {
+        if (Array.isArray(v)) d[k] = v.filter((x) => x != null);
+      } else if (isObj(live[k])) {
+        if (isObj(v)) d[k] = Object.assign({}, k === 'cls' ? null : live[k], v);
+      } else if (live[k] == null || typeof v === typeof live[k]) d[k] = v;
+    });
+    if (d.cast && !Array.isArray(d.cast.slots)) d.cast = live.cast;
+    d.choices = [];
+    return d;
+  }
+
   /* ------------------------------------------- book import (any AI chat) */
   // People take a book to any AI chat with BOOK_PROMPT, then paste or open the answer here.
   // parseBookAnswer finds the entries in that answer (whole JSON, several code blocks, or an
@@ -2347,6 +2412,7 @@ const Core = (() => {
     templateCells, tokenCells, cellsHit, distanceFt, edgePoint, CONE_HALF,
     EFFECT_TYPES, ATTACK_FILTERS, DAMAGE_TYPES, featEffects, describeEffect, cleanDmg,
     RESETS, RESET_LABEL, cleanRegain, restRecovery, STYLES, LIFE_SPELLS, SRD_USE, optionCount, expandOptions, SCHOOLS, SIZES, SHAPES, CR_LIST, CR_XP, scaleExpr, featureLevels, homebrewClass, spellFromHomebrew, monsterFromHomebrew, crValue,
+    buildKey, hashText, stableJson, snapDerived, applySnap,
     bookPrompt, parseBookAnswer, bookEntry, bookKindOf,
     tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
     _setRng: (f) => { rng = f; },
@@ -4873,12 +4939,86 @@ const Store = (() => {
     if (/^hb-/.test(ch.subclass || '')) fromSource(S.hb.get(ch.subclass.slice(3)), 'subclass');
     return out;
   }
+  // Heroes that use someone's private entries (vis "me"): the device that can see the entries saves the
+  // finished numbers in the hero (ch.snap); devices that can't see them show those numbers.
+  const SNAP_V = 1;
+  // every homebrew entry a hero's numbers depend on, as "hb-<id>"
+  function hbRefs(ch) {
+    const out = [ch.cls, ch.subclass].filter((x) => typeof x === 'string' && /^hb-/.test(x));
+    (Array.isArray(ch.feats) ? ch.feats : []).forEach((id) => out.push('hb-' + id));
+    (Array.isArray(ch.inv) ? ch.inv : []).forEach((it) => it && it.hb && it.eq && out.push('hb-' + it.hb));
+    return [...new Set(out)];
+  }
+  const missingHb = (ch) => hbRefs(ch).filter((r) => !S.hb.has(r.slice(3)));
+  function readSnap(ch) {
+    if (typeof ch.snap !== 'string' || !ch.snap) return null;
+    try {
+      const s = JSON.parse(ch.snap);
+      return isObj(s) && isObj(s.d) && Array.isArray(s.priv) ? s : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function snapFor(ch, gone) {
+    const s = readSnap(ch);
+    if (!s || s.by === S.me.pk || !gone.some((r) => s.priv.includes(r))) return null;
+    // without the class nothing here could be right, so even older numbers are better; for a feat or an item,
+    // numbers from before the hero last changed are not
+    return gone.includes(ch.cls) || gone.includes(ch.subclass) || s.k === Core.buildKey(ch) ? s : null;
+  }
+  // can this device open the hero in the builder? A class it can't see would be replaced by another one.
+  // null = yes; { known } = no, and known says whether it's certain that the class is someone's private entry
+  function hiddenClass(ch) {
+    const gone = missingHb(ch).filter((r) => r === ch.cls || r === ch.subclass);
+    if (!gone.length) return null;
+    const s = readSnap(ch);
+    const known = !!s && s.by !== S.me.pk && gone.some((r) => s.priv.includes(r));
+    return { known, by: known ? s.by : null };
+  }
+  let snapT = 0;
+  function snapSoon() {
+    clearTimeout(snapT);
+    snapT = setTimeout(writeSnaps, 400);
+  }
+  function writeSnaps() {
+    if (!S.loaded || !loadedSet.has('hb') || !Data.rules || !Data.features || S.readOnly || !S.me.pk) return;
+    S.chars.forEach((ch) => {
+      if (!S.dm && ch.owner !== S.me.pk) return;
+      const refs = hbRefs(ch);
+      const priv = refs.filter((r) => (S.hb.get(r.slice(3)) || {}).vis === 'me');
+      const old = readSnap(ch);
+      const own = !!old && old.by === S.me.pk;
+      const clsGone = [ch.cls, ch.subclass].some((r) => refs.includes(r) && !S.hb.has(r.slice(3)));
+      // nothing private any more (or the entry was deleted): drop the numbers this person saved
+      if (!priv.length || clsGone) {
+        if (own) W.upd('chars/' + ch.id, { snap: '' });
+        return;
+      }
+      if (!own && missingHb(ch).length) return; // someone else's private entries too: this device can't work it out
+      const k = Core.buildKey(ch);
+      const h = Core.hashText(SNAP_V + Core.stableJson(refs.map((r) => {
+        const f = S.hb.get(r.slice(3));
+        return f ? [r, f.updated, f.kind, f.vis, f.name, f.effects, f.features] : [r];
+      })));
+      if (own && old.k === k && old.h === h) return;
+      const d = derived(ch);
+      if (!d) return;
+      W.upd('chars/' + ch.id, { snap: JSON.stringify({ v: SNAP_V, by: S.me.pk, k, h, priv, d: Core.snapDerived(d, (id) => (Data.features[id] || {}).n || '') }) });
+    });
+  }
+  ['chars', 'homebrew', 'data', 'loaded', 'me'].forEach((e) => on(e, snapSoon));
   function derived(ch) {
     if (!ch || !Data.rules) return null;
     let d = derivedCache.get(ch);
     if (!d) {
       try {
         d = Core.derive(ch, Data.rules, featsFor(ch));
+        const gone = missingHb(ch);
+        if (gone.length) {
+          const snap = snapFor(ch, gone);
+          if (snap) d = Object.assign(Core.applySnap(d, snap.d), { snapBy: snap.by });
+          else if (gone.includes(ch.cls)) d.noClass = true;
+        }
       } catch (e) {
         console.error('derive', e);
         return null;
@@ -4896,7 +5036,7 @@ const Store = (() => {
 
   return {
     S, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, boot, clone, deepMerge, colorFor, PALETTE,
-    derived, heroHp, featsFor,
+    derived, heroHp, featsFor, missingHb, hiddenClass,
     pushPresence,
     presence: () => myPresence,
     relayPending: () => relay.ops.length + relay.wait.length,
@@ -6944,11 +7084,13 @@ const UI = (() => {
   function canEditChar(ch) {
     return !!ch && !S.readOnly && (S.dm || ch.owner === S.me.pk);
   }
+  const PRIVATE_TEXT = 'Only the person who imported this book content can read its text.';
   function heroLine(ch) {
     const R = D.rules;
     if (!R) return '';
     const race = ch.subrace && R.subraces[ch.subrace] ? R.subraces[ch.subrace].n : R.races[ch.race] ? R.races[ch.race].n : '';
-    const cls = R.classes[ch.cls] ? R.classes[ch.cls].n : '';
+    const d = R.classes[ch.cls] ? null : Store.derived(ch);
+    const cls = R.classes[ch.cls] ? R.classes[ch.cls].n : d && d.snapBy ? d.cls.n : '';
     return `Level ${ch.level || 1} ${race} ${cls}`.replace(/\s+/g, ' ').trim();
   }
   function tokenForChar(id) {
@@ -7146,8 +7288,10 @@ const UI = (() => {
     const hp = Store.heroHp(ch);
     const conds = ch.conds || [];
     const tok = tokenForChar(ch.id);
-    const cls = d.cls;
+    const cls = d.noClass ? { n: 'unknown class' } : d.cls;
     const sub = d.sub;
+    const snapNote = d.snapBy ? html`<p class="hint">This hero uses book content that only ${Store.accountName(d.snapBy) || 'the person who imported it'} can see. The numbers are right; the text of those entries isn’t shown.</p>`
+      : d.noClass ? html`<p class="hint warn-text">This device can’t see this hero’s class, so the numbers may be wrong. If it’s someone’s private book content, they need to open the table once; otherwise the class was deleted.</p>` : '';
     const raceName = ch.subrace && R.subraces[ch.subrace] ? R.subraces[ch.subrace].n : d.race ? d.race.n : '';
     const bg = ch.background === 'custom' ? 'Custom background' : R.backgrounds[ch.background] ? R.backgrounds[ch.background].n : '';
     const mode = H.mode;
@@ -7218,7 +7362,7 @@ const UI = (() => {
     const deathHtml = hp.hp === 0 ? html`<div class="card"><div class="card-title"><h3>Death saves</h3><button type="button" class="btn btn-sm" data-act="roll-death" ${edit ? '' : 'disabled'}>Roll death save</button></div>
       <div class="death"><span class="small">Successes</span><div class="slot-pips ok">${[0, 1, 2].map((k) => html`<button type="button" class="slot-pip ${k < death.s ? 'used' : ''}" data-act="death" data-k="s" data-n="${k}" ${edit ? '' : 'disabled'}></button>`)}</div>
       <span class="small">Failures</span><div class="slot-pips bad">${[0, 1, 2].map((k) => html`<button type="button" class="slot-pip ${k < death.f ? 'used' : ''}" data-act="death" data-k="f" data-n="${k}" ${edit ? '' : 'disabled'}></button>`)}</div></div></div>` : '';
-    const feats = d.features.map((f) => html`<button type="button" class="chip" data-act="feat" data-f="${f.id}">${(D.features && D.features[f.id] && D.features[f.id].n) || titleCase(f.id.replace(/-/g, ' '))} <span class="muted">${f.lvl}</span></button>`);
+    const feats = d.features.map((f) => html`<button type="button" class="chip" data-act="feat" data-f="${f.id}">${(D.features && D.features[f.id] && D.features[f.id].n) || f.n || titleCase(f.id.replace(/-/g, ' '))} <span class="muted">${f.lvl}</span></button>`);
     const traits = d.traits.map((t) => html`<button type="button" class="chip" data-act="trait" data-t="${t}">${R.traits[t] ? R.traits[t].n : t}</button>`);
     const bgFeat = ch.background && R.backgrounds[ch.background] ? R.backgrounds[ch.background].feature : null;
     return html`
@@ -7228,6 +7372,7 @@ const UI = (() => {
         <div class="hero-sub">Level ${d.level} ${raceName} ${cls.n}${sub ? ` (${sub.n})` : ''}${bg ? ` · ${bg}` : ''}</div>
         ${S.myChar !== ch.id && ch.owner === S.me.pk ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="play-as" style="margin-top:6px">Play as this hero</button>` : ''}
         ${ch.owner !== S.me.pk && !S.dm ? html`<div class="small muted">Read only: another player’s hero.</div>` : ''}</div></div>
+      ${snapNote}
       <div class="card"><div class="hp-box"><div><div class="label">Hit points</div><div class="hp-big">${hp.hp}<small> / ${hp.max}${hp.tmp ? ` · +${hp.tmp} temp` : ''}</small></div></div>
         <div>${hpBar(hp.hp, hp.max)}</div></div>
         ${edit ? html`<div class="hp-ctrl"><input type="number" id="hpAmt" inputmode="numeric" min="0" placeholder="0" aria-label="Amount">
@@ -7244,7 +7389,7 @@ const UI = (() => {
       <div class="card"><div class="card-title"><h3>Abilities</h3><span class="small muted">Tap to roll a check or save</span></div><div class="abil-grid">${abil}</div></div>
       <div class="card"><div class="card-title"><h3>Skills</h3></div><div class="skill-list">${skills}</div></div>
       ${actionsCardHtml(ch, d, attacks, edit)}
-      ${d.feats.some((f) => (f.kind || 'feat') === 'feat') ? html`<div class="card"><div class="card-title"><h3>Feats</h3></div><div class="list">${d.feats.filter((f) => (f.kind || 'feat') === 'feat').map((f) => html`<button type="button" class="row tap" data-act="hbfeat" data-id="${f.id}"><span class="main"><span class="title" style="display:block">${f.name}</span><span class="sub" style="display:block">${(f.effects || []).map(Core.describeEffect).filter(Boolean).join(' · ') || 'Description only'}</span></span></button>`)}</div></div>` : ''}
+      ${d.feats.some((f) => (f.kind || 'feat') === 'feat') ? html`<div class="card"><div class="card-title"><h3>Feats</h3></div><div class="list">${d.feats.filter((f) => (f.kind || 'feat') === 'feat').map((f) => html`<button type="button" class="row tap" data-act="hbfeat" data-id="${f.id}"><span class="main"><span class="title" style="display:block">${f.name}</span><span class="sub" style="display:block">${(f.effects || []).map(Core.describeEffect).filter(Boolean).join(' · ') || (d.snapBy && !S.hb.has(f.id) ? 'Private book content' : 'Description only')}</span></span></button>`)}</div></div>` : ''}
       ${spells}
       ${res.length ? html`<div class="card"><div class="card-title"><h3>Resources</h3></div><div class="list">${res}</div></div>` : ''}
       ${invCardHtml(ch, edit)}${itemSuggestions()}
@@ -7367,8 +7512,12 @@ const UI = (() => {
     const d = Store.derived(ch);
     const who = ch.name || 'Hero';
     switch (a) {
-      case 'edit-hero':
-        return openBuilder(ch);
+      case 'edit-hero': {
+        const hid = Store.hiddenClass(ch);
+        if (!hid) return openBuilder(ch);
+        if (hid.known) return toast(`${who} uses a class only ${Store.accountName(hid.by) || 'the person who imported it'} can see, so only they can edit the build. Hit points, slots, items and notes work here as usual.`, 'warn');
+        return confirmSheet('This hero’s class isn’t here', 'It was deleted, or it’s someone’s private book content. If you edit the hero now you have to pick another class or subclass, and saving replaces the old one.', 'Edit anyway', () => openBuilder(ch));
+      }
       case 'play-as':
         Store.setMyChar(ch.id);
         toast(`You’re playing ${who}.`);
@@ -7519,6 +7668,7 @@ const UI = (() => {
       case 'spell':
         return openSpell(b.dataset.i, ch);
       case 'feat':
+        if (d.snapBy && D.features && !D.features[b.dataset.f]) return toast(PRIVATE_TEXT);
         return openText(D.features && D.features[b.dataset.f] ? D.features[b.dataset.f].n : 'Feature', D.features && D.features[b.dataset.f] ? D.features[b.dataset.f].d : 'Loading…');
       case 'trait':
         return openText(R.traits[b.dataset.t].n, R.traits[b.dataset.t].d);
@@ -7564,7 +7714,7 @@ const UI = (() => {
       case 'ab-read': {
         const x = d.abilities[Number(b.dataset.i)];
         if (!x) return;
-        const text = x.featId && D.features && D.features[x.featId] ? D.features[x.featId].d : x.desc;
+        const text = x.featId && D.features && D.features[x.featId] ? D.features[x.featId].d : x.desc || (d.snapBy ? PRIVATE_TEXT : '');
         return openText(abilityName(x), [text, [costText(ch, d, x.res, x.n, x.resName), x.note].filter(Boolean).join(' · ')].filter(Boolean).join('\n\n'));
       }
       case 'ab-use': {
@@ -7621,6 +7771,7 @@ const UI = (() => {
       case 'hbfeat': {
         const f = S.hb.get(b.dataset.id);
         if (f) openFeat(f);
+        else if (d.snapBy) toast(PRIVATE_TEXT);
         return;
       }
       case 'delete-hero':
@@ -8196,11 +8347,12 @@ const UI = (() => {
     const existing = H.editId && S.chars.get(H.editId);
     if (existing) {
       // things that change at the table while the builder is open: keep the live values, not the builder's old copy
-      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx', 'inv', 'coins'].forEach((k) => {
+      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx', 'inv', 'coins', 'snap'].forEach((k) => {
         if (existing[k] !== undefined) c[k] = Store.clone(existing[k]);
       });
       const max = Core.derive(c, R, Store.featsFor(c)).hpMax;
-      if (c.hp != null && c.hp > max) c.hp = max;
+      // with a private feat or item this device can't see, its own maximum may be too low
+      if (c.hp != null && c.hp > max && !Store.missingHb(c).length) c.hp = max;
     } else {
       c.owner = S.me.pk;
       c.hp = null;

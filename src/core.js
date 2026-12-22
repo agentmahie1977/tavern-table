@@ -1357,6 +1357,71 @@ const Core = (() => {
     return tokenCells(tok).some(([c, r]) => !!fogState.visible[c + ',' + r]);
   }
 
+  /* ------------------------------ finished numbers for heroes that use private homebrew */
+  // A hero can use entries only their owner sees (official book content, vis "me"). Everyone else gets the
+  // finished numbers from the hero (ch.snap, a JSON string): names and numbers, never the entries' text.
+  const SNAP_KEYS = ['level', 'pb', 'scores', 'mods', 'saves', 'skills', 'passive', 'init', 'speed', 'hpMax', 'ac', 'acNote', 'cast', 'attacks', 'breath', 'features',
+    'traits', 'resources', 'classSpecific', 'hitDice', 'hd', 'joat', 'halfOn', 'critMin', 'toggles', 'granted', 'styles', 'extraAttacks', 'abilities', 'grantedCost',
+    'disciple', 'supremeHealing', 'songOfRest'];
+  // the parts of a hero the numbers are worked out from (not hit points, used slots, notes and the like)
+  const BUILD_KEYS = ['cls', 'subclass', 'level', 'race', 'subrace', 'background', 'base', 'asi', 'raceChoice', 'raceSkills', 'bgSkills', 'skills', 'expertise', 'armor', 'shield',
+    'weapons', 'feats', 'styles', 'picks', 'hpMode', 'hpManual', 'ancestry', 'acBonus', 'speedBonus', 'customRes', 'fx'];
+  function stableJson(v) {
+    if (Array.isArray(v)) return '[' + v.map(stableJson).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + stableJson(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  function hashText(s) {
+    let a = 0x811c9dc5;
+    let b = 5381;
+    for (let i = 0; i < s.length; i++) {
+      a = Math.imul(a ^ s.charCodeAt(i), 16777619) >>> 0;
+      b = (Math.imul(b, 33) + s.charCodeAt(i)) >>> 0;
+    }
+    return a.toString(36) + b.toString(36);
+  }
+  function buildKey(ch) {
+    const o = {};
+    BUILD_KEYS.forEach((k) => (o[k] = ch[k]));
+    o.worn = (Array.isArray(ch.inv) ? ch.inv : []).filter((it) => it && it.hb && it.eq).map((it) => [it.hb, !!it.at]);
+    return hashText(stableJson(o));
+  }
+  function snapDerived(d, featureName) {
+    const o = {};
+    SNAP_KEYS.forEach((k) => {
+      if (d[k] !== undefined) o[k] = d[k];
+    });
+    o.features = d.features.map((f) => Object.assign({}, f, { n: featureName ? featureName(f.id) : '' }));
+    // an ability from homebrew keeps its name, cost and roll; its wording stays with the owner
+    o.abilities = d.abilities.map((a) => Object.assign({}, a, { desc: a.featId || a.src === 'class' ? a.desc : '', note: a.featId || a.src === 'class' ? a.note : '' }));
+    o.granted = d.granted.map((g) => Object.assign({}, g, { note: '' }));
+    o.grantedCost = d.grantedCost.map((g) => Object.assign({}, g, { note: '' }));
+    o.cls = { n: d.cls.n };
+    o.sub = d.sub ? { n: d.sub.n } : null;
+    o.feats = d.feats.map((f) => ({ id: f.id, kind: f.kind || 'feat', name: txt(f.name, 60), effects: [] }));
+    return o;
+  }
+  // lay a hero's saved numbers over what this device works out itself; anything of the wrong shape is ignored
+  function applySnap(live, snap) {
+    const d = Object.assign({}, live);
+    const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    const nullable = { cast: 1, breath: 1, sub: 1, songOfRest: 1 };
+    SNAP_KEYS.concat(['cls', 'sub', 'feats']).forEach((k) => {
+      const v = snap[k];
+      if (v === undefined) return;
+      if (nullable[k]) {
+        if (v === null || (k === 'songOfRest' ? typeof v === 'string' : isObj(v))) d[k] = v;
+      } else if (Array.isArray(live[k])) {
+        if (Array.isArray(v)) d[k] = v.filter((x) => x != null);
+      } else if (isObj(live[k])) {
+        if (isObj(v)) d[k] = Object.assign({}, k === 'cls' ? null : live[k], v);
+      } else if (live[k] == null || typeof v === typeof live[k]) d[k] = v;
+    });
+    if (d.cast && !Array.isArray(d.cast.slots)) d.cast = live.cast;
+    d.choices = [];
+    return d;
+  }
+
   /* ------------------------------------------- book import (any AI chat) */
   // People take a book to any AI chat with BOOK_PROMPT, then paste or open the answer here.
   // parseBookAnswer finds the entries in that answer (whole JSON, several code blocks, or an
@@ -1729,6 +1794,7 @@ const Core = (() => {
     templateCells, tokenCells, cellsHit, distanceFt, edgePoint, CONE_HALF,
     EFFECT_TYPES, ATTACK_FILTERS, DAMAGE_TYPES, featEffects, describeEffect, cleanDmg,
     RESETS, RESET_LABEL, cleanRegain, restRecovery, STYLES, LIFE_SPELLS, SRD_USE, optionCount, expandOptions, SCHOOLS, SIZES, SHAPES, CR_LIST, CR_XP, scaleExpr, featureLevels, homebrewClass, spellFromHomebrew, monsterFromHomebrew, crValue,
+    buildKey, hashText, stableJson, snapDerived, applySnap,
     bookPrompt, parseBookAnswer, bookEntry, bookKindOf,
     tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
     _setRng: (f) => { rng = f; },

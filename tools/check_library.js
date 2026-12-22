@@ -222,6 +222,33 @@ async function main() {
     await sleep(800);
     const rt = hbA().find((f) => f.name === 'Rune Touched');
     check('editor: Every campaign removes the campaign list', rt && !('camps' in rt), rt);
+    // ---- a hero with a private official class: the owner's numbers reach everyone, the text doesn't
+    B.eval(`Store.Act.saveHomebrew('priv1', { kind: 'class', name: 'Veiled', desc: 'HIDDENTEXT', origin: 'official', vis: 'me', hd: '6', saves: ['int', 'wis'], armor: [], weapons: 'simple', cast: 'full', castAb: 'int', cantrips: '2', subLevel: '3', features: [{ lvl: '1', name: 'Veil', desc: 'HIDDENTEXT', act: 'bonus', effects: [{ t: 'ac', n: 2 }] }], by: ${JSON.stringify(bo.id)}, byName: 'Bo' });
+      Store.Act.saveChar('hero1', { name: 'Vex', owner: ${JSON.stringify(bo.id)}, race: 'human', cls: 'hb-priv1', level: 5, base: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 }, hp: null, conds: [], spells: [], feats: [], weapons: [] })`);
+    await sleep(2500);
+    const nums = (w) => JSON.parse(w.eval(`JSON.stringify((() => { const d = Store.derived(Store.S.chars.get('hero1')) || {}; return [d.cls && d.cls.n, d.hpMax, d.ac, d.cast && d.cast.slots, d.cast && d.cast.dc]; })())`));
+    check('DM can’t see the private class', !A.eval(`Store.S.hb.has('priv1')`));
+    check('DM sees the owner’s numbers for that hero', nums(A)[0] === 'Veiled' && JSON.stringify(nums(A)) === JSON.stringify(nums(B)), [nums(A), nums(B)]);
+    check('the private text isn’t in the hero', !/HIDDENTEXT/.test(A.eval(`JSON.stringify(Store.S.chars.get('hero1'))`)));
+    await tab(A, 'heroes');
+    await click(A, '[data-act="open-hero"][data-id="hero1"]');
+    await sleep(300);
+    check('DM’s sheet shows the class and the note', /Veiled/.test($(A, '#p-heroes').textContent) && /only Bo can see/.test($(A, '#p-heroes').textContent), $(A, '#p-heroes').textContent.slice(0, 400));
+    await click(A, '[data-act="edit-hero"]');
+    check('DM can’t replace the class through the builder', !!$(A, '[data-act="edit-hero"]') && A.eval(`Store.S.chars.get('hero1').cls`) === 'hb-priv1');
+    $(A, '#hpAmt').value = '5';
+    await click(A, '[data-act="hp-dmg"]');
+    await sleep(1000);
+    check('DM damages the hero from the right maximum', B.eval(`Store.S.chars.get('hero1').hp`) === nums(B)[1] - 5, B.eval(`Store.S.chars.get('hero1').hp`));
+    B.eval(`Store.Act.patchChar('hero1', { level: 9 })`);
+    await sleep(2500);
+    check('a level-up reaches the DM', JSON.stringify(nums(A)) === JSON.stringify(nums(B)) && nums(A)[3][4] === 1, [nums(A), nums(B)]);
+    const before = B.eval(`Store.S.chars.get('hero1').snap`);
+    await sleep(1500);
+    check('the numbers are saved once, not over and over', before === B.eval(`Store.S.chars.get('hero1').snap`));
+    B.eval(`Store.Act.deleteHomebrew('priv1')`);
+    await sleep(2500);
+    check('deleting the class drops the saved numbers', A.eval(`Store.S.chars.get('hero1').snap`) === '', A.eval(`Store.S.chars.get('hero1').snap`));
     check('no page errors', errors.length === 0, errors.slice(0, 5));
     [A, B, B2].forEach((w) => w.close());
   } finally {

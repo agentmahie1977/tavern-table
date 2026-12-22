@@ -106,6 +106,11 @@ python3 -m http.server          # then open http://localhost:8000/test.html (sol
   item into a homebrew doc. Official-book entries get `vis: 'me'`: the client hides others' private docs, and in
   accounts mode server.js and php/api.php don't send them to anyone else (`hiddenFrom` / `hidden_text`).
   Admin backups still include them.
+- Heroes using someone's private entries: the device that can see them saves the finished numbers in the hero as
+  `ch.snap` (a JSON string, so updates don't merge into it; `writeSnaps()` in store.js, `Core.snapDerived()` drops the
+  entries' text). `Store.derived()` lays it over its own result where an entry is missing (`d.snapBy`); such a hero's
+  class can't be edited in the builder by others (`Store.hiddenClass()`). A new field in `derive()` that sheets
+  show must be added to `SNAP_KEYS` (and bump `SNAP_V`).
 - Homebrew campaigns: a homebrew doc may carry `camps` (campaign ids); then only those campaigns use it
   (`Store.hbIn(f, cid)`, used by `mergeHomebrew()` and the Homebrew list). No `camps` = every campaign (older entries,
   hand-made ones). Book imports default to the campaign that's open ("Use these entries in"); the editor's "Used in"

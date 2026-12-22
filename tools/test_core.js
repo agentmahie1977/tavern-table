@@ -423,4 +423,22 @@ eq(d.resources.filter((x) => x.custom || x.feat).map((x) => [x.reset, x.regain])
   ok((() => { Core.parseBookAnswer('['.repeat(20000) + ']'.repeat(20000)); return true; })(), 'deep nesting does not throw');
   eq(pb('{"items":[{"kind":"feat","name":"A"},{"kind":"feat","na'), [['feat:A'], true], 'a real cut-off is still flagged');
 }
+{ // heroes with private homebrew: the numbers travel, the text doesn't
+  const R = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../data/rules.json')));
+  const f = { id: 'p1', kind: 'class', name: 'Secretist', hd: 6, saves: ['int', 'wis'], armor: [], weapons: 'simple', cast: 'full', castAb: 'int', features: [{ lvl: 1, name: 'Hush', desc: 'SECRET TEXT', act: 'bonus', note: 'SECRET NOTE' }] };
+  const R2 = Object.assign({}, R, { classes: Object.assign({}, R.classes, { 'hb-p1': Core.homebrewClass(f, R) }) });
+  const ch = { cls: 'hb-p1', level: 5, race: 'human', base: { int: 16, con: 12 }, feats: ['q1'] };
+  const feats = [{ id: 'p1f0', kind: 'feature', name: 'Hush', desc: 'SECRET TEXT', act: 'bonus', note: 'SECRET NOTE', effects: [{ t: 'ac', n: 2 }] }];
+  const real = Core.derive(ch, R2, feats);
+  const text = JSON.stringify(Core.snapDerived(real, () => 'Hush'));
+  ok(!/SECRET/.test(text), 'no private text in the saved numbers');
+  ok(text.length < 20000, 'saved numbers stay small');
+  const seen = Core.applySnap(Core.derive(ch, R, []), JSON.parse(text));
+  eq([seen.cls.n, seen.hpMax, seen.ac, seen.cast.slots, seen.cast.dc, seen.saves, seen.abilities.length], [real.cls.n, real.hpMax, real.ac, real.cast.slots, real.cast.dc, real.saves, real.abilities.length], 'others see the owner numbers');
+  const live = Core.derive(ch, R, []);
+  const odd = Core.applySnap(live, { hpMax: '<b>', attacks: 'x', saves: [], cast: { slots: 5 }, cls: null, skills: null });
+  eq([odd.hpMax, odd.attacks, odd.saves, odd.cls.n], [live.hpMax, live.attacks, live.saves, live.cls.n], 'numbers of the wrong shape are ignored');
+  eq(Core.buildKey({ cls: 'a', base: { str: 1, dex: 2 } }), Core.buildKey({ base: { dex: 2, str: 1 }, cls: 'a', hp: 3, notes: 'x' }), 'build key ignores order and hit points');
+  ok(Core.buildKey({ cls: 'a', level: 1 }) !== Core.buildKey({ cls: 'a', level: 2 }), 'build key follows the build');
+}
 console.log('core tests passed:', n);

@@ -442,11 +442,13 @@ const UI = (() => {
   function canEditChar(ch) {
     return !!ch && !S.readOnly && (S.dm || ch.owner === S.me.pk);
   }
+  const PRIVATE_TEXT = 'Only the person who imported this book content can read its text.';
   function heroLine(ch) {
     const R = D.rules;
     if (!R) return '';
     const race = ch.subrace && R.subraces[ch.subrace] ? R.subraces[ch.subrace].n : R.races[ch.race] ? R.races[ch.race].n : '';
-    const cls = R.classes[ch.cls] ? R.classes[ch.cls].n : '';
+    const d = R.classes[ch.cls] ? null : Store.derived(ch);
+    const cls = R.classes[ch.cls] ? R.classes[ch.cls].n : d && d.snapBy ? d.cls.n : '';
     return `Level ${ch.level || 1} ${race} ${cls}`.replace(/\s+/g, ' ').trim();
   }
   function tokenForChar(id) {
@@ -644,8 +646,10 @@ const UI = (() => {
     const hp = Store.heroHp(ch);
     const conds = ch.conds || [];
     const tok = tokenForChar(ch.id);
-    const cls = d.cls;
+    const cls = d.noClass ? { n: 'unknown class' } : d.cls;
     const sub = d.sub;
+    const snapNote = d.snapBy ? html`<p class="hint">This hero uses book content that only ${Store.accountName(d.snapBy) || 'the person who imported it'} can see. The numbers are right; the text of those entries isn’t shown.</p>`
+      : d.noClass ? html`<p class="hint warn-text">This device can’t see this hero’s class, so the numbers may be wrong. If it’s someone’s private book content, they need to open the table once; otherwise the class was deleted.</p>` : '';
     const raceName = ch.subrace && R.subraces[ch.subrace] ? R.subraces[ch.subrace].n : d.race ? d.race.n : '';
     const bg = ch.background === 'custom' ? 'Custom background' : R.backgrounds[ch.background] ? R.backgrounds[ch.background].n : '';
     const mode = H.mode;
@@ -716,7 +720,7 @@ const UI = (() => {
     const deathHtml = hp.hp === 0 ? html`<div class="card"><div class="card-title"><h3>Death saves</h3><button type="button" class="btn btn-sm" data-act="roll-death" ${edit ? '' : 'disabled'}>Roll death save</button></div>
       <div class="death"><span class="small">Successes</span><div class="slot-pips ok">${[0, 1, 2].map((k) => html`<button type="button" class="slot-pip ${k < death.s ? 'used' : ''}" data-act="death" data-k="s" data-n="${k}" ${edit ? '' : 'disabled'}></button>`)}</div>
       <span class="small">Failures</span><div class="slot-pips bad">${[0, 1, 2].map((k) => html`<button type="button" class="slot-pip ${k < death.f ? 'used' : ''}" data-act="death" data-k="f" data-n="${k}" ${edit ? '' : 'disabled'}></button>`)}</div></div></div>` : '';
-    const feats = d.features.map((f) => html`<button type="button" class="chip" data-act="feat" data-f="${f.id}">${(D.features && D.features[f.id] && D.features[f.id].n) || titleCase(f.id.replace(/-/g, ' '))} <span class="muted">${f.lvl}</span></button>`);
+    const feats = d.features.map((f) => html`<button type="button" class="chip" data-act="feat" data-f="${f.id}">${(D.features && D.features[f.id] && D.features[f.id].n) || f.n || titleCase(f.id.replace(/-/g, ' '))} <span class="muted">${f.lvl}</span></button>`);
     const traits = d.traits.map((t) => html`<button type="button" class="chip" data-act="trait" data-t="${t}">${R.traits[t] ? R.traits[t].n : t}</button>`);
     const bgFeat = ch.background && R.backgrounds[ch.background] ? R.backgrounds[ch.background].feature : null;
     return html`
@@ -726,6 +730,7 @@ const UI = (() => {
         <div class="hero-sub">Level ${d.level} ${raceName} ${cls.n}${sub ? ` (${sub.n})` : ''}${bg ? ` · ${bg}` : ''}</div>
         ${S.myChar !== ch.id && ch.owner === S.me.pk ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="play-as" style="margin-top:6px">Play as this hero</button>` : ''}
         ${ch.owner !== S.me.pk && !S.dm ? html`<div class="small muted">Read only: another player’s hero.</div>` : ''}</div></div>
+      ${snapNote}
       <div class="card"><div class="hp-box"><div><div class="label">Hit points</div><div class="hp-big">${hp.hp}<small> / ${hp.max}${hp.tmp ? ` · +${hp.tmp} temp` : ''}</small></div></div>
         <div>${hpBar(hp.hp, hp.max)}</div></div>
         ${edit ? html`<div class="hp-ctrl"><input type="number" id="hpAmt" inputmode="numeric" min="0" placeholder="0" aria-label="Amount">
@@ -742,7 +747,7 @@ const UI = (() => {
       <div class="card"><div class="card-title"><h3>Abilities</h3><span class="small muted">Tap to roll a check or save</span></div><div class="abil-grid">${abil}</div></div>
       <div class="card"><div class="card-title"><h3>Skills</h3></div><div class="skill-list">${skills}</div></div>
       ${actionsCardHtml(ch, d, attacks, edit)}
-      ${d.feats.some((f) => (f.kind || 'feat') === 'feat') ? html`<div class="card"><div class="card-title"><h3>Feats</h3></div><div class="list">${d.feats.filter((f) => (f.kind || 'feat') === 'feat').map((f) => html`<button type="button" class="row tap" data-act="hbfeat" data-id="${f.id}"><span class="main"><span class="title" style="display:block">${f.name}</span><span class="sub" style="display:block">${(f.effects || []).map(Core.describeEffect).filter(Boolean).join(' · ') || 'Description only'}</span></span></button>`)}</div></div>` : ''}
+      ${d.feats.some((f) => (f.kind || 'feat') === 'feat') ? html`<div class="card"><div class="card-title"><h3>Feats</h3></div><div class="list">${d.feats.filter((f) => (f.kind || 'feat') === 'feat').map((f) => html`<button type="button" class="row tap" data-act="hbfeat" data-id="${f.id}"><span class="main"><span class="title" style="display:block">${f.name}</span><span class="sub" style="display:block">${(f.effects || []).map(Core.describeEffect).filter(Boolean).join(' · ') || (d.snapBy && !S.hb.has(f.id) ? 'Private book content' : 'Description only')}</span></span></button>`)}</div></div>` : ''}
       ${spells}
       ${res.length ? html`<div class="card"><div class="card-title"><h3>Resources</h3></div><div class="list">${res}</div></div>` : ''}
       ${invCardHtml(ch, edit)}${itemSuggestions()}
@@ -865,8 +870,12 @@ const UI = (() => {
     const d = Store.derived(ch);
     const who = ch.name || 'Hero';
     switch (a) {
-      case 'edit-hero':
-        return openBuilder(ch);
+      case 'edit-hero': {
+        const hid = Store.hiddenClass(ch);
+        if (!hid) return openBuilder(ch);
+        if (hid.known) return toast(`${who} uses a class only ${Store.accountName(hid.by) || 'the person who imported it'} can see, so only they can edit the build. Hit points, slots, items and notes work here as usual.`, 'warn');
+        return confirmSheet('This hero’s class isn’t here', 'It was deleted, or it’s someone’s private book content. If you edit the hero now you have to pick another class or subclass, and saving replaces the old one.', 'Edit anyway', () => openBuilder(ch));
+      }
       case 'play-as':
         Store.setMyChar(ch.id);
         toast(`You’re playing ${who}.`);
@@ -1017,6 +1026,7 @@ const UI = (() => {
       case 'spell':
         return openSpell(b.dataset.i, ch);
       case 'feat':
+        if (d.snapBy && D.features && !D.features[b.dataset.f]) return toast(PRIVATE_TEXT);
         return openText(D.features && D.features[b.dataset.f] ? D.features[b.dataset.f].n : 'Feature', D.features && D.features[b.dataset.f] ? D.features[b.dataset.f].d : 'Loading…');
       case 'trait':
         return openText(R.traits[b.dataset.t].n, R.traits[b.dataset.t].d);
@@ -1062,7 +1072,7 @@ const UI = (() => {
       case 'ab-read': {
         const x = d.abilities[Number(b.dataset.i)];
         if (!x) return;
-        const text = x.featId && D.features && D.features[x.featId] ? D.features[x.featId].d : x.desc;
+        const text = x.featId && D.features && D.features[x.featId] ? D.features[x.featId].d : x.desc || (d.snapBy ? PRIVATE_TEXT : '');
         return openText(abilityName(x), [text, [costText(ch, d, x.res, x.n, x.resName), x.note].filter(Boolean).join(' · ')].filter(Boolean).join('\n\n'));
       }
       case 'ab-use': {
@@ -1119,6 +1129,7 @@ const UI = (() => {
       case 'hbfeat': {
         const f = S.hb.get(b.dataset.id);
         if (f) openFeat(f);
+        else if (d.snapBy) toast(PRIVATE_TEXT);
         return;
       }
       case 'delete-hero':
@@ -1694,11 +1705,12 @@ const UI = (() => {
     const existing = H.editId && S.chars.get(H.editId);
     if (existing) {
       // things that change at the table while the builder is open: keep the live values, not the builder's old copy
-      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx', 'inv', 'coins'].forEach((k) => {
+      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx', 'inv', 'coins', 'snap'].forEach((k) => {
         if (existing[k] !== undefined) c[k] = Store.clone(existing[k]);
       });
       const max = Core.derive(c, R, Store.featsFor(c)).hpMax;
-      if (c.hp != null && c.hp > max) c.hp = max;
+      // with a private feat or item this device can't see, its own maximum may be too low
+      if (c.hp != null && c.hp > max && !Store.missingHb(c).length) c.hp = max;
     } else {
       c.owner = S.me.pk;
       c.hp = null;
