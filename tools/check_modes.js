@@ -163,6 +163,16 @@ const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name
     });
     await until(ann, () => Store.S.journal.has('jcat') && Store.S.chars.has('brin'));
   });
+  await step('claude.ai: the DM’s ping brings everyone’s view along, a player’s doesn’t', async () => {
+    const view = (p) => p.evaluate(() => [Board.x.V.tx, Board.x.V.ty].map(Math.round).join());
+    const was = await view(cat);
+    await bob.evaluate(() => Store.Act.ping(200, 200, true));
+    await until(cat, () => !!document.querySelector('.ping'));
+    await wait(300);
+    if ((await view(cat)) !== was) throw new Error('a player moved someone’s view');
+    await ann.evaluate(() => Store.Act.ping(200, 200, true));
+    await until(cat, (x) => [Board.x.V.tx, Board.x.V.ty].map(Math.round).join() !== x, was);
+  });
   await step('claude.ai: cards, shops and music work there too', async () => {
     await ann.evaluate(() => {
       Store.Act.put('decks', 'd1', { name: 'Cards', cards: [{ id: 'a', n: 'A' }, { id: 'b', n: 'B' }], left: ['a', 'b'], disc: [], open: 1, vis: 'all' });

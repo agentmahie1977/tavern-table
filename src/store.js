@@ -1606,7 +1606,7 @@ const Store = (() => {
         }
         if (pg && t && t !== seen) {
           lastPing.set(key, t);
-          emit('ping', { x: pg.x, y: pg.y, sc: pg.sc, col: p.presence.col || '#d8a54a' });
+          emit('ping', { x: pg.x, y: pg.y, sc: pg.sc, col: p.presence.col || '#d8a54a', pull: !!(pg.pull && p.presence.dm === 1) });
         }
       });
       emit('peers', ch);
@@ -2184,8 +2184,10 @@ const Store = (() => {
       } catch (e) { /* not important */ }
     },
     // Pings ride on presence so every viewer can send them, edit access or not
-    ping(x, y) {
+    // a DM can also bring everyone's view to the spot (pull)
+    ping(x, y, pull) {
       const pg = { x: Math.round(x), y: Math.round(y), t: Date.now(), sc: activeScene().id };
+      if (pull && S.dm) pg.pull = 1;
       emit('ping', { x: pg.x, y: pg.y, col: S.me.color, sc: pg.sc, mine: true });
       if (S.room) pushPresence({ pg });
     },

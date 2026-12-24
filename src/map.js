@@ -1161,7 +1161,7 @@ const Board = (() => {
     }
     if (tool === 'ping') {
       G.mode = 'none';
-      Store.Act.ping(wx, wy);
+      Store.Act.ping(wx, wy, e.shiftKey);
       return;
     }
     if (tokEl && S.tokens.has(tokEl.dataset.id)) {
@@ -1432,7 +1432,7 @@ const Board = (() => {
           return;
         }
         setTool(tool === t ? 'select' : t);
-        if (t === 'ping' && tool === 'ping' && UIx) UIx.toast('Tap the map to ping. With the normal pointer, a long press on an empty spot pings too.');
+        if (t === 'ping' && tool === 'ping' && UIx) UIx.toast('Tap the map to ping. With the normal pointer, a long press on an empty spot pings too.' + (S.dm ? ' Hold Shift to bring everyone’s view there.' : ''));
         break;
       }
       case 'fog-toggle':
