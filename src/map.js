@@ -10,7 +10,6 @@ const Board = (() => {
   let fog = null; // current fog state for this scene (null when fog is off)
   let fogSaveT = 0;
   let shownDims = '';
-  let wallDraft = null;
   const V = { z: 1, tx: 0, ty: 0 };
   let scene = null;
   let sceneId = null;
@@ -27,8 +26,6 @@ const Board = (() => {
   const pendingMoves = new Map();
   const remoteDrag = new Map();
   const peerDragId = new Map();
-  let myRuler = null;
-  let rulerTimer = 0;
   const pointers = new Map();
   let G = null;
 
@@ -54,13 +51,24 @@ const Board = (() => {
     return [(cx - r.left - V.tx) / V.z, (cy - r.top - V.ty) / V.z];
   }
   const g = () => grid.size;
-  const cellOf = (x, y) => [Math.floor((x - grid.ox) / grid.size), Math.floor((y - grid.oy) / grid.size)];
-  const cellCenter = (c, r) => [grid.ox + (c + 0.5) * grid.size, grid.oy + (r + 0.5) * grid.size];
+  let geo = Geo.make(grid); // the grid's shape: squares, hexes or diamonds
+  const cellOf = (x, y) => geo.at(x, y);
+  const cellCenter = (c, r) => geo.center(c, r);
   const snapPoint = (x, y, step) => {
+    if (geo.type !== 'sq') {
+      // the nearest corner or middle of a cell
+      const [c, r] = geo.at(x, y);
+      return geo.poly(c, r).concat([geo.center(c, r)]).reduce((a, p) => (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(a[0] - x, a[1] - y) ? p : a));
+    }
     const s = step || grid.size;
     return [grid.ox + Math.round((x - grid.ox) / s) * s, grid.oy + Math.round((y - grid.oy) / s) * s];
   };
   const diagRule = () => (S.game && S.game.diag) || '5';
+  // layers.js adds drawing, pictures, lights, doors and the rest through these
+  const hooks = {};
+  const hook = (name, ...a) => (hooks[name] ? hooks[name](...a) : undefined);
+  let preview = null; // DM: look at the table as the players do ('*') or as one token (its id)
+  const dmEye = () => S.dm && !preview;
 
   /* ---------------------------------------------------------- init */
   function init(el) {
@@ -69,15 +77,22 @@ const Board = (() => {
       <div class="world" id="world">
         <div class="blankmap" hidden></div>
         <img class="mapimg" alt="" hidden draggable="false">
-        <svg class="layer-grid" xmlns="http://www.w3.org/2000/svg"><path class="grid-path" fill="none"/></svg>
+        <svg class="layer-objs" data-ly="map" xmlns="http://www.w3.org/2000/svg"></svg>
+        <svg class="layer-grid" xmlns="http://www.w3.org/2000/svg"><path class="grid-path" fill="none"/><g class="grid-labels"></g></svg>
+        <div class="shade-layer" hidden></div>
+        <svg class="layer-objs" data-ly="light" xmlns="http://www.w3.org/2000/svg"></svg>
         <svg class="layer-tpl" xmlns="http://www.w3.org/2000/svg"><g class="tpls"></g></svg>
+        <svg class="layer-objs" data-ly="tok" xmlns="http://www.w3.org/2000/svg"></svg>
         <canvas class="fog-layer" aria-hidden="true" hidden></canvas>
         <div class="tokens"></div>
+        <svg class="layer-objs" data-ly="fore" xmlns="http://www.w3.org/2000/svg"></svg>
+        <svg class="layer-objs" data-ly="gm" xmlns="http://www.w3.org/2000/svg"></svg>
         <svg class="layer-fx" xmlns="http://www.w3.org/2000/svg"><g class="fx"></g></svg>
         <div class="fxdom"><div class="ghost" hidden></div><div class="dist-tag" hidden></div></div>
       </div>
       <div class="initstrip" data-hud hidden></div>
       <div class="rail" data-hud role="toolbar" aria-label="Table tools"></div>
+      <div class="toolbox" data-hud hidden></div>
       <div class="board-msg" data-hud hidden></div>
       <div class="zoom-tag num" data-hud></div>
       <button class="fab-dice" data-hud data-act="dice" aria-label="Roll dice">${icon('d20')}</button>
@@ -167,6 +182,7 @@ const Board = (() => {
     Store.on('ping', onPing);
     Store.on('relay', renderHud);
     applyScene();
+    hook('init', root);
   }
 
   let lastSize = null;
@@ -187,7 +203,13 @@ const Board = (() => {
   /* --------------------------------------------------------- scene */
   function sceneDims(sc, gr) {
     if (sc.mapId) return [sc.w || 2000, sc.h || 1400];
-    return [(sc.cols || 30) * gr.size, (sc.rows || 20) * gr.size];
+    const c = sc.cols || 30;
+    const r = sc.rows || 20;
+    const g = gr.size;
+    if (gr.type === 'hexr') return [Math.ceil((c + 0.5) * g), Math.ceil((g / Math.sqrt(3)) * (1.5 * r + 0.5))];
+    if (gr.type === 'hexc') return [Math.ceil((g / Math.sqrt(3)) * (1.5 * c + 0.5)), Math.ceil((r + 0.5) * g)];
+    if (gr.type === 'iso') return [((c + r) * g) / 2, ((c + r) * g) / 4];
+    return [c * g, r * g];
   }
   function applyScene() {
     const sc = Store.activeScene();
@@ -203,6 +225,8 @@ const Board = (() => {
       fitted = false;
       gridPreview = null;
       dismissedMsg = false;
+      preview = null;
+      hook('scene', sc.id);
     }
     scene = sc;
     sceneId = sc.id;
@@ -211,6 +235,11 @@ const Board = (() => {
     grid.ox = Number(grid.ox) || 0;
     grid.oy = Number(grid.oy) || 0;
     grid.size = Math.max(8, Number(grid.size) || 70);
+    if (grid.type === 'iso' && !sc.mapId) {
+      grid.ox = ((sc.rows || 20) * grid.size) / 2;
+      grid.oy = 0;
+    }
+    geo = Geo.make(grid);
     [W, H] = sceneDims(sc, grid);
     const dimKey = W + 'x' + H + 'g' + grid.size;
     if (dimKey !== shownDims) {
@@ -244,6 +273,16 @@ const Board = (() => {
       mapImg.hidden = true;
       blank.hidden = false;
     }
+    const look = [safeColor(sc.bg) || '', safeColor(sc.board) || '', sc.light && Number(sc.light.shade) > 0 ? Math.min(0.85, Number(sc.light.shade)) : 0].join('|');
+    if (look !== shownLook) {
+      shownLook = look;
+      const [bg, board, shade] = look.split('|');
+      blank.style.background = bg || '';
+      root.style.backgroundColor = board || '';
+      const sh = root.querySelector('.shade-layer');
+      sh.hidden = !Number(shade);
+      sh.style.background = `rgba(8, 12, 32, ${shade})`;
+    }
     renderGrid();
     if (!fitted) fit();
     renderAll();
@@ -263,7 +302,7 @@ const Board = (() => {
       const pct = Math.round(V.z * 100) + '%';
       if (zoomTag.textContent !== pct) zoomTag.textContent = pct;
     }
-    if (myRuler || S.peers.some((p) => p.presence && p.presence.ru)) renderFx();
+    if (hook('zoomed') || S.peers.some((p) => p.presence && p.presence.ru)) renderFx();
     if (V.z !== lastLabelZoom) {
       clearTimeout(labelTimer);
       labelTimer = setTimeout(() => {
@@ -310,11 +349,14 @@ const Board = (() => {
   }
 
   /* ---------------------------------------------------------- grid */
+  let shownLook = '||0';
   let shownGrid = '';
   function renderGrid() {
-    const gk = [grid.show ? 1 : 0, grid.size, grid.ox, grid.oy, W, H, grid.color, grid.alpha].join('|');
+    const gk = [grid.show ? 1 : 0, grid.size, grid.ox, grid.oy, W, H, grid.color, grid.alpha, geo.type, grid.labels ? 1 : 0, grid.dash ? 1 : 0].join('|');
     if (gk === shownGrid) return;
     shownGrid = gk;
+    renderLabels();
+    gGrid.setAttribute('stroke-dasharray', grid.dash ? `${grid.size * 0.08} ${grid.size * 0.08}` : 'none');
     if (!grid.show) {
       gGrid.setAttribute('d', '');
       return;
@@ -323,16 +365,52 @@ const Board = (() => {
     const x0 = ((grid.ox % s) + s) % s;
     const y0 = ((grid.oy % s) + s) % s;
     let d = '';
+    if (geo.type !== 'sq') {
+      const f = (v) => v.toFixed(1);
+      const half = Math.ceil(geo.poly(0, 0).length / 2); // each side is shared: half of every cell's sides draws them all
+      geo.within(-grid.size, -grid.size, W + grid.size, H + grid.size).forEach(([c, r]) => {
+        const p = geo.poly(c, r);
+        d += 'M' + p.slice(0, half + 1).map((q) => f(q[0]) + ' ' + f(q[1])).join('L');
+      });
+    } else {
     for (let x = x0; x <= W + 0.5; x += s) d += `M${x.toFixed(2)} 0V${H}`;
     for (let y = y0; y <= H + 0.5; y += s) d += `M0 ${y.toFixed(2)}H${W}`;
+    }
     gGrid.setAttribute('d', d);
     gGrid.setAttribute('stroke', safeColor(grid.color) || '#000000');
     gGrid.setAttribute('stroke-opacity', String(Math.max(0.05, Math.min(1, Number(grid.alpha) || 0.3))));
   }
 
-  /* -------------------------------------------------------- tokens */
+  // A, B, C… across and 1, 2, 3… down
+  function colName(n) {
+    let out = '';
+    for (let k = n + 1; k > 0; k = Math.floor((k - 1) / 26)) out = String.fromCharCode(65 + ((k - 1) % 26)) + out;
+    return out;
+  }
+  function renderLabels() {
+    const el = root.querySelector('.grid-labels');
+    if (!grid.labels || geo.type === 'iso') {
+      el.innerHTML = '';
+      return;
+    }
+    const fs = grid.size * 0.24;
+    const col = safeColor(grid.color) || '#000000';
+    let h = '';
+    const [c1, r1] = geo.at(W - 1, H - 1);
+    const [c0, r0] = geo.at(1, 1);
+    for (let c = Math.max(0, c0); c <= Math.min(c1, 300); c++) {
+      const [x] = geo.center(c, 0);
+      h += `<text x="${x}" y="${fs}" text-anchor="middle">${colName(c)}</text>`;
+    }
+    for (let r = Math.max(0, r0); r <= Math.min(r1, 300); r++) {
+      const [, y] = geo.center(0, r);
+      h += `<text x="${fs * 0.25}" y="${y + fs * 0.35}">${r + 1}</text>`;
+    }
+    el.innerHTML = `<g fill="${col}" fill-opacity="0.75" font-size="${fs}" font-weight="700">${h}</g>`;
+  }
+
   /* ---------------------------------------------------- fog of war */
-  // walls are [x1,y1,x2,y2] in map pixels on the scene; fog settings in scene.fog
+  // walls are [x1,y1,x2,y2] or [x1,y1,x2,y2,kind] in map pixels on the scene; fog settings in scene.fog
   let wallsFor = null;
   let wallsKey = '';
   let wallsList = [];
@@ -342,16 +420,65 @@ const Board = (() => {
     if (wallsFor !== scene) {
       wallsFor = scene;
       const raw = Array.isArray(scene && scene.walls) ? scene.walls : [];
-      const key = raw.length + ':' + raw.join(';');
+      const key = raw.length + ':' + raw.join(';') + JSON.stringify((scene && scene.open) || {});
       if (key !== wallsKey) {
         wallsKey = key;
-        wallsList = raw.filter((w) => Array.isArray(w) && w.length === 4 && w.every((v) => Number.isFinite(Number(v)))).map((w) => w.map(Number));
+        wallsList = Geo.walls(scene);
       }
     }
     return wallsList;
   }
   const fogOn = () => !!(scene && scene.fog && scene.fog.enabled);
-  const sightMemo = new WeakMap(); // hero token -> squares it sees, reused until it moves or the walls change
+  const lightMode = () => (scene && scene.light && ['dim', 'dark'].includes(scene.light.mode) ? scene.light.mode : 'day');
+  const sightMemo = new WeakMap(); // token -> squares it sees at each distance, reused until it moves or the walls change
+  const lightMemo = new Map(); // light (as text) -> squares it lights
+  let lightWalls = null;
+  function sightOf(t, ft) {
+    const walls = sceneWalls();
+    const rule = diagRule();
+    const key = [geo.type, grid.size, grid.ox, grid.oy, rule, t.fov || 0, t.fov ? t.rot || 0 : 0].join(',');
+    let m = sightMemo.get(t);
+    if (!m || m.walls !== walls || m.key !== key) {
+      m = { walls, key, at: new Map() };
+      sightMemo.set(t, m);
+    }
+    if (!m.at.has(ft)) m.at.set(ft, Geo.reach(t, geo, walls, { ft, rule, arc: Number(t.fov) || 0, facing: (Number(t.rot) || 0) - 90 }));
+    return m.at.get(ft);
+  }
+  const num0 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  // everything that shines here: lights placed on the map and lights tokens carry
+  function lightSources() {
+    const out = [];
+    S.objs.forEach((o) => {
+      if (o.k === 'light' && o.scene === sceneId && o.on !== 0) out.push({ x: num0(o.x), y: num0(o.y), b: num0(o.b), d: num0(o.d), color: o.color, cone: num0(o.cone), rot: num0(o.rot) - 90 });
+    });
+    S.tokens.forEach((t) => {
+      if (t.scene !== sceneId || !t.light || !(num0(t.light.b) + num0(t.light.d)) || t.light.on === 0) return;
+      const [x, y] = geo.tokenCenter(t);
+      out.push({ x, y, b: num0(t.light.b), d: num0(t.light.d), color: t.light.color, cone: num0(t.light.cone), rot: num0(t.rot) - 90 });
+    });
+    return out;
+  }
+  const darkvisionOf = (t) => {
+    if (t.dv != null) return num0(t.dv);
+    const ch = t.kind === 'pc' && S.chars.get(t.char);
+    const d = ch && Store.derived(ch);
+    return d && d.senses ? num0(d.senses.darkvision) : 0;
+  };
+  // whose eyes this screen looks through
+  function eyes() {
+    const out = [];
+    const own = scene.fog && scene.fog.own && !S.dm;
+    S.tokens.forEach((t) => {
+      if (t.scene !== sceneId) return;
+      if (preview && preview !== '*') return t.id === preview && out.push(t);
+      if (t.kind !== 'pc' && !t.sees && !(Array.isArray(t.ctl) && t.ctl.length && t.kind !== 'monster')) return;
+      if (own && !ownsToken(t)) return;
+      out.push(t);
+    });
+    return out;
+  }
+  const ownKey = () => 'tt.seen.' + S.camp + '.' + sceneId;
   function updateFog() {
     if (!fogOn()) {
       if (fog) {
@@ -361,41 +488,65 @@ const Board = (() => {
       return;
     }
     const f = scene.fog || {};
-    const pcs = [];
-    S.tokens.forEach((t) => t.scene === sceneId && t.kind === 'pc' && pcs.push(t));
-    // nothing that fog depends on changed (heroes' squares, vision, walls, settings): keep the last result
-    const key = [S.dm ? 1 : 0, grid.size, grid.ox, grid.oy, W, H, diagRule(), pcs.map((t) => [t.id, t.c, t.r, t.size, t.vision].join(':')).join('|')].join(';');
-    if (fog && fog.sceneRef === scene && fog.key === key) return;
-    // "Reset explored area" bumps the epoch: forget what this device remembered too
-    const prevExplored = fog && fog.sceneId === sceneId && fog.epoch === (f.epoch || 0) ? fog.explored : {};
+    const pcs = eyes();
     const walls = sceneWalls();
-    const opts = { rule: diagRule(), defaultVisionFt: Number(f.vision) > 0 ? Number(f.vision) : 60 };
-    const memoKey = [grid.size, grid.ox, grid.oy, opts.rule, opts.defaultVisionFt].join(',');
-    const st = Core.createFogState({ explored: Object.assign({}, f.explored || {}, prevExplored), ManualReveal: f.reveal || {}, ManualHide: f.hide || {} });
-    pcs.forEach((t) => {
-      let m = sightMemo.get(t);
-      if (!m || m.walls !== walls || m.key !== memoKey) {
-        m = { walls, key: memoKey, cells: Core.visibleCells([t], grid, walls, opts).map(([c, r]) => c + ',' + r) };
-        sightMemo.set(t, m);
-      }
-      m.cells.forEach((k) => {
-        if (!st.ManualHide[k]) {
-          st.visible[k] = true;
-          st.explored[k] = true;
-        }
-      });
+    const mode = lightMode();
+    const lights = lightSources();
+    // nothing that fog depends on changed (heroes' squares, vision, walls, lights, settings): keep the last result
+    const key = [dmEye() ? 1 : 0, preview || '', geo.type, grid.size, grid.ox, grid.oy, W, H, diagRule(), mode, JSON.stringify(lights), pcs.map((t) => [t.id, t.c, t.r, t.size, t.vision, darkvisionOf(t), t.fov, t.fov ? t.rot : 0, t.blind].join(':')).join('|')].join(';');
+    if (fog && fog.sceneRef === scene && fog.key === key) return;
+    const mine = !S.dm && f.own; // everyone remembers only what their own heroes saw
+    const memory = f.memory !== 0;
+    // "Reset explored area" bumps the epoch: forget what this device remembered too
+    let prevExplored = fog && fog.sceneId === sceneId && fog.epoch === (f.epoch || 0) && !preview && !fog.preview ? fog.explored : {};
+    if (mine && !fog) {
+      const kept = Store.LS.get(ownKey(), null);
+      if (kept && kept.e === (f.epoch || 0) && kept.c) prevExplored = kept.c;
+    }
+    if (lightWalls !== walls || lightMemo.size > 200) {
+      lightWalls = walls;
+      lightMemo.clear();
+    }
+    const lit = mode === 'day' ? [] : lights.map((L) => {
+      const k = [geo.type, grid.size, grid.ox, grid.oy, diagRule(), JSON.stringify(L)].join('|');
+      if (!lightMemo.has(k)) lightMemo.set(k, Geo.lit(L, geo, walls, diagRule()));
+      return lightMemo.get(k);
+    });
+    const far = Math.min(300, Math.ceil(Math.hypot(W, H) / grid.size) * 5);
+    const on = (m) => {
+      const out = {};
+      Object.keys(m || {}).forEach((k) => m[k] && (out[k] = 1));
+      return out;
+    };
+    const st = Core.createFogState({ explored: Object.assign({}, memory && !(preview && preview !== '*') ? (mine ? {} : f.explored || {}) : {}, memory ? prevExplored : {}), ManualReveal: on(f.reveal), ManualHide: on(f.hide) });
+    st.level = {};
+    const src = new Map();
+    const seen = Geo.vision(pcs.map((t) => {
+      const p = { c: t.c, r: t.r, size: t.size, vision: t.vision, dv: darkvisionOf(t), blind: t.blind };
+      src.set(p, t);
+      return p;
+    }), { mode, ft: Number(f.vision) > 0 ? Number(f.vision) : 60, far, lights: lit, sight: (p, ft) => sightOf(src.get(p), ft) });
+    Object.keys(seen).forEach((k) => {
+      if (st.ManualHide[k]) return;
+      st.visible[k] = true;
+      st.explored[k] = true;
+      if (seen[k] !== 2) st.level[k] = seen[k];
     });
     Object.keys(st.ManualReveal).forEach((k) => {
       st.visible[k] = true;
       st.explored[k] = true;
     });
+    if (f.open) st.all = true; // the DM lifted the fog from the whole map
     st.sceneId = sceneId;
     st.sceneRef = scene;
     st.key = key;
     st.epoch = f.epoch || 0;
+    st.preview = preview;
+    st.memory = memory;
     fog = st;
+    if (mine && memory) Store.LS.set(ownKey(), { e: st.epoch, c: st.explored });
     // the DM's device keeps the explored area with the scene
-    if (S.dm && !S.readOnly) {
+    if (S.dm && !S.readOnly && !preview && memory) {
       const saved = f.explored || {};
       const add = {};
       Object.keys(st.explored).forEach((k) => !saved[k] && (add[k] = 1));
@@ -407,14 +558,25 @@ const Board = (() => {
     }
     drawFog();
   }
+  const cellSeen = (c, r) => !fog || fog.all || !!fog.visible[c + ',' + r];
+  const cellKnown = (c, r) => !fog || fog.all || !!fog.explored[c + ',' + r];
   // One canvas pixel per grid square, stretched over the map: tiny to draw and to keep in memory
   function drawFog() {
     if (!fogCanvas) return;
-    if (!fog) {
+    if (!fog || fog.all) {
       fogCanvas.hidden = true;
       return;
     }
     fogCanvas.hidden = false;
+    // players: black where unexplored (or mist), dim where explored; the DM: a light shade where players can't see
+    const dmv = dmEye();
+    const mist = scene.fog.tone === 'mist';
+    const deep = dmv ? 0 : mist ? [126, 136, 146, 255] : [8, 10, 12, 255];
+    const unseen = deep || [10, 14, 20, 89];
+    const remembered = dmv ? [10, 14, 20, 46] : mist ? [126, 136, 146, 170] : [8, 10, 12, 153];
+    const levels = { 1: dmv ? [8, 10, 24, 20] : [8, 10, 24, 82], 3: dmv ? [20, 24, 40, 30] : [20, 24, 40, 112] };
+    const shadeOf = (k) => (fog.visible[k] ? levels[fog.level[k]] || null : fog.explored[k] && fog.memory ? remembered : unseen);
+    if (geo.type !== 'sq') return drawFogCells(shadeOf);
     const g = grid.size;
     const c0 = Math.floor(-grid.ox / g) - 1;
     const r0 = Math.floor(-grid.oy / g) - 1;
@@ -429,17 +591,14 @@ const Board = (() => {
     fogCanvas.style.width = cols * g + 'px';
     fogCanvas.style.height = rows * g + 'px';
     const cx = fogCanvas.getContext('2d');
-    // players: black where unexplored, dim where explored; the DM: a light shade where players can't see.
-    // One pixel per square, written in one go.
-    const unseen = S.dm ? [10, 14, 20, 89] : [8, 10, 12, 255];
-    const remembered = S.dm ? [10, 14, 20, 46] : [8, 10, 12, 153];
+    // one pixel per square, written in one go
     const img = cx.createImageData(cols, rows);
     const px = img.data;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const k = c + c0 + ',' + (r + r0);
-        if (fog.visible[k]) continue;
-        const col = fog.explored[k] ? remembered : unseen;
+        const col = shadeOf(k);
+        if (!col) continue;
         const i = (r * cols + c) * 4;
         px[i] = col[0];
         px[i + 1] = col[1];
@@ -449,10 +608,40 @@ const Board = (() => {
     }
     cx.putImageData(img, 0, 0);
   }
+  // hexes and diamonds: each cell drawn in its own shape, at a size that stays small in memory
+  function drawFogCells(shadeOf) {
+    const k = Math.min(1, 24 / grid.size, 1600 / Math.max(W, H));
+    const w = Math.ceil(W * k);
+    const h = Math.ceil(H * k);
+    if (fogCanvas.width !== w || fogCanvas.height !== h) {
+      fogCanvas.width = w;
+      fogCanvas.height = h;
+    }
+    Object.assign(fogCanvas.style, { left: '0px', top: '0px', width: W + 'px', height: H + 'px' });
+    const cx = fogCanvas.getContext('2d');
+    cx.clearRect(0, 0, w, h);
+    const byShade = new Map();
+    geo.within(-grid.size, -grid.size, W + grid.size, H + grid.size).forEach(([c, r]) => {
+      const s = shadeOf(c + ',' + r);
+      if (!s) return;
+      const key = `rgba(${s[0]}, ${s[1]}, ${s[2]}, ${s[3] / 255})`;
+      if (!byShade.has(key)) byShade.set(key, []);
+      byShade.get(key).push([c, r]);
+    });
+    byShade.forEach((cells, col) => {
+      cx.fillStyle = col;
+      cx.beginPath();
+      cells.forEach(([c, r]) => geo.poly(c, r).forEach(([x, y], i) => (i ? cx.lineTo(x * k, y * k) : cx.moveTo(x * k, y * k))));
+      cx.fill();
+    });
+  }
   function sceneTokens() {
     const out = [];
     S.tokens.forEach((t) => {
-      if (t.scene === sceneId && (!t.hidden || S.dm) && (S.dm || t.kind === 'pc' || ownsToken(t) || Core.tokenVisibleToPlayers(t, fog))) out.push(t);
+      if (t.scene !== sceneId) return;
+      if (dmEye()) return out.push(t);
+      if (t.hidden && !(ownsToken(t) && !S.dm)) return;
+      if (!fog || fog.all || (!S.dm && ownsToken(t)) || t.id === preview || (t.kind === 'pc' && !scene.fog.own) || geo.cells(t).some(([c, r]) => fog.visible[c + ',' + r])) out.push(t);
     });
     return out;
   }
@@ -463,25 +652,28 @@ const Board = (() => {
       const d = ch ? Store.derived(ch) : null;
       return {
         name: ch ? ch.name || 'Hero' : 'Missing hero', color: safeColor(ch && ch.color) || '#8fb0a5', img: safeImg(ch && ch.portrait),
-        hp: hp.hp, max: hp.max, tmp: hp.tmp, ac: d ? d.ac : null, conds: (ch && ch.conds) || [], showHp: true, ch, d,
+        hp: hp.hp, max: hp.max, tmp: hp.tmp, ac: d ? d.ac : null, conds: (ch && ch.conds) || [], showHp: t.hpSee !== 'dm' || S.dm || ownsToken(t), ch, d,
       };
     }
     const mon = t.mon && Store.Data.monstersById ? Store.Data.monstersById.get(t.mon) : null;
+    // a creature whose name the DM keeps to themselves
+    const secret = t.nmSee === 'dm' && !dmEye() && !ownsToken(t);
     return {
-      name: t.name || (mon && mon.n) || 'Token', color: safeColor(t.color) || (t.kind === 'monster' ? '#e2654f' : '#c9b48a'), img: safeImg(Store.monImg(t.mon)),
-      hp: t.hp, max: t.max, ac: t.ac, conds: t.conds || [], showHp: S.dm || t.kind !== 'monster', mon,
+      secret, name: secret ? 'Unknown creature' : t.name || (mon && mon.n) || 'Token', color: safeColor(t.color) || (t.kind === 'monster' ? '#e2654f' : '#c9b48a'), img: secret && !t.pic ? null : safeImg(t.pic) || safeImg(Store.monImg(t.mon)),
+      hp: t.hp, max: t.max, ac: t.ac, conds: t.conds || [], showHp: dmEye() || ownsToken(t) || (t.hpSee ? t.hpSee === 'all' : t.kind !== 'monster'), mon,
     };
   }
   function ownsToken(t) {
     if (!t) return false;
     if (t.owner && t.owner === S.me.pk) return true;
+    if (Array.isArray(t.ctl) && t.ctl.includes(S.me.pk)) return true;
     if (t.kind === 'pc') {
       const ch = S.chars.get(t.char);
       return !!ch && ch.owner === S.me.pk;
     }
     return false;
   }
-  const canMove = (t) => !!t && !S.readOnly && (S.dm || ownsToken(t));
+  const canMove = (t) => !!t && !S.readOnly && !t.lock && (S.dm || (ownsToken(t) && !S.game.pause));
   function turnTokenId() {
     if (!S.game.combat || !S.game.turn) return null;
     const e = S.init.get(S.game.turn);
@@ -528,8 +720,7 @@ const Board = (() => {
           r = pm.r;
         }
       }
-      let x = grid.ox + c * grid.size;
-      let y = grid.oy + r * grid.size;
+      let [x, y] = geo.box(c, r, s);
       let remote = false;
       const rd = remoteDrag.get(t.id);
       if (rd) {
@@ -542,7 +733,7 @@ const Board = (() => {
       const dragging = G && G.mode === 'tok' && G.id === t.id;
       const down0 = info.max && info.hp != null && info.hp <= 0;
       const sig = [x, y, s, grid.size, t.kind, sel === t.id, turn === t.id, !!t.hidden, down0, size < 1, canMove(t), remote, dragging, info.color,
-        info.img ? info.img.length + info.img.slice(-24) : '', info.name, t.num || '', info.conds.length, info.showHp ? info.hp + '/' + info.max : ''].join('\u0001');
+        info.img ? info.img.length + info.img.slice(-24) : '', info.name, t.num || '', info.conds.length, info.showHp ? info.hp + '/' + info.max : '', hook('tokenSig', t, info) || ''].join('\u0001');
       if (el._sig === sig) continue;
       el._sig = sig;
       if (!dragging) el.style.transform = `translate(${x}px, ${y}px)`;
@@ -583,6 +774,7 @@ const Board = (() => {
         bar.firstChild.className = hpClass(info.hp, info.max);
       } else if (bar) bar.remove();
       el.setAttribute('aria-label', info.name);
+      hook('token', t, el, info);
     }
     tokEls.forEach((el, id) => {
       if (!seen.has(id)) {
@@ -606,7 +798,8 @@ const Board = (() => {
   }
   function tokenRectPx(t) {
     const s = Math.max(1, Number(t.size) || 1);
-    return { x: grid.ox + (t.c || 0) * grid.size, y: grid.oy + (t.r || 0) * grid.size, s: s * grid.size };
+    const [x, y] = geo.box(t.c || 0, t.r || 0, s);
+    return { x, y, s: s * grid.size };
   }
   function focusToken(id, select = true) {
     const t = S.tokens.get(id);
@@ -624,6 +817,7 @@ const Board = (() => {
   function selectTok(id) {
     if (id && !S.dm && !sceneTokens().some((t) => t.id === id)) return;
     sel = id;
+    hook('selected', id);
     renderTokens();
     renderHud();
   }
@@ -634,15 +828,13 @@ const Board = (() => {
     const occ = new Set(taken || []);
     S.tokens.forEach((t) => {
       if (t.scene !== sceneId) return;
-      Core.tokenCells(t).forEach(([c, r]) => occ.add(c + ',' + r));
+      geo.cells(t).forEach(([c, r]) => occ.add(c + ',' + r));
     });
-    const cols = Math.floor((W - grid.ox) / grid.size);
-    const rows = Math.floor((H - grid.oy) / grid.size);
     const [c0, r0] = viewCenterCell();
     const fits = (c, r) => {
-      if (c < 0 || r < 0 || c + s > cols || r + s > rows) return false;
-      for (let i = 0; i < s; i++) for (let j = 0; j < s; j++) if (occ.has(c + i + ',' + (r + j))) return false;
-      return true;
+      const [x, y] = geo.box(c, r, s);
+      if (x < -1 || y < -1 || x + s * grid.size > W + 1 || y + s * grid.size > H + 1) return false;
+      return !geo.cells({ c, r, size: s }).some(([a, b]) => occ.has(a + ',' + b));
     };
     for (let rad = 0; rad < 40; rad++) {
       for (let dc = -rad; dc <= rad; dc++) {
@@ -651,7 +843,7 @@ const Board = (() => {
           const c = c0 + dc;
           const r = r0 + dr;
           if (fits(c, r)) {
-            for (let i = 0; i < s; i++) for (let j = 0; j < s; j++) occ.add(c + i + ',' + (r + j));
+            geo.cells({ c, r, size: s }).forEach(([a, b]) => occ.add(a + ',' + b));
             return { c, r, cells: [...occ] };
           }
         }
@@ -685,7 +877,7 @@ const Board = (() => {
   let shownFx = '';
   const tplMemo = new WeakMap(); // saved area -> its drawing, until the grid or zoom changes
   function tplSvg(t0, opts) {
-    const mk = opts.handle ? [grid.size, grid.ox, grid.oy, V.z, opts.handle].join('|') : null;
+    const mk = opts.handle ? [geo.type, grid.size, grid.ox, grid.oy, V.z, opts.handle].join('|') : null;
     if (mk) {
       const m = tplMemo.get(t0);
       if (m && m.k === mk) return m.svg;
@@ -700,9 +892,10 @@ const Board = (() => {
     const t = Object.assign({}, t0, { x: num(t0.x, 0), y: num(t0.y, 0), size: Core.clamp(num(t0.size, 5), 0, 2000), width: num(t0.width, 5), angle: num(t0.angle, 0) });
     const s = grid.size;
     const col = safeColor(t.color) || '#d9a647';
-    const cells = Core.templateCells(t, grid);
+    const cells = Geo.templateCells(t, geo);
     let cd = '';
-    for (const [c, r] of cells) cd += `M${(grid.ox + c * s).toFixed(1)} ${(grid.oy + r * s).toFixed(1)}h${s}v${s}h${-s}z`;
+    if (geo.type !== 'sq') cells.forEach(([c, r]) => (cd += 'M' + geo.poly(c, r).map((p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L') + 'z'));
+    else for (const [c, r] of cells) cd += `M${(grid.ox + c * s).toFixed(1)} ${(grid.oy + r * s).toFixed(1)}h${s}v${s}h${-s}z`;
     const L = (t.size / 5) * s;
     let shape = '';
     if (t.shape === 'circle') shape = `<circle cx="${t.x}" cy="${t.y}" r="${L}"/>`;
@@ -745,11 +938,9 @@ const Board = (() => {
     gTpl.innerHTML = html;
   }
   function tokensInTemplate(t) {
-    const cells = Core.templateCells(t, grid);
-    const out = [];
-    sceneTokens().forEach((tok) => {
-      if (Core.cellsHit(cells, tok)) out.push(tok);
-    });
+    const cells = Geo.templateCells(t, geo);
+    const set = new Set(cells.map((p) => p.join(',')));
+    const out = sceneTokens().filter((tok) => geo.cells(tok).some((p) => set.has(p.join(','))));
     return { cells, tokens: out };
   }
 
@@ -866,36 +1057,10 @@ const Board = (() => {
     renderHud();
   }
 
-  /* ---------------------------------------------------- fx + ruler */
-  function rulerSvg(a, b, col, label) {
-    const [x1, y1] = cellCenter(a[0], a[1]);
-    const [x2, y2] = cellCenter(b[0], b[1]);
-    const w = Math.max(2, 3 / V.z);
-    const fs = 15 / V.z;
-    return `<g><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#0a1512" stroke-width="${w * 2.2}" stroke-linecap="round"/>
-      <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${w * 3} ${w * 2}"/>
-      <circle cx="${x1}" cy="${y1}" r="${w * 2}" fill="${col}"/><circle cx="${x2}" cy="${y2}" r="${w * 2.4}" fill="${col}"/>
-      <text x="${x2}" y="${y2 - w * 5}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff" stroke="#0a1512" stroke-width="${fs * 0.25}" paint-order="stroke">${esc(label)}</text></g>`;
-  }
+  /* ----------------------------------------------------------- fx */
   function renderFx() {
     if (!gFx) return;
-    let html = '';
-    const rule = diagRule();
-    if (myRuler) {
-      const ft = Core.distanceFt(myRuler.b[0] - myRuler.a[0], myRuler.b[1] - myRuler.a[1], rule);
-      html += rulerSvg(myRuler.a, myRuler.b, safeColor(S.me.color) || '#d9a647', ft + ' ft');
-    }
-    S.peers.forEach((p) => {
-      const ru = p.presence && p.presence.ru;
-      if (p.sameTab || !ru || ru.sc !== sceneId || !Array.isArray(ru.a) || !Array.isArray(ru.b)) return;
-      const ft = Core.distanceFt(ru.b[0] - ru.a[0], ru.b[1] - ru.a[1], rule);
-      html += rulerSvg(ru.a, ru.b, safeColor(p.presence.col) || '#d9a647', ft + ' ft');
-    });
-    if (S.dm && (fogOn() || tool === 'walls')) {
-      const w = Math.max(2, 3 / V.z);
-      sceneWalls().forEach(([x1, y1, x2, y2]) => (html += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#93bbff" stroke-width="${w}" stroke-linecap="round"/>`));
-      if (wallDraft) html += `<line x1="${wallDraft[0]}" y1="${wallDraft[1]}" x2="${wallDraft[2]}" y2="${wallDraft[3]}" stroke="#f3cf78" stroke-width="${w}" stroke-dasharray="${w * 3} ${w * 2}" stroke-linecap="round"/>`;
-    }
+    const html = hook('fx') || '';
     if (html === shownFx) return;
     shownFx = html;
     gFx.innerHTML = html;
@@ -912,11 +1077,11 @@ const Board = (() => {
     el.style.setProperty('--c', safeColor(p.col) || '#f3cf78');
     fxLayer.appendChild(el);
     setTimeout(() => el.remove(), 3200);
-    if (!p.mine) {
+    if (!p.mine || p.pull) {
       const r = rect();
       const sx = p.x * V.z + V.tx;
       const sy = p.y * V.z + V.ty;
-      if (sx < 0 || sy < 0 || sx > r.width || sy > r.height) centerOn(p.x, p.y);
+      if (p.pull || sx < 0 || sy < 0 || sx > r.width || sy > r.height) centerOn(p.x, p.y);
     }
   }
   function onPeers() {
@@ -987,19 +1152,11 @@ const Board = (() => {
       aimPointer(wx, wy, true);
       return;
     }
-    if (tool === 'walls' && S.dm) {
-      G.mode = 'wall';
-      const [sx, sy] = snapPoint(wx, wy);
-      wallDraft = [sx, sy, sx, sy];
-      renderFx();
-      return;
-    }
-    if (tool === 'measure') {
-      clearTimeout(rulerTimer);
-      G.mode = 'ruler';
-      const c = cellOf(wx, wy);
-      myRuler = { a: c, b: c };
-      renderFx();
+    // drawing, walls, measuring, picking up things on the map: layers.js takes the gesture and answers with { move, up }
+    const h = hook('down', { e, wx, wy, tokEl, tplEl, tool, touch: e.pointerType === 'touch' });
+    if (h) {
+      G.mode = 'hook';
+      G.h = h;
       return;
     }
     if (tool === 'ping') {
@@ -1057,21 +1214,9 @@ const Board = (() => {
         V.ty = G.vy + dy;
         applyView();
         break;
-      case 'wall': {
-        const [ex, ey] = snapPoint(wx, wy);
-        wallDraft = [wallDraft[0], wallDraft[1], ex, ey];
-        renderFx();
+      case 'hook':
+        if (G.h.move) G.h.move(wx, wy, e, G.moved);
         break;
-      }
-      case 'ruler': {
-        const c = cellOf(wx, wy);
-        if (c[0] !== myRuler.b[0] || c[1] !== myRuler.b[1]) {
-          myRuler.b = c;
-          renderFx();
-          Store.pushPresence({ ru: { a: myRuler.a, b: myRuler.b, sc: sceneId } });
-        }
-        break;
-      }
       case 'aim':
         aimPointer(wx, wy, false);
         break;
@@ -1102,28 +1247,13 @@ const Board = (() => {
       if (window.UI) UI.openTemplateSheet(G.tpl);
     } else if (mode === 'press-empty') {
       if (sel) selectTok(null);
-    } else if (mode === 'wall') {
-      const walls = sceneWalls();
-      const [x1, y1, x2, y2] = wallDraft;
-      if (Math.hypot(x2 - x1, y2 - y1) < 2) {
-        // a tap removes the nearest wall under it
-        const [px, py] = toWorld(e.clientX, e.clientY);
-        const near = 10 / V.z;
-        const i = walls.findIndex(([a, b, c, d]) => {
-          const L = (c - a) ** 2 + (d - b) ** 2 || 1;
-          const t = Math.max(0, Math.min(1, ((px - a) * (c - a) + (py - b) * (d - b)) / L));
-          return Math.hypot(px - (a + t * (c - a)), py - (b + t * (d - b))) < near;
-        });
-        if (i >= 0) Store.Act.patchScene(sceneId, { walls: walls.filter((w, k) => k !== i) });
-      } else if (walls.length < 600) Store.Act.patchScene(sceneId, { walls: walls.concat([[x1, y1, x2, y2].map((v) => Math.round(v * 10) / 10)]) });
-      wallDraft = null;
-      renderFx();
-    } else if (mode === 'ruler') {
-      rulerTimer = setTimeout(() => {
-        myRuler = null;
-        renderFx();
-        Store.pushPresence({ ru: null });
-      }, 2600);
+    } else if (mode === 'hook') {
+      const [wx, wy] = toWorld(e.clientX, e.clientY);
+      const h = G.h;
+      const moved = G.moved;
+      G = null;
+      if (h.up) h.up(wx, wy, e, moved, e.type === 'pointercancel');
+      return;
     }
     G = null;
   }
@@ -1131,15 +1261,8 @@ const Board = (() => {
     if (!G) return;
     clearTimeout(G.lp);
     if (G.mode === 'tok') endTokDrag(true);
-    // a second finger turns a half-drawn wall or ruler into a pinch: don't leave them stuck on the map
-    if (G.mode === 'wall') {
-      wallDraft = null;
-      renderFx();
-    } else if (G.mode === 'ruler') {
-      myRuler = null;
-      renderFx();
-      Store.pushPresence({ ru: null });
-    }
+    // a second finger turns a half-drawn line into a pinch: nothing is left stuck on the map
+    if (G.mode === 'hook' && G.h.up) G.h.up(G.wx, G.wy, null, false, true);
     root.classList.remove('panning');
     G = null;
   }
@@ -1192,24 +1315,41 @@ const Board = (() => {
     const y = wy - G.offY;
     const el = tokEls.get(G.id);
     if (el) el.style.transform = `translate(${x}px, ${y}px)`;
-    const c = Math.round((x - grid.ox) / grid.size);
-    const r = Math.round((y - grid.oy) / grid.size);
+    let [c, r] = geo.drop(x, y, Math.max(1, Number(t.size) || 1));
+    if (G.c === undefined) {
+      G.c = G.c0;
+      G.r = G.r0;
+    }
+    // walls and closed doors stop the players' tokens when the scene says so
+    if ((c !== G.c || r !== G.r) && blocked(t, G.c, G.r, c, r)) {
+      c = G.c;
+      r = G.r;
+      if (!G.told && window.UI) UI.toast('Something is in the way.');
+      G.told = true;
+    }
     G.c = c;
     G.r = r;
-    const gx = grid.ox + c * grid.size;
-    const gy = grid.oy + r * grid.size;
+    const [gx, gy] = geo.box(c, r, Math.max(1, Number(t.size) || 1));
     ghost.style.transform = `translate(${gx}px, ${gy}px)`;
     ghost.style.width = ghost.style.height = s + 'px';
-    const ft = Core.distanceFt(c - G.c0, r - G.r0, diagRule());
-    distTag.textContent = ft + ' ft';
+    const ft = geo.feet(G.c0, G.r0, c, r, diagRule());
+    distTag.textContent = Geo.fmtDist(ft, grid);
+    hook('dragging', t, G.c0, G.r0, c, r);
     distTag.style.transform = `translate(${gx + s / 2}px, ${gy}px) translate(-50%, -125%) scale(${1 / V.z})`;
     distTag.style.transformOrigin = '50% 100%';
+    if (t.hidden) return; // nobody else hears about a hidden token moving
     drPending = { id: t.id, x: Math.round(x), y: Math.round(y), sc: sceneId };
     if (!drRaf) drRaf = requestAnimationFrame(() => {
       drRaf = 0;
       if (drPending) Store.pushPresence({ dr: drPending });
       drPending = null;
     });
+  }
+  // can't this token go straight from one cell to the other? (only where the scene has walls stop movement)
+  function blocked(t, c0, r0, c1, r1) {
+    if (!scene || !scene.block || (S.dm && scene.block !== 'all')) return false;
+    const s = Math.max(1, Number(t.size) || 1);
+    return !Geo.pathClear(geo.tokenCenter({ c: c0, r: r0, size: s }), geo.tokenCenter({ c: c1, r: r1, size: s }), sceneWalls());
   }
   let drPending = null;
   let drRaf = 0;
@@ -1225,10 +1365,17 @@ const Board = (() => {
     const t = S.tokens.get(id);
     G.mode = 'none';
     if (!cancel && t && G.c !== undefined && (G.c !== t.c || G.r !== t.r)) {
-      pendingMoves.set(id, { c: G.c, r: G.r, t: Date.now() });
-      Store.Act.patchToken(id, { c: G.c, r: G.r });
+      moveToken(t, G.c, G.r);
     }
+    hook('dragging', null);
     renderTokens();
+  }
+
+  function moveToken(t, c, r) {
+    const from = pendingMoves.get(t.id) || t;
+    pendingMoves.set(t.id, { c, r, t: Date.now() });
+    Store.Act.patchToken(t.id, { c, r });
+    hook('moved', t, { c: from.c, r: from.r }, { c, r });
   }
 
   /* -------------------------------------------------------- keyboard */
@@ -1237,6 +1384,10 @@ const Board = (() => {
     // arrow keys move a token only while the map (or nothing in particular) has the focus
     if (e.key !== 'Escape' && !(e.target === document.body || root.contains(e.target))) return;
     if (document.querySelector('.sheet')) return;
+    if (hook('key', e)) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Escape') {
       if (aim) cancelAim();
       else if (sel) selectTok(null);
@@ -1249,10 +1400,11 @@ const Board = (() => {
     const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
     if (d) {
       e.preventDefault();
-      const c = (pendingMoves.get(sel) || t).c + d[0];
-      const r = (pendingMoves.get(sel) || t).r + d[1];
-      pendingMoves.set(sel, { c, r, t: Date.now() });
-      Store.Act.patchToken(sel, { c, r });
+      const at = pendingMoves.get(sel) || t;
+      const c = at.c + d[0];
+      const r = at.r + d[1];
+      if (blocked(t, at.c, at.r, c, r)) return;
+      moveToken(t, c, r);
       renderTokens();
     }
   }
@@ -1263,6 +1415,7 @@ const Board = (() => {
     if (!keepAim && aim && t !== 'template') cancelAim();
     root.classList.toggle('tool-measure', t === 'measure');
     root.classList.toggle('tool-ping', t === 'ping');
+    hook('tool', t);
     renderHud();
   }
   function onHudClick(e) {
@@ -1270,6 +1423,7 @@ const Board = (() => {
     if (!b || !root.contains(b)) return;
     const act = b.dataset.act;
     const UIx = window.UI;
+    if (hook('act', act, b, e)) return;
     switch (act) {
       case 'tool': {
         const t = b.dataset.tool;
@@ -1278,14 +1432,13 @@ const Board = (() => {
           return;
         }
         setTool(tool === t ? 'select' : t);
-        if (t === 'measure' && tool === 'measure' && UIx) UIx.toast('Drag across the map to measure.');
         if (t === 'ping' && tool === 'ping' && UIx) UIx.toast('Tap the map to ping. With the normal pointer, a long press on an empty spot pings too.');
         break;
       }
       case 'fog-toggle':
         if (!S.dm || !scene) break;
         Store.Act.patchScene(scene.id, { fog: { enabled: !fogOn() } });
-        if (UIx) UIx.toast(fogOn() ? 'Fog of war off.' : 'Fog of war on. Players see only what their heroes can see. Draw walls with the pencil tool.');
+        if (UIx) UIx.toast(fogOn() ? 'Fog of war off.' : 'Fog of war on. Players see only what their heroes can see. Walls, doors, lights and the fog brush are in Map tools.');
         break;
       case 'fit':
         fit();
@@ -1347,7 +1500,8 @@ const Board = (() => {
     const r = (t, ic, label) => `<button type="button" data-act="tool" data-tool="${t}" aria-pressed="${tool === t}" aria-label="${label}" title="${label}">${icon(ic)}</button>`;
     const railHtml = r('select', 'move', 'Move and select') + r('measure', 'ruler', 'Measure distance') +
       `<button type="button" data-act="tool" data-tool="template" aria-pressed="${!!aim}" aria-label="Spell area" title="Spell area">${icon('area')}</button>` +
-      r('ping', 'ping', 'Ping a spot') + (S.dm ? `<button type="button" data-act="fog-toggle" aria-pressed="${fogOn()}" aria-label="Fog of war ${fogOn() ? 'on' : 'off'}" title="Fog of war: ${fogOn() ? 'on' : 'off'}">${icon('eye-off')}</button>` + r('walls', 'edit', 'Draw walls (for fog of war): drag to draw, tap a wall to remove it') : '') + '<div class="rsep"></div>' +
+      r('ping', 'ping', 'Ping a spot') + (S.dm ? `<button type="button" data-act="fog-toggle" aria-pressed="${fogOn()}" aria-label="Fog of war ${fogOn() ? 'on' : 'off'}" title="Fog of war: ${fogOn() ? 'on' : 'off'}">${icon('eye-off')}</button>` : '') +
+      `<button type="button" data-act="toolbox" aria-pressed="${!!hook('toolboxOpen')}" aria-label="Map tools" title="Map tools: draw, pictures, walls, lights, fog, effects">${icon('brush')}</button>` + '<div class="rsep"></div>' +
       `<button type="button" data-act="fit" aria-label="Fit map to screen" title="Fit map to screen">${icon('fit')}</button>` +
       (S.dm ? `<button type="button" data-act="scenes" aria-label="Scenes and maps" title="Scenes and maps">${icon('map')}</button>` : '');
     if (railHtml !== shownRail) {
@@ -1357,6 +1511,7 @@ const Board = (() => {
     renderInitStrip();
     renderBottom();
     renderMsg();
+    hook('hud');
   }
   function renderInitStrip() {
     const UIx = window.UI;
@@ -1416,6 +1571,8 @@ const Board = (() => {
         <button type="button" class="btn btn-primary btn-sm" data-act="aim-place">${aim.id ? 'Move here' : 'Place'}</button></div></div>`);
       return;
     }
+    const extra = hook('bottom');
+    if (extra) return setBottom(extra);
     if (sel && S.tokens.has(sel) && UIx) {
       setBottom(UIx.selCardHtml(S.tokens.get(sel), tokInfo(S.tokens.get(sel))));
       return;
@@ -1453,6 +1610,7 @@ const Board = (() => {
   }
 
   function renderAll() {
+    hook('objects');
     renderTokens();
     renderTemplates();
     renderFx();
@@ -1460,6 +1618,29 @@ const Board = (() => {
   }
 
   return {
+    // for layers.js
+    hooks,
+    x: {
+      V, toWorld: (a, b) => toWorld(a, b), cellOf, cellCenter, snapPoint, canMove, tokInfo, sceneTokens, moveToken, blocked, lightSources, walls: sceneWalls, fogOn, lightMode, cellSeen, cellKnown, dmEye, applyView, centerOn, tokenRectPx,
+      renderFx, renderHud, renderTokens, renderTemplates, diagRule, zoomAt, rect,
+      get geo() { return geo; },
+      get grid() { return grid; },
+      get scene() { return scene; },
+      get tool() { return tool; },
+      get fog() { return fog; },
+      get W() { return W; },
+      get H() { return H; },
+      get root() { return root; },
+      get G() { return G; },
+      get preview() { return preview; },
+      set preview(v) {
+        preview = v;
+        if (fog) fog.key = '';
+        applyScene();
+      },
+      tokEl: (id) => tokEls.get(id),
+      pendingMove: (id) => pendingMoves.get(id),
+    },
     init, refresh: () => applyScene(), setTool, startAim, editTemplate, cancelAim, focusToken, selectTok, freeSpot,
     viewCenterCell, previewGrid, tokInfo, canMove, ownsToken, tokensInTemplate, tplLabel, fit,
     selected: () => sel,
