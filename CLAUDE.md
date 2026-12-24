@@ -62,6 +62,8 @@ ratings, initiative tracking, and a shared dice log.
     shops, taking a hero, split party, doors, turn order, music, the watching window.
   - `check_map.js [--phone]` — every map tool with real drags and taps, and a Universal VTT import.
   - `check_modes.js` — play without a server: solo on a phone, and three simulated people on claude.ai, one view-only (`mock_claude.js`).
+  - `check_online.js` — "Play online" with a host and two friends through a local lobby (`npm i peer`, or `PEER_PATH`): two people reaching for
+    one card or the last potion, the host reloading mid-move, the host gone for good.
   - `check_inventory.js` — the inventory on a phone. The Playwright checks take `CHROMIUM_PATH` / `CHROMIUM_ARGS` when Playwright has no browser of its own.
   - `test_server.js` — server.js accounts mode and permissions (run: `node tools/test_server.js`).
   - `check_accounts.js` — Playwright (Node) check of two people at an `--accounts` server. `--php` [`--no-rewrite`]:
@@ -79,7 +81,7 @@ python3 tools/build.py          # rebuild index.html after editing src/
 node tools/test_core.js         # logic tests (also test_dice.js, test_geo.js, test_rules.js)
 node tools/test_php.js          # shared-hosting backend (needs php with pdo_sqlite)
 php -S 127.0.0.1:8000 -t dist-php php/router.php   # try the PHP version locally
-node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js)
+node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js, check_online.js)
 python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 ```
 
@@ -149,7 +151,12 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
   a person may see (hidden tokens, DM layer, secret doors, whispers, `sec` rolls, hands, private pages, tracks that aren't playing). A new field that
   could give something away goes into both, with a line in `view_tests.js`. Other modes hide only in the page.
 - Two people changing one list at once (a deck, a shop's stock): `Store.Act.swap(col, id, make)`. It sends `was` with the update; the server answers
-  409 `changed` when those parts are different by now, and `make` runs again on the newest version.
+  409 `changed` when those parts are different by now, and `make` runs again on the newest version. The online host (`makeHub`) checks `was` the
+  same way. `swap` gives true (saved), false (`make` left it: "gone already") or null (not saved, the person has been told).
+- A lost connection: a change that ends in `unavailable` waits in its queue and goes out when the connection is back (`execWithRecovery`,
+  `W.holdMs`, `connBack()`); only then does "didn’t save" show and `denied` put a token back. `noLine()` marks "no connection at all"; a server
+  that answers with an error gets about 15 seconds.
+- Printed pages (`printHero`) are plain strings: every value goes through `esc()`, numbers too (`ch.snap` comes from another person's browser).
 - Walls are `[x1, y1, x2, y2, kind]` in the scene (`Geo.KINDS`); open doors are `scene.open['x1_y1_x2_y2']`.
 - `?watch=1` is a window that only watches, as a player; `?panel=<tab>` is one panel in its own window.
 - Content is SRD 5.1 (CC-BY-4.0); keep the attribution in the People and settings sheet.

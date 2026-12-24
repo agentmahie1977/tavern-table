@@ -508,7 +508,10 @@ const Table = (() => {
       return out.length ? { left } : null;
     };
     if (d.inf) pick(d);
-    else if (!(await A.swap('decks', d.id, pick))) return [];
+    else {
+      const ok = await A.swap('decks', d.id, pick);
+      if (!ok) return ok === null ? null : []; // null: no connection, and they know
+    }
     return out;
   }
   const say = (label, extra) => A.log(Object.assign({ kind: 'sys', who: S.me.nick || 'Someone', label }, extra || {}));
@@ -516,6 +519,7 @@ const Table = (() => {
   async function draw(d, n) {
     if (!S.dm && !d.open) return toast('The DM deals from this deck.', 'warn'), false;
     const got = await takeRandom(d, n || 1);
+    if (!got) return false;
     if (!got.length) return toast('That deck has run out. Shuffle the used cards back in.', 'warn'), false;
     giveTo(S.me.pk, got.map((c) => ({ k: d.id, c })));
     say(`${meN()} draws ${got.length === 1 ? 'a card' : plural(got.length, 'card')} from ${d.name}.`);
@@ -524,7 +528,9 @@ const Table = (() => {
     return true;
   }
   async function turnUp(d) {
-    const [c] = await takeRandom(d, 1);
+    const got = await takeRandom(d, 1);
+    if (!got) return;
+    const [c] = got;
     if (!c) return toast('That deck has run out. Shuffle the used cards back in.', 'warn');
     const card = cardOf(d, c);
     A.log({ kind: 'card', who: Chat.speaker().who, label: `${d.name}: ${cardName(card)}`, card: cardSnap(card) });
@@ -693,6 +699,8 @@ const Table = (() => {
         if (a === 'go') {
           const to = [...st.to];
           const got = await takeRandom(d, st.n * to.length);
+          st.busy = false;
+          if (!got) return;
           if (got.length < st.n * to.length) toast('The deck ran out before everyone had their cards.', 'warn');
           to.forEach((p, i) => {
             const mine = got.filter((_, k) => k % to.length === i);
@@ -705,6 +713,8 @@ const Table = (() => {
         if (a === 'init') {
           const list = [...S.init.values()];
           const got = await takeRandom(d, list.length);
+          st.busy = false;
+          if (!got) return;
           const worth = (cid, i) => {
             const c = cardOf(d, cid);
             const r = RANKS.indexOf(c && c.n);
@@ -942,7 +952,7 @@ const Table = (() => {
             if (y.q != null) y.q = Hero.cleanQty(y.q) - 1;
             return { items: x.chest && y.q === 0 ? l.filter((z) => z !== y) : l };
           });
-          if (!ok) toast(`${it.n} is gone already.`, 'warn');
+          if (ok === false) toast(`${it.n} is gone already.`, 'warn');
           return ok;
         };
         const forHero = () => {

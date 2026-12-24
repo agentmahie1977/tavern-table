@@ -714,7 +714,7 @@ const Board = (() => {
       let r = t.r || 0;
       const pm = pendingMoves.get(t.id);
       if (pm) {
-        if ((pm.c === t.c && pm.r === t.r) || now - pm.t > 6000) pendingMoves.delete(t.id);
+        if ((pm.c === t.c && pm.r === t.r) || (now - pm.t > 6000 && !Store.saving('tokens/' + t.id))) pendingMoves.delete(t.id);
         else {
           c = pm.c;
           r = pm.r;

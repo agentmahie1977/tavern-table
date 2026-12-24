@@ -330,6 +330,35 @@ const freePort = () => new Promise((res) => {
     await pl.click('.tool-tab[data-t=music]');
     await until(pl, () => /Rainy night/.test(document.querySelector('#p-tools').textContent));
   });
+  await step('a phone loses its connection: what the player does is kept and arrives when it’s back', async () => {
+    const at = await pl.evaluate(() => {
+      const s = Store.activeScene().id;
+      const c = [...Store.S.chars.values()].find((x) => x.owner === Store.S.me.pk);
+      window.told = [];
+      new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => window.told.push(n.textContent)))).observe(document.querySelector('#toasts'), { childList: true });
+      Store.Act.addToken({ id: 'walker', scene: s, kind: 'pc', char: c.id, name: c.name, c: 2, r: 2, size: 1, owner: Store.S.me.pk });
+      return s;
+    });
+    await until(dm, () => Store.S.tokens.has('walker'));
+    await pl.context().setOffline(true);
+    await pl.evaluate(() => {
+      Board.x.moveToken(Store.S.tokens.get('walker'), 5, 2);
+      Chat.send('Can you hear me?');
+    });
+    await until(pl, () => window.told.some((m) => /kept and sent/.test(m)));
+    await wait(1500);
+    expect((await pl.evaluate(() => (Board.x.pendingMove('walker') || Store.S.tokens.get('walker')).c)) === 5, 'the token jumped back while waiting');
+    expect((await dm.evaluate(() => Store.S.tokens.get('walker').c)) === 2, 'it arrived without a connection?');
+    const t = Date.now();
+    await pl.context().setOffline(false);
+    await dm.waitForFunction(() => Store.S.tokens.get('walker').c === 5 && Store.S.log.some((e) => e.text === 'Can you hear me?'), null, { timeout: 15000 });
+    const ms = Date.now() - t;
+    await pl.waitForFunction(() => !Store.S.offline, null, { timeout: 15000 });
+    const told = await pl.evaluate(() => window.told.join(' | '));
+    expect(!/didn’t save/.test(told), 'the player was told: ' + told);
+    expect((await dm.evaluate((s) => Store.S.log.filter((e) => e.text === 'Can you hear me?').length + ' in ' + s, at)).startsWith('1 '), 'the message is there twice');
+    return ms + ' ms after the connection came back';
+  });
   await step('a window that only watches shows the map as a player and has no controls', async () => {
     const w = await dm.context().newPage();
     w.on('pageerror', (e) => dm.errs.push('watch: ' + e));

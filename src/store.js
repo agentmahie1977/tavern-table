@@ -504,6 +504,8 @@ const Store = (() => {
     signedOutOnce = true;
     location.reload();
   }
+  // what a request ends with when there's no connection at all (a server that answers with an error has no `noLine`)
+  const noLine = () => ({ code: 'unavailable', noLine: 1, message: 'no connection' });
   function serverConn(key, cid) {
     const q = '?key=' + encodeURIComponent(key || '') + '&c=' + encodeURIComponent(cid || 'main');
     const conn = { peer: null, owner: false, ready: false, live: false, onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
@@ -567,7 +569,7 @@ const Store = (() => {
       try {
         r = await fetch(url + q, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       } catch (e) {
-        throw { code: 'unavailable', message: 'server unreachable' };
+        throw noLine();
       }
       const j = await r.json().catch(() => ({}));
       if (r.status === 401 && conn.accounts) signedOut();
@@ -579,7 +581,7 @@ const Store = (() => {
       try {
         r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
-        throw { code: 'unavailable' };
+        throw noLine();
       }
       if (r.status === 401 && conn.accounts) signedOut();
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
@@ -702,7 +704,7 @@ const Store = (() => {
       try {
         r = await fetch(U(url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       } catch (e) {
-        throw { code: 'unavailable', message: 'server unreachable' };
+        throw noLine();
       }
       const j = await r.json().catch(() => ({}));
       if (r.status === 401 && conn.accounts) signedOut();
@@ -746,7 +748,7 @@ const Store = (() => {
       try {
         r = await fetch(U(url), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
-        throw { code: 'unavailable' };
+        throw noLine();
       }
       if (r.status === 401 && conn.accounts) signedOut();
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
@@ -891,6 +893,11 @@ const Store = (() => {
             if (col === 'game' && m.t !== 'upd') return { code: 'permission_denied' };
             if (col === 'accounts' && (m.t === 'del' || (m.t === 'set' && B.peek(p)))) return { code: 'permission_denied' };
           }
+          // "only if these parts are still what I saw": two people drawing from one deck, or buying the last one
+          if (m.t === 'upd' && m.was !== undefined) {
+            const cur = B.peek(p) || {};
+            if (!isObj(m.was) || Object.keys(m.was).some((k) => !sameJson(cur[k], m.was[k]))) return { code: 'changed' };
+          }
           try {
             if (m.t === 'set') await B.set(p, m.d);
             else if (m.t === 'upd') await B.upd(p, m.d);
@@ -1002,7 +1009,7 @@ const Store = (() => {
     let retry = 0;
     const waiting = new Map();
     const lost = () => {
-      waiting.forEach((w) => w.reject({ code: 'unavailable' }));
+      waiting.forEach((w) => w.reject(noLine()));
       waiting.clear();
       if (conn.live) {
         conn.live = false;
@@ -1037,11 +1044,11 @@ const Store = (() => {
       if (e && (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) lost();
     });
     const ask = (m) => new Promise((resolve, reject) => {
-      if (!dc || !dc.open) return reject({ code: 'unavailable' });
+      if (!dc || !dc.open) return reject(noLine());
       const id = ++seq;
       const timer = setTimeout(() => {
         waiting.delete(id);
-        reject({ code: 'unavailable' });
+        reject(noLine());
       }, 20000);
       waiting.set(id, { resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (v) => (clearTimeout(timer), reject(v)) });
       try {
@@ -1049,7 +1056,7 @@ const Store = (() => {
       } catch (e) {
         waiting.delete(id);
         clearTimeout(timer);
-        reject({ code: 'unavailable' });
+        reject(noLine());
       }
     });
     conn.post = (url, body) => ask(asHubRequest(url, body));
@@ -1257,46 +1264,71 @@ const Store = (() => {
     if (op.t === 'upd') return B.upd(path, op.d);
     return B.del(path);
   }
+  // The connection dropped (the host reloads their page, a phone moves between two masts): changes wait for it to come
+  // back and go out then, so nobody has to do them twice. Only after W.holdMs is the person told it didn't save.
+  // A server that does answer, but with an error, gets a few more tries (about 15 seconds).
+  const held = new Set(); // what is waiting, as the functions that wake it
+  let heldTold = false;
+  const isAway = (e) => S.offline || !!(e && e.noLine);
+  const worthWaiting = (e, n, t0) => !!e && e.code === 'unavailable' && (isAway(e) || n < 5) && Date.now() - t0 < W.holdMs;
+  function connBack() {
+    heldTold = false;
+    [...held].forEach((wake) => wake());
+  }
+  function holdOn(e, n) {
+    // the first wait is short and says nothing: most hiccups are over by then
+    if (n > 0 && isAway(e) && !heldTold) {
+      heldTold = true;
+      toastWarn('The connection dropped. What you do now is kept and sent as soon as it’s back.');
+    }
+    return new Promise((res) => {
+      const wake = () => {
+        clearTimeout(t);
+        held.delete(wake);
+        res();
+      };
+      const t = setTimeout(wake, Math.min(5000, 1000 * n) + 400 + Math.random() * 700);
+      held.add(wake);
+    });
+  }
   async function execWithRecovery(path, op) {
-    try {
-      await exec(path, op);
-      writeOk();
-      return true;
-    } catch (e) {
-      const code = (e && e.code) || 'unavailable';
-      if (code === 'unavailable' || code === 'resource_exhausted') {
-        await sleep(400 + Math.random() * 700);
-        try {
-          await exec(path, op);
-          writeOk();
-          return true;
-        } catch (e2) {
-          return writeFailed(e2, path, op);
+    const t0 = Date.now();
+    for (let n = 0; ; n++) {
+      try {
+        await exec(path, op);
+        writeOk();
+        return true;
+      } catch (e) {
+        const code = (e && e.code) || 'unavailable';
+        if (worthWaiting(e, n, t0) || (n < 1 && (code === 'unavailable' || code === 'resource_exhausted'))) {
+          await holdOn(e, n);
+          continue;
         }
-      }
-      if (code === 'invalid_argument' && op.t === 'upd') {
-        let exists = null;
-        try {
-          exists = !!(await S.backend.get(path));
-        } catch (e3) { /* unknown */ }
-        if (exists === false && !UPSERT_PATH.test(path)) {
-          // patching something that was deleted (a drop landing after someone removed the token): nothing to do
-          return false;
-        }
-        if (exists === false) {
+        if (code === 'invalid_argument' && op.t === 'upd') {
+          let exists = null;
           try {
-            await exec(path, { t: 'set', d: op.d });
-            writeOk();
-            return true;
-          } catch (e4) {
-            return writeFailed(e4, path, { t: 'set', d: op.d });
+            exists = !!(await S.backend.get(path));
+          } catch (e3) { /* unknown */ }
+          if (exists === false && !UPSERT_PATH.test(path)) {
+            // patching something that was deleted (a drop landing after someone removed the token): nothing to do
+            return false;
+          }
+          if (exists === false) {
+            try {
+              await exec(path, { t: 'set', d: op.d });
+              writeOk();
+              return true;
+            } catch (e4) {
+              return writeFailed(e4, path, { t: 'set', d: op.d });
+            }
           }
         }
+        return writeFailed(e, path, op);
       }
-      return writeFailed(e, path, op);
     }
   }
   function writeOk() {
+    heldTold = false;
     if (S.canWrite !== true) {
       S.canWrite = true;
       pushPresence({ w: 1 });
@@ -1321,42 +1353,68 @@ const Store = (() => {
     else if (code === 'revoked') {
       S.readOnly = true;
       emit('me');
-    } else toastWarn('That change didn’t save. Check your connection and try again.');
+    } else toastWarn(NOT_SAVED);
+    emit('denied', path); // a token shown at its new square goes back
     return false;
   }
   let toastFn = (m) => console.warn(m);
   const toastWarn = (m) => toastFn(m, 'warn');
+  const NOT_SAVED = 'That change didn’t save. Check your connection and try again.';
+  const sameJson = (a, b) => Core.stableJson(a) === Core.stableJson(b);
 
   // JSON round-trip drops undefined values before anything reaches the store
   const W = {
+    holdMs: 60000, // how long a change waits for a lost connection
     set: (path, data) => enqueue(path, { t: 'set', d: clone(data) }),
     upd: (path, patch) => enqueue(path, { t: 'upd', d: clone(patch) }),
     del: (path) => enqueue(path, { t: 'del' }),
     // change a document two people may be changing at once (a deck, a shop's stock): make(now) gives the change or
-    // null to leave it, and is asked again with the newest version when someone else was first. True when it's saved.
+    // null to leave it, and is asked again with the newest version when someone else was first. True when it's saved,
+    // false when make left it, null when it couldn't be saved (the person has been told).
     async swap(path, make) {
       const [col, id] = path.split('/');
+      const plain = async (d) => (await enqueue(path, { t: 'upd', d: clone(d) })) || null;
+      const t0 = Date.now();
       let cur = S[col] && S[col].get(id);
-      for (let i = 0; i < 5; i++) {
+      let sent = null; // our change, when its answer got lost on the way
+      let tries = 0;
+      for (let i = 0; ; i++) {
+        if (sent && cur && Object.keys(sent).every((k) => sameJson(cur[k], sent[k]))) return true; // it did arrive
+        sent = null;
         const d = cur ? make(cur) : null;
         if (!d) return false;
-        if (S.readOnly || S.relay || !S.backend || !S.backend.cas || i === 4) return enqueue(path, { t: 'upd', d: clone(d) });
+        if (S.readOnly || S.relay || !S.backend || !S.backend.cas || i > 11) return plain(d);
         const was = {};
         Object.keys(d).forEach((k) => (was[k] = cur[k] === undefined ? null : clone(cur[k])));
+        let err = null;
         try {
           await S.backend.cas(path, clone(d), was);
           writeOk();
           return true;
         } catch (e) {
-          if (!e || e.code !== 'changed') return enqueue(path, { t: 'upd', d: clone(d) });
+          if (e && e.code === 'unavailable') {
+            err = e;
+            sent = clone(d);
+          } else if (!e || e.code !== 'changed') return plain(d);
         }
-        try {
-          cur = await S.backend.fresh(path);
-        } catch (e) {
-          await sleep(300);
+        // the newest version, as soon as there is a connection
+        for (;;) {
+          if (err) {
+            if (!worthWaiting(err, tries, t0)) {
+              if (err.code === 'permission_denied') return false; // put away in the meantime
+              toastWarn(NOT_SAVED);
+              return null;
+            }
+            await holdOn(err, tries++);
+          }
+          try {
+            cur = await S.backend.fresh(path);
+            break;
+          } catch (e) {
+            err = e || {};
+          }
         }
       }
-      return false;
     },
   };
 
@@ -2238,6 +2296,7 @@ const Store = (() => {
       await Promise.race([conn.firstHello, sleep(6000)]);
       conn.onState = (live) => {
         S.offline = !live;
+        if (live) connBack();
         emit('me');
       };
       S.mode = 'remote';
@@ -2271,6 +2330,7 @@ const Store = (() => {
         S.room = serverRoom(conn);
         conn.onState = (live) => {
           S.offline = !live;
+          if (live) connBack();
           emit('me');
         };
         await Promise.race([conn.firstHello, sleep(12000)]);
@@ -2798,6 +2858,7 @@ const Store = (() => {
     derived, heroHp, featsFor, featDoc, allFeats, missingHb, hiddenClass,
     pushPresence,
     presence: () => myPresence,
+    saving: (path) => !!(Q.get(path) || {}).busy, // is a change to this document still on its way?
     relayPending: () => relay.ops.length + relay.wait.length,
     setNick(n) {
       S.me.nick = n;

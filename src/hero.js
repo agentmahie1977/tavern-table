@@ -1389,6 +1389,8 @@ const Hero = (() => {
     });
   }
   /* ---- a page made for paper */
+  // a printed page never needs to run anything, whatever its hero says
+  const NO_SCRIPT = '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'; object-src \'none\'">';
   function printHero(ch) {
     const d = Store.derived(ch);
     const R = D.rules;
@@ -1399,16 +1401,16 @@ const Hero = (() => {
     const spells = spellsOf(ch, d).sort((a, b) => a.lvl - b.lvl || a.n.localeCompare(b.n));
     const feats = d.feats.filter((f) => (f.kind || 'feat') === 'feat');
     const opts = d.choices.filter((c) => c.kind === 'options').flatMap((c) => ((ch.picks || {})[c.key] || []).map((id) => c.options.find((o) => o.id === id)).filter(Boolean).map((o) => [c.label, optName(o), optText(o)]));
-    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(ch.name || 'Hero')}</title><style>
+    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8">${NO_SCRIPT}<title>${esc(ch.name || 'Hero')}</title><style>
       @page{margin:14mm}body{font:11px/1.4 Georgia,serif;color:#111;margin:0;max-width:190mm}h1{font-size:24px;margin:0}h2{font-size:14px;border-bottom:1.5px solid #111;margin:14px 0 6px;break-after:avoid}h3{font-size:12px;margin:8px 0 2px;break-after:avoid}.r{display:flex;gap:6px;flex-wrap:wrap}.b{border:1.2px solid #111;border-radius:6px;padding:4px 8px;text-align:center;min-width:56px}.b b{display:block;font-size:17px}.b span{font-size:9px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #bbb;padding:2px 4px;text-align:left;vertical-align:top}.c{columns:2;column-gap:18px}.c>*{break-inside:avoid}p{margin:3px 0}.m{color:#555}</style></head><body>
-      <h1>${esc(ch.name || 'Unnamed hero')}</h1><p>Level ${d.level} ${esc(d.raceName)} ${esc(d.classes.map((c) => c.n + ' ' + c.level + (c.sub ? ' (' + c.sub + ')' : '')).join(' / '))} · ${esc(d.bgName)} · ${esc(ch.align || '')}</p>
+      <h1>${esc(ch.name || 'Unnamed hero')}</h1><p>Level ${esc(d.level)} ${esc(d.raceName)} ${esc(d.classes.map((c) => c.n + ' ' + c.level + (c.sub ? ' (' + c.sub + ')' : '')).join(' / '))} · ${esc(d.bgName)} · ${esc(ch.align || '')}</p>
       <div class="r">${box('Armor class', d.ac)}${box('Hit points', hp.max)}${box('Speed', d.speed + ' ft')}${box('Initiative', fmtMod(d.init))}${box('Proficiency', fmtMod(d.pb))}${box('Passive Perception', d.passive)}${box('Hit dice', d.hitDice)}</div>
       <div class="r" style="margin-top:6px">${Core.ABILS.map((a) => box(Core.ABIL_SHORT[a] + ' ' + d.scores[a] + ' · save ' + fmtMod(d.saves[a].bonus), fmtMod(d.mods[a]))).join('')}</div>
       <h2>Skills</h2><div style="columns:3">${Object.keys(R.skills).map((k) => `<div>${d.skills[k].exp ? '◆' : d.skills[k].prof ? '●' : '○'} ${esc(R.skills[k].n)} <b>${fmtMod(d.skills[k].bonus)}</b></div>`).join('')}</div>
       <h2>Attacks</h2><table><tr><th>Name</th><th>To hit</th><th>Damage</th><th>Range</th></tr>${d.attacks.map((a) => `<tr><td>${esc(a.n)}</td><td>${fmtMod(a.hit)}</td><td>${esc(a.dmg + ' ' + a.ty + (a.extra || []).map((x) => ' + ' + x[0] + ' ' + x[1]).join(''))}</td><td>${esc(a.range)}</td></tr>`).join('')}</table>
-      ${d.resources.length ? `<h2>Trackers</h2><table>${d.resources.map((r) => `<tr><td>${esc(r.n)}${r.die ? ' (' + r.die + ')' : ''}</td><td>${'☐ '.repeat(Math.min(24, r.max)) || 'No limit'}</td><td class="m">${esc(Core.RESET_LABEL[r.reset] || '')}</td></tr>`).join('')}</table>` : ''}
+      ${d.resources.length ? `<h2>Trackers</h2><table>${d.resources.map((r) => `<tr><td>${esc(r.n)}${r.die ? ' (' + esc(r.die) + ')' : ''}</td><td>${'☐ '.repeat(Math.max(0, Math.min(24, parseInt(r.max, 10) || 0))) || 'No limit'}</td><td class="m">${esc(Core.RESET_LABEL[r.reset] || '')}</td></tr>`).join('')}</table>` : ''}
       <h2>Proficiencies</h2><p><b>Armor:</b> ${esc(d.profs.armor.join(', ') || '—')} · <b>Weapons:</b> ${esc(d.profs.weapons.join(', ') || '—')}</p><p><b>Tools:</b> ${esc(d.profs.tools.join(', ') || '—')} · <b>Languages:</b> ${esc(d.profs.langs.join(', ') || '—')}</p>
-      ${spells.length ? `<h2>Spells</h2><p>${d.casts.map((c) => `${esc(c.n)}: save DC ${c.dc}, attack ${fmtMod(c.atk)}`).join(' · ')}${d.cast ? ' · Slots: ' + (d.cast.slots.map((n, i) => (n ? ord(i + 1) + ' × ' + n : '')).filter(Boolean).join(', ') || '—') : ''}</p><table>${spells.map((s) => `<tr><td>${s.lvl || 'C'}</td><td><b>${esc(s.n)}</b></td><td>${esc(s.time)}</td><td>${esc(s.range)}</td><td>${esc(s.dur)}</td></tr>`).join('')}</table>` : ''}
+      ${spells.length ? `<h2>Spells</h2><p>${d.casts.map((c) => `${esc(c.n)}: save DC ${esc(c.dc)}, attack ${fmtMod(c.atk)}`).join(' · ')}${d.cast ? ' · Slots: ' + (d.cast.slots.map((n, i) => (n ? ord(i + 1) + ' × ' + esc(n) : '')).filter(Boolean).join(', ') || '—') : ''}</p><table>${spells.map((s) => `<tr><td>${esc(s.lvl || 'C')}</td><td><b>${esc(s.n)}</b></td><td>${esc(s.time)}</td><td>${esc(s.range)}</td><td>${esc(s.dur)}</td></tr>`).join('')}</table>` : ''}
       <h2>Inventory</h2><p>${COINS.map(([k]) => cleanQty((ch.coins || {})[k]) + ' ' + k).join(' · ')}</p><div class="c">${(ch.inv || []).map((it) => `<div>${cleanQty(it.q)} × ${esc(it.n)}${it.eq ? ' (equipped)' : ''}${it.note ? ' <span class="m">' + esc(it.note) + '</span>' : ''}</div>`).join('') || '<div>Nothing yet.</div>'}</div>
       <h2>Features and traits</h2><div class="c">${d.features.map((f) => `<div><h3>${esc(F(f.id).n)}</h3>${plain(F(f.id).d)}</div>`).join('')}${opts.map(([l, n, t]) => `<div><h3>${esc(l)}: ${esc(n)}</h3>${plain(t)}</div>`).join('')}${d.traits.map((t) => (R.traits[t] ? `<div><h3>${esc(R.traits[t].n)}</h3>${plain(R.traits[t].d)}</div>` : '')).join('')}${feats.map((f) => `<div><h3>${esc(f.name)}</h3>${plain((S.hb.get(f.id) || f).desc)}</div>`).join('')}</div>
       ${STORY_LONG.concat(STORY).filter(([k]) => (ch.story || {})[k]).length ? `<h2>Story</h2>${STORY.concat(STORY_LONG).filter(([k]) => (ch.story || {})[k]).map(([k, l]) => `<p><b>${l}:</b> ${esc(ch.story[k])}</p>`).join('')}` : ''}
@@ -1438,7 +1440,7 @@ const Hero = (() => {
     const line = (l, w) => `<div class="f" style="width:${w}"><i></i><span>${l}</span></div>`;
     const lines = (n) => '<div class="ln"></div>'.repeat(n);
     const sk = Object.values(R.skills);
-    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Hero sheet</title><style>
+    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8">${NO_SCRIPT}<title>Hero sheet</title><style>
       @page{margin:12mm}body{font:11px/1.35 Georgia,serif;color:#111;margin:0;max-width:190mm}h2{font-size:13px;margin:12px 0 5px;border-bottom:1.5px solid #111;break-after:avoid}.r{display:flex;gap:7px;flex-wrap:wrap}.f i{display:block;border-bottom:1px solid #111;height:20px}.f span{font-size:9px}.b{border:1.2px solid #111;border-radius:7px;text-align:center;flex:1;padding:3px;min-width:60px}.b i{display:block;height:28px}.b span{font-size:9px}.two{display:grid;grid-template-columns:1fr 1.5fr;gap:14px}.ln{border-bottom:1px solid #aaa;height:18px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #777;height:20px;font-weight:400;text-align:left;padding:1px 4px;font-size:10px}.pg{break-before:page}</style></head><body>
       <div class="r">${line('Name', '46%')}${line('Class and level', '30%')}${line('Player', '20%')}${line('Race', '30%')}${line('Background', '30%')}${line('Alignment', '20%')}${line('XP', '14%')}</div>
       <div class="r" style="margin-top:10px">${['Armor class', 'Initiative', 'Speed', 'Hit point maximum', 'Current hit points', 'Temporary', 'Hit dice', 'Proficiency', 'Inspiration'].map((x) => `<div class="b"><i></i><span>${x}</span></div>`).join('')}</div>

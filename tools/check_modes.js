@@ -109,6 +109,41 @@ const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name
     if (await a.$('.sheet [data-close]')) await a.click('.sheet [data-close]');
     return `${was} to ${now}`;
   });
+  await step('solo: printing a hero with tampered numbers runs nothing', async () => {
+    const r = await a.evaluate(async () => {
+      const bad = (n) => `<img src=x onerror="parent.ran.push('${n}')"><script>parent.ran.push('${n} script')</` + 'script>';
+      window.ran = [];
+      window.printed = '';
+      const c = { name: bad('name'), owner: 'someone-else', race: 'human', cls: 'wizard', level: 3, background: 'acolyte', base: { str: 10, dex: 10, con: 10, int: 16, wis: 10, cha: 10 }, asi: {}, skills: [], feats: ['gone'], inv: [], coins: {}, spells: ['fire-bolt'], notes: bad('notes') };
+      // what another player's browser saved for an entry only they can see, with code where numbers belong
+      const d = JSON.parse(JSON.stringify(Core.snapDerived(Store.derived(Object.assign({ id: 'x' }, c)))));
+      d.level = bad('level');
+      d.resources = [{ key: 'c:1', n: bad('tracker'), max: -2, reset: 'long', die: bad('die') }];
+      d.casts = [{ n: 'Wizard', dc: bad('dc'), atk: bad('atk'), ab: 'int' }];
+      d.cast.slots = [bad('slots'), 2];
+      c.snap = JSON.stringify({ v: Core.SNAP_V, by: 'someone-else', k: Core.buildKey(c), h: 'h', priv: ['hb-gone'], d, at: 1 });
+      const id = Store.Act.saveChar(null, c);
+      await new Promise((ok) => setTimeout(ok, 300));
+      const ch = Store.S.chars.get(id);
+      const used = !!Store.derived(ch).snapBy;
+      const put = document.body.appendChild;
+      document.body.appendChild = function (n) {
+        if (n.tagName === 'IFRAME') {
+          window.printed = n.srcdoc;
+          n.addEventListener('load', () => (n.contentWindow.print = () => {}), true);
+        }
+        return put.call(this, n);
+      };
+      Hero.printHero(ch);
+      await new Promise((ok) => setTimeout(ok, 700));
+      document.body.appendChild = put;
+      Store.Act.deleteChar(id);
+      const doc = new DOMParser().parseFromString(window.printed, 'text/html');
+      return { used, ran: window.ran, tags: doc.querySelectorAll('img, script').length, len: window.printed.length };
+    });
+    if (!r.used) throw new Error('the tampered numbers weren’t used, so this checked nothing');
+    if (r.ran.length || r.tags || r.len < 2000) throw new Error(JSON.stringify(r));
+  });
   await step('solo: everything is still there after a reload', async () => {
     const n = await a.evaluate(() => [Store.S.scenes.size, Store.S.tokens.size, Store.S.chars.size].join());
     await a.reload();

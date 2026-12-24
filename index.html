@@ -5309,6 +5309,8 @@ const Store = (() => {
     signedOutOnce = true;
     location.reload();
   }
+  // what a request ends with when there's no connection at all (a server that answers with an error has no `noLine`)
+  const noLine = () => ({ code: 'unavailable', noLine: 1, message: 'no connection' });
   function serverConn(key, cid) {
     const q = '?key=' + encodeURIComponent(key || '') + '&c=' + encodeURIComponent(cid || 'main');
     const conn = { peer: null, owner: false, ready: false, live: false, onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
@@ -5372,7 +5374,7 @@ const Store = (() => {
       try {
         r = await fetch(url + q, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       } catch (e) {
-        throw { code: 'unavailable', message: 'server unreachable' };
+        throw noLine();
       }
       const j = await r.json().catch(() => ({}));
       if (r.status === 401 && conn.accounts) signedOut();
@@ -5384,7 +5386,7 @@ const Store = (() => {
       try {
         r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
-        throw { code: 'unavailable' };
+        throw noLine();
       }
       if (r.status === 401 && conn.accounts) signedOut();
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
@@ -5507,7 +5509,7 @@ const Store = (() => {
       try {
         r = await fetch(U(url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       } catch (e) {
-        throw { code: 'unavailable', message: 'server unreachable' };
+        throw noLine();
       }
       const j = await r.json().catch(() => ({}));
       if (r.status === 401 && conn.accounts) signedOut();
@@ -5551,7 +5553,7 @@ const Store = (() => {
       try {
         r = await fetch(U(url), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
-        throw { code: 'unavailable' };
+        throw noLine();
       }
       if (r.status === 401 && conn.accounts) signedOut();
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
@@ -5696,6 +5698,11 @@ const Store = (() => {
             if (col === 'game' && m.t !== 'upd') return { code: 'permission_denied' };
             if (col === 'accounts' && (m.t === 'del' || (m.t === 'set' && B.peek(p)))) return { code: 'permission_denied' };
           }
+          // "only if these parts are still what I saw": two people drawing from one deck, or buying the last one
+          if (m.t === 'upd' && m.was !== undefined) {
+            const cur = B.peek(p) || {};
+            if (!isObj(m.was) || Object.keys(m.was).some((k) => !sameJson(cur[k], m.was[k]))) return { code: 'changed' };
+          }
           try {
             if (m.t === 'set') await B.set(p, m.d);
             else if (m.t === 'upd') await B.upd(p, m.d);
@@ -5807,7 +5814,7 @@ const Store = (() => {
     let retry = 0;
     const waiting = new Map();
     const lost = () => {
-      waiting.forEach((w) => w.reject({ code: 'unavailable' }));
+      waiting.forEach((w) => w.reject(noLine()));
       waiting.clear();
       if (conn.live) {
         conn.live = false;
@@ -5842,11 +5849,11 @@ const Store = (() => {
       if (e && (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) lost();
     });
     const ask = (m) => new Promise((resolve, reject) => {
-      if (!dc || !dc.open) return reject({ code: 'unavailable' });
+      if (!dc || !dc.open) return reject(noLine());
       const id = ++seq;
       const timer = setTimeout(() => {
         waiting.delete(id);
-        reject({ code: 'unavailable' });
+        reject(noLine());
       }, 20000);
       waiting.set(id, { resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (v) => (clearTimeout(timer), reject(v)) });
       try {
@@ -5854,7 +5861,7 @@ const Store = (() => {
       } catch (e) {
         waiting.delete(id);
         clearTimeout(timer);
-        reject({ code: 'unavailable' });
+        reject(noLine());
       }
     });
     conn.post = (url, body) => ask(asHubRequest(url, body));
@@ -6062,46 +6069,71 @@ const Store = (() => {
     if (op.t === 'upd') return B.upd(path, op.d);
     return B.del(path);
   }
+  // The connection dropped (the host reloads their page, a phone moves between two masts): changes wait for it to come
+  // back and go out then, so nobody has to do them twice. Only after W.holdMs is the person told it didn't save.
+  // A server that does answer, but with an error, gets a few more tries (about 15 seconds).
+  const held = new Set(); // what is waiting, as the functions that wake it
+  let heldTold = false;
+  const isAway = (e) => S.offline || !!(e && e.noLine);
+  const worthWaiting = (e, n, t0) => !!e && e.code === 'unavailable' && (isAway(e) || n < 5) && Date.now() - t0 < W.holdMs;
+  function connBack() {
+    heldTold = false;
+    [...held].forEach((wake) => wake());
+  }
+  function holdOn(e, n) {
+    // the first wait is short and says nothing: most hiccups are over by then
+    if (n > 0 && isAway(e) && !heldTold) {
+      heldTold = true;
+      toastWarn('The connection dropped. What you do now is kept and sent as soon as it’s back.');
+    }
+    return new Promise((res) => {
+      const wake = () => {
+        clearTimeout(t);
+        held.delete(wake);
+        res();
+      };
+      const t = setTimeout(wake, Math.min(5000, 1000 * n) + 400 + Math.random() * 700);
+      held.add(wake);
+    });
+  }
   async function execWithRecovery(path, op) {
-    try {
-      await exec(path, op);
-      writeOk();
-      return true;
-    } catch (e) {
-      const code = (e && e.code) || 'unavailable';
-      if (code === 'unavailable' || code === 'resource_exhausted') {
-        await sleep(400 + Math.random() * 700);
-        try {
-          await exec(path, op);
-          writeOk();
-          return true;
-        } catch (e2) {
-          return writeFailed(e2, path, op);
+    const t0 = Date.now();
+    for (let n = 0; ; n++) {
+      try {
+        await exec(path, op);
+        writeOk();
+        return true;
+      } catch (e) {
+        const code = (e && e.code) || 'unavailable';
+        if (worthWaiting(e, n, t0) || (n < 1 && (code === 'unavailable' || code === 'resource_exhausted'))) {
+          await holdOn(e, n);
+          continue;
         }
-      }
-      if (code === 'invalid_argument' && op.t === 'upd') {
-        let exists = null;
-        try {
-          exists = !!(await S.backend.get(path));
-        } catch (e3) { /* unknown */ }
-        if (exists === false && !UPSERT_PATH.test(path)) {
-          // patching something that was deleted (a drop landing after someone removed the token): nothing to do
-          return false;
-        }
-        if (exists === false) {
+        if (code === 'invalid_argument' && op.t === 'upd') {
+          let exists = null;
           try {
-            await exec(path, { t: 'set', d: op.d });
-            writeOk();
-            return true;
-          } catch (e4) {
-            return writeFailed(e4, path, { t: 'set', d: op.d });
+            exists = !!(await S.backend.get(path));
+          } catch (e3) { /* unknown */ }
+          if (exists === false && !UPSERT_PATH.test(path)) {
+            // patching something that was deleted (a drop landing after someone removed the token): nothing to do
+            return false;
+          }
+          if (exists === false) {
+            try {
+              await exec(path, { t: 'set', d: op.d });
+              writeOk();
+              return true;
+            } catch (e4) {
+              return writeFailed(e4, path, { t: 'set', d: op.d });
+            }
           }
         }
+        return writeFailed(e, path, op);
       }
-      return writeFailed(e, path, op);
     }
   }
   function writeOk() {
+    heldTold = false;
     if (S.canWrite !== true) {
       S.canWrite = true;
       pushPresence({ w: 1 });
@@ -6126,42 +6158,68 @@ const Store = (() => {
     else if (code === 'revoked') {
       S.readOnly = true;
       emit('me');
-    } else toastWarn('That change didn’t save. Check your connection and try again.');
+    } else toastWarn(NOT_SAVED);
+    emit('denied', path); // a token shown at its new square goes back
     return false;
   }
   let toastFn = (m) => console.warn(m);
   const toastWarn = (m) => toastFn(m, 'warn');
+  const NOT_SAVED = 'That change didn’t save. Check your connection and try again.';
+  const sameJson = (a, b) => Core.stableJson(a) === Core.stableJson(b);
 
   // JSON round-trip drops undefined values before anything reaches the store
   const W = {
+    holdMs: 60000, // how long a change waits for a lost connection
     set: (path, data) => enqueue(path, { t: 'set', d: clone(data) }),
     upd: (path, patch) => enqueue(path, { t: 'upd', d: clone(patch) }),
     del: (path) => enqueue(path, { t: 'del' }),
     // change a document two people may be changing at once (a deck, a shop's stock): make(now) gives the change or
-    // null to leave it, and is asked again with the newest version when someone else was first. True when it's saved.
+    // null to leave it, and is asked again with the newest version when someone else was first. True when it's saved,
+    // false when make left it, null when it couldn't be saved (the person has been told).
     async swap(path, make) {
       const [col, id] = path.split('/');
+      const plain = async (d) => (await enqueue(path, { t: 'upd', d: clone(d) })) || null;
+      const t0 = Date.now();
       let cur = S[col] && S[col].get(id);
-      for (let i = 0; i < 5; i++) {
+      let sent = null; // our change, when its answer got lost on the way
+      let tries = 0;
+      for (let i = 0; ; i++) {
+        if (sent && cur && Object.keys(sent).every((k) => sameJson(cur[k], sent[k]))) return true; // it did arrive
+        sent = null;
         const d = cur ? make(cur) : null;
         if (!d) return false;
-        if (S.readOnly || S.relay || !S.backend || !S.backend.cas || i === 4) return enqueue(path, { t: 'upd', d: clone(d) });
+        if (S.readOnly || S.relay || !S.backend || !S.backend.cas || i > 11) return plain(d);
         const was = {};
         Object.keys(d).forEach((k) => (was[k] = cur[k] === undefined ? null : clone(cur[k])));
+        let err = null;
         try {
           await S.backend.cas(path, clone(d), was);
           writeOk();
           return true;
         } catch (e) {
-          if (!e || e.code !== 'changed') return enqueue(path, { t: 'upd', d: clone(d) });
+          if (e && e.code === 'unavailable') {
+            err = e;
+            sent = clone(d);
+          } else if (!e || e.code !== 'changed') return plain(d);
         }
-        try {
-          cur = await S.backend.fresh(path);
-        } catch (e) {
-          await sleep(300);
+        // the newest version, as soon as there is a connection
+        for (;;) {
+          if (err) {
+            if (!worthWaiting(err, tries, t0)) {
+              if (err.code === 'permission_denied') return false; // put away in the meantime
+              toastWarn(NOT_SAVED);
+              return null;
+            }
+            await holdOn(err, tries++);
+          }
+          try {
+            cur = await S.backend.fresh(path);
+            break;
+          } catch (e) {
+            err = e || {};
+          }
         }
       }
-      return false;
     },
   };
 
@@ -7043,6 +7101,7 @@ const Store = (() => {
       await Promise.race([conn.firstHello, sleep(6000)]);
       conn.onState = (live) => {
         S.offline = !live;
+        if (live) connBack();
         emit('me');
       };
       S.mode = 'remote';
@@ -7076,6 +7135,7 @@ const Store = (() => {
         S.room = serverRoom(conn);
         conn.onState = (live) => {
           S.offline = !live;
+          if (live) connBack();
           emit('me');
         };
         await Promise.race([conn.firstHello, sleep(12000)]);
@@ -7603,6 +7663,7 @@ const Store = (() => {
     derived, heroHp, featsFor, featDoc, allFeats, missingHb, hiddenClass,
     pushPresence,
     presence: () => myPresence,
+    saving: (path) => !!(Q.get(path) || {}).busy, // is a change to this document still on its way?
     relayPending: () => relay.ops.length + relay.wait.length,
     setNick(n) {
       S.me.nick = n;
@@ -8437,7 +8498,7 @@ const Board = (() => {
       let r = t.r || 0;
       const pm = pendingMoves.get(t.id);
       if (pm) {
-        if ((pm.c === t.c && pm.r === t.r) || now - pm.t > 6000) pendingMoves.delete(t.id);
+        if ((pm.c === t.c && pm.r === t.r) || (now - pm.t > 6000 && !Store.saving('tokens/' + t.id))) pendingMoves.delete(t.id);
         else {
           c = pm.c;
           r = pm.r;
@@ -16780,6 +16841,8 @@ const Hero = (() => {
     });
   }
   /* ---- a page made for paper */
+  // a printed page never needs to run anything, whatever its hero says
+  const NO_SCRIPT = '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'; object-src \'none\'">';
   function printHero(ch) {
     const d = Store.derived(ch);
     const R = D.rules;
@@ -16790,16 +16853,16 @@ const Hero = (() => {
     const spells = spellsOf(ch, d).sort((a, b) => a.lvl - b.lvl || a.n.localeCompare(b.n));
     const feats = d.feats.filter((f) => (f.kind || 'feat') === 'feat');
     const opts = d.choices.filter((c) => c.kind === 'options').flatMap((c) => ((ch.picks || {})[c.key] || []).map((id) => c.options.find((o) => o.id === id)).filter(Boolean).map((o) => [c.label, optName(o), optText(o)]));
-    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(ch.name || 'Hero')}</title><style>
+    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8">${NO_SCRIPT}<title>${esc(ch.name || 'Hero')}</title><style>
       @page{margin:14mm}body{font:11px/1.4 Georgia,serif;color:#111;margin:0;max-width:190mm}h1{font-size:24px;margin:0}h2{font-size:14px;border-bottom:1.5px solid #111;margin:14px 0 6px;break-after:avoid}h3{font-size:12px;margin:8px 0 2px;break-after:avoid}.r{display:flex;gap:6px;flex-wrap:wrap}.b{border:1.2px solid #111;border-radius:6px;padding:4px 8px;text-align:center;min-width:56px}.b b{display:block;font-size:17px}.b span{font-size:9px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #bbb;padding:2px 4px;text-align:left;vertical-align:top}.c{columns:2;column-gap:18px}.c>*{break-inside:avoid}p{margin:3px 0}.m{color:#555}</style></head><body>
-      <h1>${esc(ch.name || 'Unnamed hero')}</h1><p>Level ${d.level} ${esc(d.raceName)} ${esc(d.classes.map((c) => c.n + ' ' + c.level + (c.sub ? ' (' + c.sub + ')' : '')).join(' / '))} · ${esc(d.bgName)} · ${esc(ch.align || '')}</p>
+      <h1>${esc(ch.name || 'Unnamed hero')}</h1><p>Level ${esc(d.level)} ${esc(d.raceName)} ${esc(d.classes.map((c) => c.n + ' ' + c.level + (c.sub ? ' (' + c.sub + ')' : '')).join(' / '))} · ${esc(d.bgName)} · ${esc(ch.align || '')}</p>
       <div class="r">${box('Armor class', d.ac)}${box('Hit points', hp.max)}${box('Speed', d.speed + ' ft')}${box('Initiative', fmtMod(d.init))}${box('Proficiency', fmtMod(d.pb))}${box('Passive Perception', d.passive)}${box('Hit dice', d.hitDice)}</div>
       <div class="r" style="margin-top:6px">${Core.ABILS.map((a) => box(Core.ABIL_SHORT[a] + ' ' + d.scores[a] + ' · save ' + fmtMod(d.saves[a].bonus), fmtMod(d.mods[a]))).join('')}</div>
       <h2>Skills</h2><div style="columns:3">${Object.keys(R.skills).map((k) => `<div>${d.skills[k].exp ? '◆' : d.skills[k].prof ? '●' : '○'} ${esc(R.skills[k].n)} <b>${fmtMod(d.skills[k].bonus)}</b></div>`).join('')}</div>
       <h2>Attacks</h2><table><tr><th>Name</th><th>To hit</th><th>Damage</th><th>Range</th></tr>${d.attacks.map((a) => `<tr><td>${esc(a.n)}</td><td>${fmtMod(a.hit)}</td><td>${esc(a.dmg + ' ' + a.ty + (a.extra || []).map((x) => ' + ' + x[0] + ' ' + x[1]).join(''))}</td><td>${esc(a.range)}</td></tr>`).join('')}</table>
-      ${d.resources.length ? `<h2>Trackers</h2><table>${d.resources.map((r) => `<tr><td>${esc(r.n)}${r.die ? ' (' + r.die + ')' : ''}</td><td>${'☐ '.repeat(Math.min(24, r.max)) || 'No limit'}</td><td class="m">${esc(Core.RESET_LABEL[r.reset] || '')}</td></tr>`).join('')}</table>` : ''}
+      ${d.resources.length ? `<h2>Trackers</h2><table>${d.resources.map((r) => `<tr><td>${esc(r.n)}${r.die ? ' (' + esc(r.die) + ')' : ''}</td><td>${'☐ '.repeat(Math.max(0, Math.min(24, parseInt(r.max, 10) || 0))) || 'No limit'}</td><td class="m">${esc(Core.RESET_LABEL[r.reset] || '')}</td></tr>`).join('')}</table>` : ''}
       <h2>Proficiencies</h2><p><b>Armor:</b> ${esc(d.profs.armor.join(', ') || '—')} · <b>Weapons:</b> ${esc(d.profs.weapons.join(', ') || '—')}</p><p><b>Tools:</b> ${esc(d.profs.tools.join(', ') || '—')} · <b>Languages:</b> ${esc(d.profs.langs.join(', ') || '—')}</p>
-      ${spells.length ? `<h2>Spells</h2><p>${d.casts.map((c) => `${esc(c.n)}: save DC ${c.dc}, attack ${fmtMod(c.atk)}`).join(' · ')}${d.cast ? ' · Slots: ' + (d.cast.slots.map((n, i) => (n ? ord(i + 1) + ' × ' + n : '')).filter(Boolean).join(', ') || '—') : ''}</p><table>${spells.map((s) => `<tr><td>${s.lvl || 'C'}</td><td><b>${esc(s.n)}</b></td><td>${esc(s.time)}</td><td>${esc(s.range)}</td><td>${esc(s.dur)}</td></tr>`).join('')}</table>` : ''}
+      ${spells.length ? `<h2>Spells</h2><p>${d.casts.map((c) => `${esc(c.n)}: save DC ${esc(c.dc)}, attack ${fmtMod(c.atk)}`).join(' · ')}${d.cast ? ' · Slots: ' + (d.cast.slots.map((n, i) => (n ? ord(i + 1) + ' × ' + esc(n) : '')).filter(Boolean).join(', ') || '—') : ''}</p><table>${spells.map((s) => `<tr><td>${esc(s.lvl || 'C')}</td><td><b>${esc(s.n)}</b></td><td>${esc(s.time)}</td><td>${esc(s.range)}</td><td>${esc(s.dur)}</td></tr>`).join('')}</table>` : ''}
       <h2>Inventory</h2><p>${COINS.map(([k]) => cleanQty((ch.coins || {})[k]) + ' ' + k).join(' · ')}</p><div class="c">${(ch.inv || []).map((it) => `<div>${cleanQty(it.q)} × ${esc(it.n)}${it.eq ? ' (equipped)' : ''}${it.note ? ' <span class="m">' + esc(it.note) + '</span>' : ''}</div>`).join('') || '<div>Nothing yet.</div>'}</div>
       <h2>Features and traits</h2><div class="c">${d.features.map((f) => `<div><h3>${esc(F(f.id).n)}</h3>${plain(F(f.id).d)}</div>`).join('')}${opts.map(([l, n, t]) => `<div><h3>${esc(l)}: ${esc(n)}</h3>${plain(t)}</div>`).join('')}${d.traits.map((t) => (R.traits[t] ? `<div><h3>${esc(R.traits[t].n)}</h3>${plain(R.traits[t].d)}</div>` : '')).join('')}${feats.map((f) => `<div><h3>${esc(f.name)}</h3>${plain((S.hb.get(f.id) || f).desc)}</div>`).join('')}</div>
       ${STORY_LONG.concat(STORY).filter(([k]) => (ch.story || {})[k]).length ? `<h2>Story</h2>${STORY.concat(STORY_LONG).filter(([k]) => (ch.story || {})[k]).map(([k, l]) => `<p><b>${l}:</b> ${esc(ch.story[k])}</p>`).join('')}` : ''}
@@ -16829,7 +16892,7 @@ const Hero = (() => {
     const line = (l, w) => `<div class="f" style="width:${w}"><i></i><span>${l}</span></div>`;
     const lines = (n) => '<div class="ln"></div>'.repeat(n);
     const sk = Object.values(R.skills);
-    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Hero sheet</title><style>
+    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8">${NO_SCRIPT}<title>Hero sheet</title><style>
       @page{margin:12mm}body{font:11px/1.35 Georgia,serif;color:#111;margin:0;max-width:190mm}h2{font-size:13px;margin:12px 0 5px;border-bottom:1.5px solid #111;break-after:avoid}.r{display:flex;gap:7px;flex-wrap:wrap}.f i{display:block;border-bottom:1px solid #111;height:20px}.f span{font-size:9px}.b{border:1.2px solid #111;border-radius:7px;text-align:center;flex:1;padding:3px;min-width:60px}.b i{display:block;height:28px}.b span{font-size:9px}.two{display:grid;grid-template-columns:1fr 1.5fr;gap:14px}.ln{border-bottom:1px solid #aaa;height:18px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #777;height:20px;font-weight:400;text-align:left;padding:1px 4px;font-size:10px}.pg{break-before:page}</style></head><body>
       <div class="r">${line('Name', '46%')}${line('Class and level', '30%')}${line('Player', '20%')}${line('Race', '30%')}${line('Background', '30%')}${line('Alignment', '20%')}${line('XP', '14%')}</div>
       <div class="r" style="margin-top:10px">${['Armor class', 'Initiative', 'Speed', 'Hit point maximum', 'Current hit points', 'Temporary', 'Hit dice', 'Proficiency', 'Inspiration'].map((x) => `<div class="b"><i></i><span>${x}</span></div>`).join('')}</div>
@@ -20345,7 +20408,10 @@ const Table = (() => {
       return out.length ? { left } : null;
     };
     if (d.inf) pick(d);
-    else if (!(await A.swap('decks', d.id, pick))) return [];
+    else {
+      const ok = await A.swap('decks', d.id, pick);
+      if (!ok) return ok === null ? null : []; // null: no connection, and they know
+    }
     return out;
   }
   const say = (label, extra) => A.log(Object.assign({ kind: 'sys', who: S.me.nick || 'Someone', label }, extra || {}));
@@ -20353,6 +20419,7 @@ const Table = (() => {
   async function draw(d, n) {
     if (!S.dm && !d.open) return toast('The DM deals from this deck.', 'warn'), false;
     const got = await takeRandom(d, n || 1);
+    if (!got) return false;
     if (!got.length) return toast('That deck has run out. Shuffle the used cards back in.', 'warn'), false;
     giveTo(S.me.pk, got.map((c) => ({ k: d.id, c })));
     say(`${meN()} draws ${got.length === 1 ? 'a card' : plural(got.length, 'card')} from ${d.name}.`);
@@ -20361,7 +20428,9 @@ const Table = (() => {
     return true;
   }
   async function turnUp(d) {
-    const [c] = await takeRandom(d, 1);
+    const got = await takeRandom(d, 1);
+    if (!got) return;
+    const [c] = got;
     if (!c) return toast('That deck has run out. Shuffle the used cards back in.', 'warn');
     const card = cardOf(d, c);
     A.log({ kind: 'card', who: Chat.speaker().who, label: `${d.name}: ${cardName(card)}`, card: cardSnap(card) });
@@ -20530,6 +20599,8 @@ const Table = (() => {
         if (a === 'go') {
           const to = [...st.to];
           const got = await takeRandom(d, st.n * to.length);
+          st.busy = false;
+          if (!got) return;
           if (got.length < st.n * to.length) toast('The deck ran out before everyone had their cards.', 'warn');
           to.forEach((p, i) => {
             const mine = got.filter((_, k) => k % to.length === i);
@@ -20542,6 +20613,8 @@ const Table = (() => {
         if (a === 'init') {
           const list = [...S.init.values()];
           const got = await takeRandom(d, list.length);
+          st.busy = false;
+          if (!got) return;
           const worth = (cid, i) => {
             const c = cardOf(d, cid);
             const r = RANKS.indexOf(c && c.n);
@@ -20779,7 +20852,7 @@ const Table = (() => {
             if (y.q != null) y.q = Hero.cleanQty(y.q) - 1;
             return { items: x.chest && y.q === 0 ? l.filter((z) => z !== y) : l };
           });
-          if (!ok) toast(`${it.n} is gone already.`, 'warn');
+          if (ok === false) toast(`${it.n} is gone already.`, 'warn');
           return ok;
         };
         const forHero = () => {

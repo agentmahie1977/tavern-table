@@ -1,0 +1,226 @@
+#!/usr/bin/env node
+/* Browser check of "Play online" (PeerJS, no server): one host with a map, two friends who open the link, one of them on
+   a phone, through a lobby on this computer. They play, two of them reach for the same card and the last potion at once,
+   the host reloads in the middle of a move, and in the end the host is gone for good.
+   Run: npm i peer (anywhere on the module path, or PEER_PATH=/path/to/node_modules/peer), then
+        node tools/check_online.js [--shots dir]   (also needs Playwright, like check_accounts.js) */
+'use strict';
+const { chromium } = require('playwright');
+const { PeerServer } = require(process.env.PEER_PATH || 'peer');
+const http = require('http');
+const net = require('net');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..', 'docs');
+const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : '';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript' };
+const results = [];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const expect = (cond, msg) => {
+  if (!cond) throw new Error(msg);
+};
+const freePort = () => new Promise((res) => {
+  const s = net.createServer();
+  s.listen(0, '127.0.0.1', () => {
+    const p = s.address().port;
+    s.close(() => res(p));
+  });
+});
+
+(async () => {
+  const site = http.createServer((q, r) => {
+    const u = new URL(q.url, 'http://x').pathname;
+    fs.readFile(path.join(ROOT, u === '/' ? 'index.html' : path.normalize(u)), (e, b) => (e ? r.writeHead(404).end() : r.writeHead(200, { 'content-type': TYPES[path.extname(u) || '.html'] || 'text/plain' }).end(b)));
+  });
+  await new Promise((res) => site.listen(0, '127.0.0.1', res));
+  const lobby = await freePort();
+  PeerServer({ port: lobby, path: '/tt', host: '127.0.0.1' });
+  const URL_ = `http://127.0.0.1:${site.address().port}/?broker=127.0.0.1:${lobby}/tt&broker_secure=0&ice=none`;
+  const args = ['--disable-features=WebRtcHideLocalIpsWithMdns'].concat((process.env.CHROMIUM_ARGS || '').split(' ').filter(Boolean));
+  const browser = await chromium.launch(Object.assign({ args }, process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}));
+  const pages = [];
+  const open = async (label, w, h) => {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 500, hasTouch: w < 500 });
+    await ctx.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort());
+    // every message the page shows, also the ones that are gone again
+    await ctx.addInitScript(() => {
+      window.told = [];
+      document.addEventListener('DOMContentLoaded', () => {
+        const box = document.querySelector('#toasts');
+        if (box) new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => window.told.push(n.textContent)))).observe(box, { childList: true });
+      });
+    });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(9000);
+    p.errs = [];
+    p.label = label;
+    p.on('pageerror', (e) => p.errs.push(String(e).slice(0, 200)));
+    pages.push(p);
+    return p;
+  };
+  const until = (p, f, arg, ms) => p.waitForFunction(f, arg, { timeout: ms || 9000 });
+  const live = (p) => until(p, () => typeof Store !== 'undefined' && Store.S.loaded && !!Store.Data.rules, null, 15000);
+  const named = async (p, n) => {
+    if (await p.waitForSelector('#nickFirst', { timeout: 1500 }).catch(() => null)) {
+      await p.fill('#nickFirst', n);
+      await p.press('#nickFirst', 'Enter');
+    }
+  };
+  let stop = false;
+  const step = async (name, fn, needed) => {
+    if (stop) return;
+    try {
+      const v = await fn();
+      results.push(['ok', name, v === undefined ? '' : String(v).slice(0, 160)]);
+    } catch (e) {
+      results.push(['FAIL', name, String(e.message || e).split('\n').slice(0, 3).join(' ').slice(0, 400)]);
+      stop = !!needed;
+      if (SHOTS) for (const p of pages) await p.screenshot({ path: path.join(SHOTS, `online-fail-${results.length}-${p.label}.png`) }).catch(() => {});
+    }
+  };
+  const tokenAt = (p, t) => p.evaluate((x) => (Store.S.tokens.get(x) || {}).c, t);
+
+  const host = await open('host', 1280, 800);
+  let ann;
+  let bob;
+  let tok;
+  await step('the host opens the page and puts a picture on the table', async () => {
+    await host.goto(URL_);
+    await live(host);
+    await named(host, 'Dana');
+    await host.evaluate(async () => {
+      const cv = document.createElement('canvas');
+      cv.width = 1400;
+      cv.height = 980;
+      const g = cv.getContext('2d');
+      for (let i = 0; i < 6000; i++) {
+        g.fillStyle = `hsl(${(i * 47) % 360} 50% 45%)`;
+        g.fillRect((i * 97) % 1400, (i * 61) % 980, 24, 24);
+      }
+      const b = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.92));
+      await Store.Act.uploadMap(new File([b], 'Keep_20x14.jpg', { type: 'image/jpeg' }));
+    });
+  });
+  await step('the host starts playing online', async () => {
+    await host.click('#settingsBtn');
+    await Promise.all([host.waitForEvent('load'), host.click('[data-act=host-start]')]);
+    await live(host);
+    await until(host, () => Store.S.p2p && Store.S.p2p.status === 'online');
+  }, true);
+  await step('two friends open the link, one on a phone, and see the map', async () => {
+    const link = await host.evaluate(() => Store.inviteLink());
+    ann = await open('ann', 1280, 800);
+    bob = await open('bob', 390, 844);
+    const t = Date.now();
+    await Promise.all([ann, bob].map((p) => p.goto(link)));
+    await Promise.all([ann, bob].map(live));
+    const ms = Date.now() - t;
+    await Promise.all([ann, bob].map((p) => until(p, () => (Store.S.maps.get(Store.activeScene().mapId) || {}).status === 'ready')));
+    await named(ann, 'Ann');
+    await named(bob, 'Bob');
+    for (const p of [host, ann, bob]) await until(p, () => Store.S.peers.length === 3);
+    return `there after ${ms} ms, with the map after ${Date.now() - t} ms at most`;
+  }, true);
+  await step('heroes and tokens: a friend’s move reaches everyone', async () => {
+    for (const [p, name] of [[ann, 'Ash'], [bob, 'Birch']]) {
+      await p.evaluate((n) => {
+        const me = Store.S.me.pk;
+        const id = Store.Act.saveChar(null, { name: n, owner: me, race: 'human', cls: 'fighter', level: 3, background: 'acolyte', base: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 8 }, asi: {}, skills: ['athletics'], weapons: ['longsword'], armor: 'chain-mail', feats: [], inv: [], coins: { gp: 100 } });
+        Store.setMyChar(id);
+        Store.Act.addToken({ id: 't' + n, scene: Store.activeScene().id, kind: 'pc', char: id, name: n, c: 2, r: n === 'Ash' ? 2 : 4, size: 1, color: '#93bbff', owner: me });
+      }, name);
+    }
+    tok = 'tAsh';
+    for (const p of [host, ann, bob]) await until(p, () => Store.S.tokens.size === 2);
+    const t = Date.now();
+    await ann.evaluate((x) => Store.Act.patchToken(x, { c: 6, r: 5 }), tok);
+    for (const p of [host, bob]) await until(p, (x) => Store.S.tokens.get(x).c === 6, tok);
+    return Date.now() - t + ' ms';
+  });
+  await step('chat, dice, a handout, walls, fog and a drawing arrive', async () => {
+    await ann.evaluate(() => Chat.send('/r 1d20+3'));
+    await bob.evaluate(() => Chat.send('Hello all'));
+    await host.evaluate(() => {
+      const s = Store.activeScene().id;
+      Store.Act.put('journal', null, { title: 'Handout', body: 'Read me', see: 'all', edit: 'dm' });
+      Store.Act.patchScene(s, { walls: [[70, 0, 70, 140, 'd'], [70, 140, 280, 140]], fog: { enabled: true, vision: 60, explored: {}, epoch: 0 } });
+      Store.Act.addObj({ scene: s, k: 'draw', sh: 'rect', x: 100, y: 100, w: 200, h: 100, stroke: '#e2654f', sw: 4, ly: 'map' });
+    });
+    for (const p of [host, ann, bob]) await until(p, () => Store.S.log.some((e) => e.text === 'Hello all') && Store.S.log.some((e) => (e.rolls || []).length) && Store.S.journal.size === 1 && Store.S.objs.size === 1 && (Store.activeScene().walls || []).length === 2 && Board.x.fogOn());
+  });
+  await step('cards: two friends draw at the same moment, twelve times, and no card is out twice', async () => {
+    const n = 40;
+    await host.evaluate((k) => {
+      const cards = Array.from({ length: k }, (x, i) => ({ id: 'k' + i, n: 'Card ' + i }));
+      Store.Act.put('decks', 'dk', { name: 'Loot', cards, left: cards.map((c) => c.id), disc: [], open: 1, inf: 0, vis: 'all' });
+    }, n);
+    for (const p of [ann, bob]) await until(p, () => Store.S.decks.has('dk'));
+    await Promise.all([ann, bob].map((p) => p.evaluate(async () => {
+      for (let i = 0; i < 12; i++) await Table.drawByName('Loot');
+    })));
+    await until(host, () => [...Store.S.hands.values()].reduce((a, h) => a + Object.values(h.cards || {}).filter(Boolean).length, 0) === 24);
+    const [out, left] = await host.evaluate(() => [[...Store.S.hands.values()].flatMap((h) => Object.values(h.cards || {}).filter(Boolean).map((c) => c.c)), Store.S.decks.get('dk').left]);
+    expect(new Set(out).size === 24, `${24 - new Set(out).size} cards are in two hands`);
+    expect(!out.some((c) => left.includes(c)), `${out.filter((c) => left.includes(c)).length} cards that were drawn are still in the deck`);
+    expect(left.length === n - 24, `${left.length} cards left instead of ${n - 24}`);
+  });
+  await step('shop: both reach for the last potion, one gets it and only that one pays', async () => {
+    await host.evaluate(() => Store.Act.put('shops', 'sh', { name: 'Apothecary', items: [{ id: 'p1', n: 'Healing potion', q: 1, cp: 5000 }], chest: 0, vis: 'all', open: 1, note: '' }));
+    for (const p of [ann, bob]) {
+      await until(p, () => Store.S.shops.has('sh'));
+      await p.evaluate(() => Table.openShop('sh'));
+      await p.waitForSelector('.sheet [data-act=buy]');
+    }
+    await Promise.all([ann, bob].map((p) => p.evaluate(() => document.querySelector('.sheet [data-act=buy]').click())));
+    await until(host, () => [...Store.S.chars.values()].some((c) => (c.inv || []).length));
+    await wait(900);
+    const r = await host.evaluate(() => [...Store.S.chars.values()].map((c) => [(c.inv || []).length, c.coins.gp]).sort((a, b) => a[0] - b[0]));
+    expect(JSON.stringify(r) === '[[0,100],[1,50]]', 'potions and gold: ' + JSON.stringify(r));
+    for (const p of [ann, bob]) await p.evaluate(() => UI.kit.Sheet.close(true));
+  });
+  await step('a friend who reloads is back at the same table', async () => {
+    await bob.reload();
+    await live(bob);
+    await until(bob, (x) => Store.S.tokens.has(x) && Store.S.peers.length === 3, tok);
+  });
+  await step('the host reloads: what friends do meanwhile is kept and arrives by itself', async () => {
+    await ann.evaluate(() => (window.told = []));
+    await host.reload({ waitUntil: 'commit' });
+    // Ann moves before her page has even noticed, Bob after
+    await ann.evaluate((x) => Board.x.moveToken(Store.S.tokens.get(x), 9, 5), tok);
+    await until(bob, () => Store.S.offline);
+    const t = Date.now();
+    await bob.evaluate(() => Chat.send('Still here'));
+    await live(host);
+    await until(host, (x) => Store.S.tokens.get(x).c === 9 && Store.S.log.some((e) => e.text === 'Still here'), tok, 25000);
+    const ms = Date.now() - t;
+    for (const p of [ann, bob]) await until(p, (x) => Store.S.tokens.get(x).c === 9 && Store.S.log.some((e) => e.text === 'Still here') && !Store.S.offline, tok);
+    const told = await ann.evaluate(() => window.told.join(' | '));
+    expect(!/didn’t save/.test(told), 'Ann was told: ' + told);
+    return `${ms} ms`;
+  });
+  await step('the host is gone for good: the friend is told, and the token goes back', async () => {
+    await ann.evaluate(() => {
+      window.told = [];
+      Store.W.holdMs = 1500; // a minute in real life
+    });
+    await host.goto('about:blank'); // the tab is closed
+    await until(ann, () => Store.S.offline, null, 20000);
+    await ann.evaluate((x) => Board.x.moveToken(Store.S.tokens.get(x), 12, 5), tok);
+    expect((await ann.evaluate((x) => (Board.x.pendingMove(x) || {}).c, tok)) === 12, 'the token doesn’t wait at its new square');
+    await until(ann, (x) => window.told.some((m) => /didn’t save/.test(m)) && !Board.x.pendingMove(x), tok);
+    expect((await tokenAt(ann, tok)) === 9, 'the token isn’t back where it was');
+    expect(await ann.evaluate(() => window.told.some((m) => /kept and sent/.test(m))), 'nothing said that the move was being kept');
+  });
+  if (SHOTS) for (const p of [ann, bob]) await p.screenshot({ path: path.join(SHOTS, `online-${p.label}.png`) }).catch(() => {});
+
+  for (const p of pages) results.push([p.errs.length ? 'FAIL' : 'ok', p.label + ': no page errors', p.errs.slice(0, 3).join(' | ')]);
+  results.forEach((r) => console.log(r.join(' | ')));
+  const failed = results.filter((r) => r[0] === 'FAIL').length;
+  console.log(`online check: ${results.length - failed} ok, ${failed} failed`);
+  await browser.close();
+  process.exit(failed ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
