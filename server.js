@@ -91,6 +91,8 @@ function viewFor(t, p, d, user) {
   const me = user.id;
   if (col === 'homebrew') return isPrivate(p, d) && d.by !== me ? null : d;
   if (col === 'macros') return d.vis === 'all' || d.by === me ? d : null;
+  // a secret roll (/sr): the one who made it learns only that it happened
+  if (col === 'log' && d.sec && d.by === me && !user.dm) return { kind: d.kind, sec: d.sec, to: d.to, who: d.who, col: d.col, ch: d.ch, label: d.label, ts: d.ts, by: d.by };
   // whispers: the people in it. The DM hears only that there is one, so the log can still be cleared.
   if (col === 'log' && Array.isArray(d.to) && d.by !== me && !d.to.includes(me) && !(user.dm && d.to.includes('dm'))) return user.dm ? { kind: 'whisper', ts: d.ts, by: d.by } : null;
   if (user.dm) return d;
@@ -332,7 +334,7 @@ function allowed(t, p, op, cur, next, user) {
 // The shared homebrew library (library/<id of the homebrew entry it came from>). Only the person who made the
 // entry shares it, and only homebrew: official book content (origin "official" or private, vis "me") can never
 // go in, whoever asks, DMs included. The sharer can take it off again; the table owner can remove anything.
-const HB_KINDS = new Set(['feat', 'item', 'spell', 'monster', 'subclass', 'class']);
+const HB_KINDS = new Set(['feat', 'item', 'spell', 'monster', 'subclass', 'class', 'race', 'background']);
 const officialDoc = (d) => isObj(d) && (d.origin === 'official' || d.vis === 'me' || 'vis' in d);
 function libraryAllowed(t, id, cur, next, user) {
   if (!next) return !!cur && (cur.by === user.id || !!user.admin);

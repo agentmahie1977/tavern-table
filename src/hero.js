@@ -1329,16 +1329,20 @@ const Hero = (() => {
     Sheet.open({
       title: ch.name || 'Hero',
       render: () => html`<div class="stack"><button type="button" class="btn" data-act="print">Print, or save as a PDF</button><button type="button" class="btn" data-act="file">Save as a file</button>${S.readOnly ? '' : html`<button type="button" class="btn" data-act="copy">${icon('copy')} Make a copy</button>`}
-        ${edit ? html`<button type="button" class="btn" data-act="xp">${ch.xpMode === 'xp' ? 'Level by milestones instead of XP' : 'Count experience points'}</button>${S.dm || S.accountsMode ? html`<button type="button" class="btn" data-act="open">${ch.free ? 'Stop offering this hero to players' : 'Let a player take this hero'}</button>` : ''}` : ''}</div>`,
+        ${edit ? html`<button type="button" class="btn" data-act="xp">${ch.xpMode === 'xp' ? 'Level by milestones instead of XP' : 'Count experience points'}</button>${S.dm || S.accountsMode ? html`<button type="button" class="btn" data-act="open">${ch.claim ? 'Stop offering this hero' : 'Offer this hero to players'}</button>` : ''}` : ''}</div>`,
       act(a) {
         Sheet.close(true);
         if (a === 'print') printHero(ch);
         if (a === 'file') exportHero(ch);
         if (a === 'xp') patch(ch, { xpMode: ch.xpMode === 'xp' ? '' : 'xp', xp: num(ch.xp) || LEVEL_XP[num(ch.level, 1) - 1] || 0 });
-        if (a === 'open') patch(ch, { free: ch.free ? 0 : 1 });
+        if (a === 'open') {
+          // offered: nobody's hero until a player takes it from the heroes list
+          patch(ch, ch.claim ? { claim: 0, owner: S.me.pk } : { claim: 1, owner: '' });
+          UI.toast(ch.claim ? 'This hero is yours again.' : 'Players see “Take this hero” in the heroes list.');
+        }
         if (a === 'copy') {
           const c = Store.clone(ch);
-          ['id', 'snap', 'free'].forEach((k) => delete c[k]);
+          ['id', 'snap', 'claim'].forEach((k) => delete c[k]);
           Object.assign(c, { owner: S.me.pk, name: String((c.name || 'Hero') + ' (copy)').slice(0, 60) });
           H.id = Store.Act.saveChar(null, c);
           renderPanel('heroes', true);
@@ -1368,7 +1372,7 @@ const Hero = (() => {
         return toast('That file isn’t a Tavern Table hero.', 'warn');
       }
       const c = Object.assign({}, data.hero, { owner: S.me.pk });
-      ['id', 'snap', 'free'].forEach((k) => delete c[k]);
+      ['id', 'snap', 'claim'].forEach((k) => delete c[k]);
       c.name = String(c.name || 'Hero').slice(0, 60);
       (Array.isArray(data.homebrew) ? data.homebrew : []).slice(0, 200).forEach((h) => {
         if (!h || !/^[A-Za-z0-9_-]{1,80}$/.test(String(h.id)) || S.hb.has(h.id) || h.origin === 'official') return;
@@ -1407,7 +1411,10 @@ const Hero = (() => {
       <h2>Features and traits</h2><div class="c">${d.features.map((f) => `<div><h3>${esc(F(f.id).n)}</h3>${plain(F(f.id).d)}</div>`).join('')}${opts.map(([l, n, t]) => `<div><h3>${esc(l)}: ${esc(n)}</h3>${plain(t)}</div>`).join('')}${d.traits.map((t) => (R.traits[t] ? `<div><h3>${esc(R.traits[t].n)}</h3>${plain(R.traits[t].d)}</div>` : '')).join('')}${feats.map((f) => `<div><h3>${esc(f.name)}</h3>${plain((S.hb.get(f.id) || f).desc)}</div>`).join('')}</div>
       ${STORY_LONG.concat(STORY).filter(([k]) => (ch.story || {})[k]).length ? `<h2>Story</h2>${STORY.concat(STORY_LONG).filter(([k]) => (ch.story || {})[k]).map(([k, l]) => `<p><b>${l}:</b> ${esc(ch.story[k])}</p>`).join('')}` : ''}
       ${ch.notes ? `<h2>Notes</h2>${plain(ch.notes)}` : ''}</body></html>`;
-    // printed from a hidden frame, so no pop-up is needed
+    printDoc(doc, ch.name);
+  }
+  // printed from a hidden frame, so no pop-up is needed
+  function printDoc(doc, name) {
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
     fr.srcdoc = doc;
@@ -1416,11 +1423,28 @@ const Hero = (() => {
         fr.contentWindow.focus();
         fr.contentWindow.print();
       } catch (e) {
-        saveFile((Core.slug(ch.name) || 'hero') + '.html', doc);
+        saveFile((Core.slug(name) || 'hero') + '.html', doc);
       }
       setTimeout(() => fr.remove(), 60000);
     };
     document.body.appendChild(fr);
+  }
+  // an empty sheet to fill in by hand
+  function printBlank() {
+    const R = D.rules;
+    if (!R) return;
+    const line = (l, w) => `<div class="f" style="width:${w}"><i></i><span>${l}</span></div>`;
+    const lines = (n) => '<div class="ln"></div>'.repeat(n);
+    const sk = Object.values(R.skills);
+    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Hero sheet</title><style>
+      @page{margin:12mm}body{font:11px/1.35 Georgia,serif;color:#111;margin:0;max-width:190mm}h2{font-size:13px;margin:12px 0 5px;border-bottom:1.5px solid #111;break-after:avoid}.r{display:flex;gap:7px;flex-wrap:wrap}.f i{display:block;border-bottom:1px solid #111;height:20px}.f span{font-size:9px}.b{border:1.2px solid #111;border-radius:7px;text-align:center;flex:1;padding:3px;min-width:60px}.b i{display:block;height:28px}.b span{font-size:9px}.two{display:grid;grid-template-columns:1fr 1.5fr;gap:14px}.ln{border-bottom:1px solid #aaa;height:18px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #777;height:20px;font-weight:400;text-align:left;padding:1px 4px;font-size:10px}.pg{break-before:page}</style></head><body>
+      <div class="r">${line('Name', '46%')}${line('Class and level', '30%')}${line('Player', '20%')}${line('Race', '30%')}${line('Background', '30%')}${line('Alignment', '20%')}${line('XP', '14%')}</div>
+      <div class="r" style="margin-top:10px">${['Armor class', 'Initiative', 'Speed', 'Hit point maximum', 'Current hit points', 'Temporary', 'Hit dice', 'Proficiency', 'Inspiration'].map((x) => `<div class="b"><i></i><span>${x}</span></div>`).join('')}</div>
+      <div class="r" style="margin-top:7px">${Core.ABILS.map((x) => `<div class="b"><i></i><i style="height:20px;border-top:1px dotted #777"></i><span>${Core.ABIL_NAME[x]}</span><br><span>○ save ____</span></div>`).join('')}</div>
+      <div class="two"><div><h2>Skills</h2>${sk.map((x) => `<div>○ ____ ${esc(x.n)} <small>(${Core.ABIL_SHORT[x.ab] || ''})</small></div>`).join('')}<p>Passive Perception ____</p><h2>Death saves</h2><p>Successes ○ ○ ○ &nbsp; Failures ○ ○ ○</p><h2>Armor, weapons, tools, languages</h2>${lines(6)}</div>
+      <div><h2>Attacks</h2><table><tr><th>Name</th><th>To hit</th><th>Damage</th><th>Range</th></tr>${'<tr><td></td><td></td><td></td><td></td></tr>'.repeat(6)}</table><h2>Trackers</h2><table>${'<tr><td style="width:45%"></td><td>☐ ☐ ☐ ☐ ☐ ☐ ☐ ☐</td></tr>'.repeat(5)}</table><h2>Features and traits</h2>${lines(14)}</div></div>
+      <div class="pg"><h2>Inventory</h2><p>pp ______ &nbsp; gp ______ &nbsp; ep ______ &nbsp; sp ______ &nbsp; cp ______</p><div style="columns:2">${lines(20)}</div><h2>Spells</h2><p>Ability ________ &nbsp; Save DC ____ &nbsp; Attack ____ &nbsp; Slots: ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ord(n) + ' ___').join(' ')}</p><div style="columns:2">${lines(24)}</div><h2>Story</h2><div class="r">${['Age', 'Height', 'Weight', 'Eyes', 'Hair', 'Skin', 'Faith'].map((x) => line(x, '13%')).join('')}</div>${['Personality', 'Ideals', 'Bonds', 'Flaws', 'Backstory, allies and notes'].map((x, i) => `<p style="margin:8px 0 0">${x}</p>${lines(i === 4 ? 8 : 2)}`).join('')}</div></body></html>`;
+    printDoc(doc, 'blank-hero-sheet');
   }
 
   /* ---- what a tap on the sheet does; true when handled here */
@@ -1618,7 +1642,7 @@ const Hero = (() => {
   }
 
   return {
-    sheet, act, input, change, partyCard: partyCardHtml, partyAct, importHero, exportHero, printHero, openSpell, openHeroItem, openItem, browseItems, newItem, findItem, basesFor, askBase, itemInfo, itemDetails, itemText, itemRow, unpack, gearBy, magicBy, coinsHtml, cleanQty, COINS, priceText,
+    sheet, act, input, change, partyCard: partyCardHtml, partyAct, importHero, exportHero, printHero, printBlank, openSpell, openHeroItem, openItem, browseItems, newItem, findItem, basesFor, askBase, itemInfo, itemDetails, itemText, itemRow, unpack, gearBy, magicBy, coinsHtml, cleanQty, COINS, priceText,
     costText, abilityName, useAbility, castFor, concSave, choiceBits, optName, optText, spellName, featText, storyFields, STORY, STORY_LONG, LEVEL_XP, levelForXp, itemSuggestions, isBox, setItem, addToHero, rollMode, KEYS, saveText, burden,
   };
 })();

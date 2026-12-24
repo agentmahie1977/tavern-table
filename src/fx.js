@@ -148,7 +148,7 @@ const Fx = (() => {
     cx.beginPath();
     if (p.ring) {
       cx.lineWidth = p.w * (p.still ? 1 : fade + 0.2);
-      cx.arc(p.x, p.y, p.still ? p.ring * (0.95 + 0.05 * Math.sin(p.t * 12)) : p.ring * (1 - (1 - k) ** 3), 0, 7);
+      cx.arc(p.x, p.y, Math.max(0, p.still ? p.ring * (0.95 + 0.05 * Math.sin(p.t * 12)) : p.ring * (1 - (1 - k) ** 3)), 0, 7);
       cx.stroke();
     } else if (p.beam) {
       cx.lineCap = 'round';
@@ -164,7 +164,7 @@ const Fx = (() => {
       gr.addColorStop(1, 'rgba(0,0,0,0)');
       cx.globalAlpha = p.flash ? fade : Math.min(1, k * 6) * Math.min(1, fade * 3) * 0.6;
       cx.fillStyle = gr;
-      cx.arc(p.x, p.y, R, 0, 7);
+      cx.arc(p.x, p.y, Math.max(0, R), 0, 7);
       cx.fill();
     } else if (p.star) {
       const s = p.r * Math.sin(k * Math.PI);

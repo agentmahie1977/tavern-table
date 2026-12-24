@@ -585,7 +585,7 @@ const Dice5 = (() => {
     const rolls = [];
     let t = String(text || '');
     for (let guard = 0; guard < 60; guard++) {
-      const m = /\[\[((?:(?!\[\[|\]\])[\s\S])*)\]\]/.exec(t);
+      const m = /\[\[((?:\[[^[\]]*\]|(?!\[\[|\]\])[\s\S])*)\]\]/.exec(t);
       if (!m) break;
       // an inner roll becomes its total when it sits inside another roll
       const before = t.slice(0, m.index);

@@ -303,16 +303,29 @@ const UI = (() => {
 
   /* ----------------------------------------------------------- rolls */
   const ROLL_MODE = { normal: '', adv: ' (advantage)', dis: ' (disadvantage)' };
-  const mk = (r, l, ty) => (r ? Object.assign({ l, e: r.e, t: r.t, p: r.p }, r.nat != null ? { nat: r.nat } : {}, ty ? { ty } : {}) : null);
-  let dmPrivate = Store.LS.get('tt.dmPrivate', false);
+  const mk = (r, l, ty) => (r ? Object.assign({ l, e: r.e, t: r.t, p: r.p }, r.nat != null ? { nat: r.nat } : {}, ty ? { ty } : {}, r.s ? { s: 1 } : {}, r.w ? { w: r.w } : {}) : null);
+  // who sees this person's rolls: everyone, the DM (and themselves), or only themselves
+  let rollsTo = Store.LS.get('tt.rollTo', Store.LS.get('tt.dmPrivate', false) ? 'dm' : 'all');
+  const rollTo = (v) => {
+    if (['all', 'dm', 'me'].includes(v)) {
+      rollsTo = v;
+      Store.LS.set('tt.rollTo', v);
+    }
+    return rollsTo;
+  };
   function postRoll(entry) {
     const e = Object.assign({ kind: 'roll' }, entry);
     e.rolls = (e.rolls || []).filter(Boolean);
     if (!e.rolls.length) return;
-    if (e.priv === undefined) e.priv = S.dm && dmPrivate ? 1 : 0;
+    if (!e.to && rollsTo === 'me') e.to = [S.me.pk];
+    if (e.priv === undefined) e.priv = !e.to && rollsTo === 'dm' ? 1 : 0;
     if (!e.who) e.who = S.me.nick || 'Someone';
     Store.Act.log(e);
-    rollToast(Object.assign({ col: S.me.color }, e));
+    if (e.sec && !S.dm) return; // a secret roll isn't shown to the one who made it
+    const shown = Object.assign({ col: S.me.color }, e);
+    const wait = window.Dice3D ? Dice3D.show(shown) : 0;
+    if (wait) setTimeout(() => rollToast(shown), wait);
+    else rollToast(shown);
   }
   function rollD20(who, label, bonus, mode, priv) {
     const m = mode || 'normal';
@@ -354,7 +367,9 @@ const UI = (() => {
     { id: 'heroes', label: 'Heroes', icon: 'helm' },
     { id: 'encounter', label: 'Encounter', icon: 'swords', dm: true },
     { id: 'combat', label: 'Combat', icon: 'hourglass' },
-    { id: 'log', label: 'Dice', icon: 'scroll' },
+    { id: 'log', label: 'Chat', icon: 'scroll' },
+    { id: 'journal', label: 'Journal', icon: 'journal' },
+    { id: 'tools', label: 'Tools', icon: 'cards' },
     { id: 'homebrew', label: 'Homebrew', icon: 'sparkle' },
   ];
   let tab = 'table';
@@ -362,6 +377,7 @@ const UI = (() => {
   const panels = {};
   const dirty = new Set();
   let unseenLog = false;
+  let sideWide = !!Store.LS.get('tt.sideWide', false);
 
   function currentPanel() {
     if (isWide()) return sideTab;
@@ -371,7 +387,7 @@ const UI = (() => {
     const tabs = TABS.filter((t) => !t.dm || S.dm);
     const nav = $('#tabs');
     setHTML(nav, tabs.map((t) => html`<button type="button" class="tab" data-tab="${t.id}" aria-selected="${tab === t.id}"><span class="${t.id === 'log' && unseenLog && tab !== 'log' ? 'tab-badge' : ''}">${icon(t.icon)}</span><span>${t.label}</span></button>`));
-    setHTML($('#sideTabs'), tabs.filter((t) => t.id !== 'table').map((t) => html`<button type="button" class="side-tab" data-tab="${t.id}" aria-selected="${sideTab === t.id}">${icon(t.icon)}<span>${t.label}</span></button>`));
+    setHTML($('#sideTabs'), html`${tabs.filter((t) => t.id !== 'table').map((t) => html`<button type="button" class="side-tab" data-tab="${t.id}" aria-selected="${sideTab === t.id}"><span class="${t.id === 'log' && unseenLog && sideTab !== 'log' ? 'tab-badge' : ''}">${icon(t.icon)}</span><span>${t.label}</span></button>`)}<button type="button" class="side-tab side-wide-btn" id="sideWide" aria-pressed="${sideWide}" title="Wider panel" aria-label="Wider panel">${icon('wide')}</button>`);
   }
   function show(id) {
     if (id === 'encounter' && !S.dm) id = 'heroes';
@@ -392,7 +408,6 @@ const UI = (() => {
     Board.refresh();
   }
   // a wider side panel: for the builder, and whenever the person asks for one
-  let sideWide = !!Store.LS.get('tt.sideWide', false);
   function sizeSide() {
     const main = $('#main');
     const wide = sideWide || (H.view === 'build' && currentPanel() === 'heroes');
@@ -544,25 +559,37 @@ const UI = (() => {
     }
     return heroListHtml();
   }
+  const HL = Object.assign({ q: '', sort: 'mine', who: '' }, Store.LS.get('tt.herolist', {}), { q: '' });
   function heroListHtml() {
-    const all = [...S.chars.values()].sort((a, b) => (b.owner === S.me.pk) - (a.owner === S.me.pk) || String(a.name).localeCompare(String(b.name)));
+    const every = [...S.chars.values()];
+    const q = HL.q.toLowerCase().trim();
+    const who = (id) => (id ? Chat.people().get(id) || '' : '');
+    const by = {
+      mine: (a, b) => (b.owner === S.me.pk) - (a.owner === S.me.pk) || String(a.name).localeCompare(String(b.name)),
+      name: (a, b) => String(a.name).localeCompare(String(b.name)),
+      level: (a, b) => (Number(b.level) || 1) - (Number(a.level) || 1) || String(a.name).localeCompare(String(b.name)),
+      new: (a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0),
+    };
+    const all = every.filter((ch) => !q || [ch.name, heroLine(ch), who(ch.owner)].join(' ').toLowerCase().includes(q)).sort(by[HL.sort] || by.mine);
     const rows = all.map((ch) => {
       const hp = Store.heroHp(ch);
       const d = Store.derived(ch);
       const mine = ch.owner === S.me.pk;
-      return html`<button type="button" class="row tap" data-act="open-hero" data-id="${ch.id}">
+      return html`<div class="hero-item"><button type="button" class="row tap" data-act="open-hero" data-id="${ch.id}">
         ${disc(ch.name, ch.color, ch.portrait)}
         <span class="main"><span class="title" style="display:block">${ch.name || 'Unnamed hero'}${S.myChar === ch.id ? html` <span class="badge brass">Playing</span>` : ''}</span>
-        <span class="sub" style="display:block">${heroLine(ch)}${mine ? ' · yours' : ''}</span>
+        <span class="sub" style="display:block">${heroLine(ch)}${mine ? ' · yours' : who(ch.owner) ? ' · ' + who(ch.owner) : ''}</span>
         <span style="display:block;margin-top:5px">${hpBar(hp.hp, hp.max)}</span></span>
-        <span class="num small" style="text-align:right">${hp.hp != null ? `${hp.hp}/${hp.max}` : ''}<br><span class="muted">AC ${d ? d.ac : '—'}</span></span></button>`;
+        <span class="num small" style="text-align:right">${hp.hp != null ? `${hp.hp}/${hp.max}` : ''}<br><span class="muted">AC ${d ? d.ac : '—'}</span></span></button>
+        ${ch.claim && !ch.owner && !S.readOnly ? html`<button type="button" class="btn btn-sm btn-primary" data-act="hero-take" data-id="${ch.id}">Take this hero</button>` : ''}</div>`;
     });
     return html`<div class="panel-head"><h2>Heroes</h2><button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} New hero</button></div>
-      ${all.length ? html`<div class="list">${rows}</div>` : html`<div class="empty"><h3>No heroes at this table yet</h3>
-        <p class="hint">Build a 5e character from the SRD races and classes. Their token, hit points and spells come with them to the map.</p>
+      ${every.length > 3 || q ? html`<div class="btn-row"><input type="search" id="heroQ" value="${HL.q}" placeholder="Search heroes" aria-label="Search heroes" autocomplete="off" style="flex:1;min-width:140px"><select id="heroSort" aria-label="Sort heroes">${[['mine', 'Mine first'], ['name', 'By name'], ['level', 'By level'], ['new', 'Newest changes']].map(([k, l]) => html`<option value="${k}" ${HL.sort === k ? 'selected' : ''}>${l}</option>`)}</select></div>` : ''}
+      ${all.length ? html`<div class="list">${rows}</div>` : every.length ? html`<p class="hint">No hero matches that.</p>` : html`<div class="empty"><h3>No heroes at this table yet</h3>
+        <p class="hint">Build a 5e character from the SRD races and classes, or your own homebrew. Their token, hit points and spells come with them to the map.</p>
         <button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} Create a hero</button></div>`}
-      ${S.readOnly ? '' : html`<div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hero-import">${icon('upload')} Open a hero file</button></div>`}
-      <p class="hint">Rolls from a hero’s sheet show up for everyone in the dice log.</p>
+      <div class="btn-row">${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hero-import">${icon('upload')} Open a hero file</button>`}<button type="button" class="btn btn-ghost btn-sm" data-act="hero-blank">Print a blank sheet</button></div>
+      <p class="hint">Rolls from a hero’s sheet show up for everyone in the chat.</p>
       ${Hero.partyCard()}`;
   }
 
@@ -613,6 +640,14 @@ const UI = (() => {
     if (/^party-/.test(a)) return Hero.partyAct(a, b);
     if (a === 'new-hero') return Builder.start();
     if (a === 'hero-import') return Hero.importHero();
+    if (a === 'hero-blank') return Hero.printBlank();
+    if (a === 'hero-take') {
+      const ch = S.chars.get(b.dataset.id);
+      if (!ch || ch.owner) return toast('Someone else took that hero first.', 'warn');
+      Store.Act.patchChar(ch.id, { owner: S.me.pk, claim: 0 });
+      if (!S.myChar) Store.setMyChar(ch.id);
+      return toast(`${ch.name || 'This hero'} is yours now.`);
+    }
     if (a === 'open-hero') {
       H.view = 'sheet';
       H.id = b.dataset.id;
@@ -781,10 +816,19 @@ const UI = (() => {
 
   function heroInput(t) {
     if (H.view === 'build') return Builder.input(t);
+    if (t.id === 'heroQ') {
+      HL.q = t.value;
+      return refreshPick('heroes');
+    }
     Hero.input(t);
   }
   function heroChange(t) {
     if (H.view === 'build') return Builder.change(t);
+    if (t.id === 'heroSort') {
+      HL.sort = t.value;
+      Store.LS.set('tt.herolist', { sort: HL.sort });
+      return renderPanel('heroes', true);
+    }
     if (Hero.change(t)) return;
     if (t.dataset.coin && /^pcoin-/.test(t.id)) {
       if (!S.readOnly) Store.Act.setGame({ coins: { [t.dataset.coin]: Hero.cleanQty(t.value) } });
@@ -959,13 +1003,14 @@ const UI = (() => {
       <div class="btn-row">${isPc ? html`<button type="button" class="btn btn-sm" data-act="sel-sheet">${icon('helm')} Sheet</button>` : mon && S.dm ? html`<button type="button" class="btn btn-sm" data-act="sel-sheet">${icon('book')} Stat block</button>` : ''}
         ${edit ? html`<button type="button" class="btn btn-sm" data-act="sel-conds">Conditions</button>` : ''}
         ${edit && S.game.combat && !inInit ? html`<button type="button" class="btn btn-sm" data-act="sel-init">${icon('hourglass')} Roll initiative</button>` : ''}
-        ${edit ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="sel-more">${icon('more')} More</button>` : ''}</div></div>`.__html;
+        ${edit ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="sel-more">${icon('more')} More</button>` : ''}</div>
+      ${edit && Chat.tokenActions(t).length ? html`<div class="chips">${Chat.tokenActions(t).slice(0, 12).map((m) => html`<button type="button" class="chip" data-act="sel-macro" data-m="${m.id}">${m.name}</button>`)}</div>` : ''}</div>`.__html;
   }
   function boardAct(act, b, selId) {
     const t = selId && S.tokens.get(selId);
     switch (act) {
       case 'scene-upload':
-        return openScenes(true);
+        return Scenes.open(true);
       case 'scene-sample':
         return makeSampleDungeon();
       case 'go-heroes':
@@ -1003,6 +1048,8 @@ const UI = (() => {
         return openConditions(t);
       case 'sel-init':
         return rollTokenInit(t);
+      case 'sel-macro':
+        return Chat.send((S.macros.get(b.dataset.m) || {}).text, { sel: t });
       case 'sel-more':
         return openTokenMore(t, info);
     }
@@ -1062,61 +1109,7 @@ const UI = (() => {
     const r = rollD20(t.name, 'Initiative', dex, 'normal', t.hidden || t.kind === 'monster');
     if (r) Store.Act.initSet(null, { name: t.name, val: r.t, dex, kind: t.kind, tok: t.id, hidden: t.hidden ? 1 : 0, ts: Date.now() });
   }
-  function openTokenMore(t) {
-    Sheet.open({
-      title: 'Token options',
-      live: ['tokens', 'art'],
-      render() {
-        const tok = S.tokens.get(t.id);
-        if (!tok) return html`<p class="hint">This token is gone.</p>`;
-        const info = Board.tokInfo(tok);
-        const isPc = tok.kind === 'pc';
-        return html`${!isPc ? html`<label class="field"><span>Name</span><input type="text" id="tkName" value="${tok.name || ''}" maxlength="40"></label>` : html`<p class="hint">${info.name}’s name and color come from their hero sheet.</p>`}
-          <label class="field"><span>Sees (ft, for fog of war; empty = scene default)</span><input type="number" id="tkVision" value="${tok.vision != null ? tok.vision : ''}" min="0" max="1000" step="5" inputmode="numeric"></label>
-          <div class="field"><span>Size</span><div class="seg">${[[0.5, 'Tiny'], [1, 'Small/Med'], [2, 'Large'], [3, 'Huge'], [4, 'Garg.']].map(([s, l]) => html`<button type="button" data-act="size" data-s="${s}" aria-pressed="${Number(tok.size || 1) === s}">${l}</button>`)}</div></div>
-          ${!isPc ? html`<div class="grid2"><label class="field"><span>Max HP</span><input type="number" id="tkMax" value="${tok.max || ''}" min="0" max="9999" inputmode="numeric"></label><label class="field"><span>AC</span><input type="number" id="tkAc" value="${tok.ac || ''}" min="0" max="40" inputmode="numeric"></label></div>
-          <div class="field"><span>Color</span><div class="swatches">${['#e2654f', ...Store.PALETTE].map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="color" data-c="${col}" aria-pressed="${tok.color === col}" aria-label="Color ${col}"></button>`)}</div></div>` : ''}
-          ${tok.mon ? html`<div class="field"><span>Picture for every ${(info.mon && info.mon.n) || 'monster'}</span><div class="btn-row">${info.img ? disc(info.name, info.color, info.img, 'lg monster') : ''}<label class="btn btn-sm">${icon('upload')} Set picture<input type="file" id="tkImg" accept="image/*" class="sr"></label>${S.art.has(tok.mon) ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="img-clear">Remove</button>` : ''}</div></div>` : ''}
-          <div class="btn-row">${S.dm ? html`<button type="button" class="btn" data-act="hide">${icon(tok.hidden ? 'eye' : 'eye-off')} ${tok.hidden ? 'Reveal to players' : 'Hide from players'}</button>` : ''}
-            ${!isPc ? html`<button type="button" class="btn" data-act="dup">${icon('copy')} Duplicate</button>` : ''}
-            <button type="button" class="btn btn-danger" data-act="remove">${icon('trash')} Remove from map</button></div>`;
-      },
-      act(a, b) {
-        const tok = S.tokens.get(t.id);
-        if (!tok) return;
-        if (a === 'size') Store.Act.patchToken(tok.id, { size: Number(b.dataset.s) });
-        else if (a === 'color') Store.Act.patchToken(tok.id, { color: b.dataset.c });
-        else if (a === 'hide') Store.Act.hideToken(tok.id, !tok.hidden);
-        else if (a === 'img-clear' && tok.mon) Store.W.del('art/' + tok.mon);
-        else if (a === 'dup') {
-          const spot = Board.freeSpot(tok.size);
-          const copy = Object.assign({}, tok, { c: spot.c, r: spot.r, ts: Date.now(), hp: tok.max, conds: [] });
-          delete copy.id;
-          Store.Act.addToken(copy);
-          toast('Duplicated.');
-        } else if (a === 'remove') {
-          Sheet.close(true);
-          Board.selectTok(null);
-          Store.Act.removeToken(tok.id);
-        }
-      },
-      change(tg) {
-        const tok = S.tokens.get(t.id);
-        if (!tok) return;
-        if (tg.id === 'tkName') Store.Act.patchToken(tok.id, { name: String(tg.value).trim().slice(0, 40) || tok.name });
-        if (tg.id === 'tkMax') {
-          const mx = Math.max(0, Math.floor(Number(tg.value) || 0));
-          Store.Act.patchToken(tok.id, { max: mx, hp: Math.min(tok.hp == null ? mx : tok.hp, mx) });
-        }
-        if (tg.id === 'tkImg' && tg.files && tg.files[0] && tok.mon) {
-          makePortrait(tg.files[0]).then((url) => Store.W.set('art/' + tok.mon, { img: url, by: S.me.pk, ts: Date.now() })).then(() => toast('Picture set for every token of this monster.')).catch((er) => toast(er.message || 'That picture couldn’t be used.', 'warn'));
-          return;
-        }
-        if (tg.id === 'tkVision') Store.Act.patchToken(tok.id, { vision: tg.value === '' ? null : Math.max(0, Math.min(1000, Number(tg.value) || 0)) });
-        if (tg.id === 'tkAc') Store.Act.patchToken(tok.id, { ac: Math.max(0, Math.floor(Number(tg.value) || 0)) });
-      },
-    });
-  }
+  const openTokenMore = (t) => Tokens.sheet(t);
 
   /* ------------------------------------------------------ templates */
   const SHAPES = [['circle', 'Circle'], ['cone', 'Cone'], ['cube', 'Square'], ['line', 'Line']];
@@ -1311,11 +1304,11 @@ const UI = (() => {
     });
   }
   /* ============================================ ENCOUNTER (DM) */
-  const Enc = Object.assign({ name: '', mons: [], q: '', crMin: '', crMax: '', type: '', hpMode: 'avg', hidden: true, group: true, partyMode: 'heroes', exclude: [], count: 4, level: 3, loaded: null, limit: 60 }, Store.LS.get('tt.enc', {}));
+  const Enc = Object.assign({ name: '', sum: '', note: '', sq: '', mons: [], q: '', crMin: '', crMax: '', type: '', hpMode: 'avg', hidden: true, group: true, partyMode: 'heroes', exclude: [], count: 4, level: 3, loaded: null, limit: 60 }, Store.LS.get('tt.enc', {}));
   const CRS = [0, 0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 30];
   function saveEnc() {
-    const { name, mons, crMin, crMax, type, hpMode, hidden, group, partyMode, exclude, count, level, loaded } = Enc;
-    Store.LS.set('tt.enc', { name, mons, crMin, crMax, type, hpMode, hidden, group, partyMode, exclude, count, level, loaded });
+    const { name, sum, note, mons, crMin, crMax, type, hpMode, hidden, group, partyMode, exclude, count, level, loaded } = Enc;
+    Store.LS.set('tt.enc', { name, sum, note, mons, crMin, crMax, type, hpMode, hidden, group, partyMode, exclude, count, level, loaded });
   }
   function partyLevels() {
     if (Enc.partyMode === 'manual') return Array.from({ length: Math.max(1, Math.min(12, Enc.count)) }, () => Math.max(1, Math.min(20, Enc.level)));
@@ -1335,7 +1328,7 @@ const UI = (() => {
       return html`<div class="panel-head"><h2>Encounter</h2></div><div class="empty"><h3>Gathering the bestiary…</h3><p class="hint">Loading 334 SRD monsters.</p></div>`;
     }
     const party = partyLevels();
-    const group = Enc.mons.map((r) => ({ m: D.monstersById.get(r.i), n: r.n })).filter((g) => g.m);
+    const group = Enc.mons.map((r) => ({ m: D.monstersById.get(r.i), n: r.n, hp: r.hp })).filter((g) => g.m);
     const ev = Core.encounter(party, group.map((g) => ({ xp: g.m.xp, count: g.n })));
     const top = Math.max(ev.thresholds[3] * 1.25, ev.adjusted, 1);
     const pos = (v) => Math.min(100, (v / top) * 100);
@@ -1345,7 +1338,8 @@ const UI = (() => {
     const crMax = Enc.crMax === '' ? 99 : Number(Enc.crMax);
     const types = [...new Set(D.monsters.map((m) => m.type))].sort();
     const list = D.monsters.filter((m) => (!q || m.n.toLowerCase().includes(q)) && m.cr >= crMin && m.cr <= crMax && (!Enc.type || m.type === Enc.type)).sort((a, b) => a.cr - b.cr || a.n.localeCompare(b.n));
-    const saved = [...S.encs.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    const savedAll = [...S.encs.values()];
+    const saved = savedAll.filter((e) => !Enc.sq || [e.name, e.sum].join(' ').toLowerCase().includes(Enc.sq.toLowerCase())).sort((a, b) => (b.updated || 0) - (a.updated || 0));
     const crOpt = (v, cur) => html`<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${v === '' ? 'Any' : Core.crLabel(v)}</option>`;
     return html`<div class="panel-head"><h2>Encounter</h2>${Enc.loaded && S.encs.has(Enc.loaded) ? html`<span class="badge">Editing “${S.encs.get(Enc.loaded).name}”</span>` : ''}</div>
       <div class="card"><div class="card-title"><h3>Party</h3><div class="seg"><button type="button" data-act="party" data-m="heroes" aria-pressed="${Enc.partyMode === 'heroes'}">Heroes</button><button type="button" data-act="party" data-m="manual" aria-pressed="${Enc.partyMode === 'manual'}">Custom</button></div></div>
@@ -1360,19 +1354,22 @@ const UI = (() => {
       </div>
       <div class="card"><div class="card-title"><h3>Monsters in this fight</h3><span class="small muted num">${ev.xp.toLocaleString()} XP</span></div>
         ${group.length ? html`<div class="list">${group.map((g) => html`<div class="row mon-row"><span class="cr">${Core.crLabel(g.m.cr)}</span><button type="button" class="main" data-act="sb" data-i="${g.m.i}" style="background:none;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;min-width:0"><span class="title" style="display:block">${g.m.n}</span><span class="sub" style="display:block">${(g.m.xp * g.n).toLocaleString()} XP · AC ${g.m.ac} · HP ${g.m.hp}</span></button>
+          <input type="number" class="hp-own" data-ehp="${g.m.i}" id="ehp-${g.m.i}" min="1" max="99999" value="${g.hp || ''}" placeholder="HP" title="Your own hit points for each of them" aria-label="Hit points for each ${g.m.n}">
           <div class="stepper"><button type="button" data-act="cnt" data-i="${g.m.i}" data-d="-1" aria-label="One fewer">−</button><span class="val num">${g.n}</span><button type="button" data-act="cnt" data-i="${g.m.i}" data-d="1" aria-label="One more">+</button></div></div>`)}</div>
           <div class="grid2"><label class="field"><span>Hit points</span><select id="encHp"><option value="avg" ${Enc.hpMode === 'avg' ? 'selected' : ''}>Average</option><option value="roll" ${Enc.hpMode === 'roll' ? 'selected' : ''}>Rolled</option></select></label>
             <label class="field"><span>Name</span><input type="text" id="encName" value="${Enc.name}" maxlength="50" placeholder="Goblin ambush"></label></div>
+          <label class="field"><span>In short</span><input type="text" id="encSum" value="${Enc.sum || ''}" maxlength="160" placeholder="Four goblins wait by the old bridge"></label>
+          <label class="field"><span>Your notes: setting, tactics, treasure</span><textarea id="encNote" rows="3" maxlength="8000">${Enc.note || ''}</textarea></label>
           <div class="chips"><button type="button" class="chip" data-act="opt" data-k="hidden" aria-pressed="${Enc.hidden}">Start hidden</button><button type="button" class="chip" data-act="opt" data-k="group" aria-pressed="${Enc.group}">Same initiative per kind</button></div>
           <div class="btn-row"><button type="button" class="btn btn-primary" data-act="deploy-init">${icon('hourglass')} Add to map and roll initiative</button><button type="button" class="btn" data-act="deploy">${icon('target')} Add to map</button></div>
           <div class="btn-row"><button type="button" class="btn btn-sm" data-act="save-enc">${icon('check')} ${Enc.loaded && S.encs.has(Enc.loaded) ? 'Save changes' : 'Save encounter'}</button>${Enc.loaded && S.encs.has(Enc.loaded) ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="save-new">Save as new</button>` : ''}<button type="button" class="btn btn-sm btn-ghost" data-act="clear-enc">Clear</button></div>`
           : html`<p class="hint">Add monsters from the list below. Tap a name to read its stat block.</p>`}
       </div>
-      ${saved.length ? html`<details class="fold"><summary>Saved encounters <span class="small muted">${saved.length}</span></summary><div class="fold-in"><div class="list">${saved.map((e) => {
+      ${savedAll.length ? html`<details class="fold" data-fold="enc-saved"><summary>Saved encounters <span class="small muted">${savedAll.length}</span></summary><div class="fold-in">${savedAll.length > 4 ? html`<input type="search" id="encSQ" value="${Enc.sq || ''}" placeholder="Search saved encounters" aria-label="Search saved encounters">` : ''}<div class="list">${saved.map((e) => {
         const ms = (e.mons || []).map((r) => ({ m: D.monstersById.get(r.i), n: r.n })).filter((x) => x.m);
         const sev = Core.encounter(party, ms.map((x) => ({ xp: x.m.xp, count: x.n })));
-        return html`<div class="row"><span class="main"><span class="title" style="display:block">${e.name || 'Untitled'}</span><span class="sub" style="display:block">${ms.map((x) => `${x.n}× ${x.m.n}`).join(', ')}</span></span><span class="small diff-${sev.label}">${sev.label}</span>
-          <button type="button" class="btn btn-sm" data-act="load-enc" data-id="${e.id}">Load</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="del-enc" data-id="${e.id}" aria-label="Delete">${icon('trash')}</button></div>`;
+        return html`<div class="row"><span class="main"><span class="title" style="display:block">${e.name || 'Untitled'}</span><span class="sub" style="display:block">${e.sum ? e.sum + ' · ' : ''}${ms.map((x) => `${x.n}× ${x.m.n}`).join(', ')}</span></span><span class="small diff-${sev.label}">${sev.label}</span>
+          <button type="button" class="btn btn-sm" data-act="load-enc" data-id="${e.id}">Load</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="dup-enc" data-id="${e.id}" aria-label="Copy ${e.name}">${icon('copy')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="del-enc" data-id="${e.id}" aria-label="Delete">${icon('trash')}</button></div>`;
       })}</div></div></details>` : ''}
       <div class="card"><div class="card-title"><h3>Bestiary</h3><span class="small muted">${list.length} of ${D.monsters.length}</span></div>
         <input type="search" id="monQ" value="${Enc.q}" placeholder="Search monsters" aria-label="Search monsters" autocomplete="off">
@@ -1428,7 +1425,7 @@ const UI = (() => {
       case 'save-enc':
       case 'save-new': {
         const name = (Enc.name || '').trim() || 'Encounter ' + (S.encs.size + 1);
-        const id = Store.Act.saveEncounter(a === 'save-enc' && Enc.loaded && S.encs.has(Enc.loaded) ? Enc.loaded : null, { name, mons: Enc.mons.map((m) => ({ i: m.i, n: m.n })) });
+        const id = Store.Act.saveEncounter(a === 'save-enc' && Enc.loaded && S.encs.has(Enc.loaded) ? Enc.loaded : null, { name, sum: Enc.sum || '', note: Enc.note || '', mons: Enc.mons.map((m) => Object.assign({ i: m.i, n: m.n }, m.hp ? { hp: m.hp } : {})) });
         Enc.loaded = id;
         Enc.name = name;
         toast(`Saved “${name}”.`);
@@ -1436,17 +1433,26 @@ const UI = (() => {
       }
       case 'clear-enc':
         Enc.mons = [];
-        Enc.name = '';
+        Enc.name = Enc.sum = Enc.note = '';
         Enc.loaded = null;
         break;
       case 'load-enc': {
         const e = S.encs.get(b.dataset.id);
         if (!e) return;
-        Enc.mons = (e.mons || []).map((m) => ({ i: m.i, n: m.n }));
+        Enc.mons = (e.mons || []).map((m) => Object.assign({ i: m.i, n: m.n }, m.hp ? { hp: m.hp } : {}));
         Enc.name = e.name || '';
+        Enc.sum = e.sum || '';
+        Enc.note = e.note || '';
         Enc.loaded = e.id;
         panels.encounter.el.scrollTop = 0;
         break;
+      }
+      case 'dup-enc': {
+        const e = Object.assign({}, S.encs.get(b.dataset.id));
+        delete e.id;
+        Store.Act.saveEncounter(null, Object.assign(e, { name: String((e.name || 'Encounter') + ' (copy)').slice(0, 50) }));
+        toast('Copied.');
+        return;
       }
       case 'del-enc': {
         const e = S.encs.get(b.dataset.id);
@@ -1482,12 +1488,23 @@ const UI = (() => {
       Enc.limit = 60;
       refreshPick('encounter');
     }
-    if (t.id === 'encName') {
-      Enc.name = t.value.slice(0, 50);
+    if (t.id === 'encSQ') {
+      Enc.sq = t.value;
+      refreshPick('encounter');
+    }
+    const own = { encName: ['name', 50], encSum: ['sum', 160], encNote: ['note', 8000] }[t.id];
+    if (own) {
+      Enc[own[0]] = t.value.slice(0, own[1]);
       saveEnc();
     }
   }
   function encChange(t) {
+    if (t.dataset.ehp) {
+      const row = Enc.mons.find((m) => m.i === t.dataset.ehp);
+      if (row) row.hp = Math.max(0, Math.min(99999, Math.floor(Number(t.value) || 0))) || undefined;
+      saveEnc();
+      return;
+    }
     if (t.id === 'crMin') Enc.crMin = t.value;
     else if (t.id === 'crMax') Enc.crMax = t.value;
     else if (t.id === 'monType') Enc.type = t.value;
@@ -1511,18 +1528,18 @@ const UI = (() => {
     for (const row of rows) {
       const m = D.monstersById.get(row.i);
       if (!m) continue;
-      const size = Core.SIZE_CELLS[m.size] || 1;
+      const size = Number(Tokens.defaults(m.i).size) || Core.SIZE_CELLS[m.size] || 1;
       for (let k = 0; k < row.n; k++) {
         const num = (counters[m.i] = (counters[m.i] || 0) + 1);
-        let hp = m.hp;
-        if (opts.hpMode === 'roll') {
+        let hp = Number(row.hp) || m.hp;
+        if (opts.hpMode === 'roll' && !row.hp) {
           const r = Core.roll(String(m.hd).replace(/\s+/g, ''));
           if (r) hp = Math.max(1, r.t);
         }
         const spot = Board.freeSpot(size, taken);
         taken = spot.cells;
         const name = `${m.n} ${num}`;
-        const id = Store.Act.addToken({ scene: sid, kind: 'monster', mon: m.i, name, num, c: spot.c, r: spot.r, size, hp, max: hp, ac: m.ac, hidden: opts.hidden ? 1 : 0, conds: [], ts: Date.now() });
+        const id = Store.Act.addToken(Object.assign({ size }, Tokens.defaults(m.i), { scene: sid, kind: 'monster', mon: m.i, name, num, c: spot.c, r: spot.r, hp, max: hp, ac: m.ac, hidden: opts.hidden ? 1 : 0, conds: [], ts: Date.now() }));
         placed.push(id);
         if (opts.rollInit) {
           const dex = Core.abMod(m.abil[1]);
@@ -1545,10 +1562,18 @@ const UI = (() => {
   }
 
   /* ================================================== COMBAT */
+  // how the turn order is sorted: highest first (the rule), lowest first, by name, or by hand
+  const SORTS = [['hi', 'Highest first'], ['lo', 'Lowest first'], ['az', 'By name'], ['hand', 'By hand']];
   function initOrder(visibleOnly) {
     let list = [...S.init.values()];
     if (visibleOnly && !S.dm) list = list.filter((e) => !e.hidden && !(e.tok && S.tokens.get(e.tok) && S.tokens.get(e.tok).hidden));
-    return list.sort((a, b) => (Number(b.val) || 0) - (Number(a.val) || 0) || (Number(b.dex) || 0) - (Number(a.dex) || 0) || (Number(a.ts) || 0) - (Number(b.ts) || 0) || (a.id < b.id ? -1 : 1));
+    const num = (x) => Number(x) || 0;
+    const ties = (a, b) => num(b.dex) - num(a.dex) || num(a.ts) - num(b.ts) || (a.id < b.id ? -1 : 1);
+    const how = S.game.isort;
+    if (how === 'hand') return list.sort((a, b) => num(a.ord) - num(b.ord) || num(b.val) - num(a.val) || ties(a, b));
+    if (how === 'lo') return list.sort((a, b) => num(a.val) - num(b.val) || ties(a, b));
+    if (how === 'az') return list.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }) || ties(a, b));
+    return list.sort((a, b) => num(b.val) - num(a.val) || ties(a, b));
   }
   function initVisual(e) {
     const t = e.tok && S.tokens.get(e.tok);
@@ -1579,6 +1604,14 @@ const UI = (() => {
       round = Math.max(1, round - 1);
     }
     Store.Act.setGame({ turn: list[n].id, round });
+    // a timer in the turn order counts on when its turn comes (and back when a turn is undone)
+    const e = dir > 0 ? list[n] : i >= 0 ? list[i] : null;
+    const step = e && Number(e.rd);
+    if (step) {
+      const cnt = Math.round(((Number(e.cnt) || 0) + step * dir) * 100) / 100;
+      Store.Act.initPatch(e.id, { cnt });
+      if (dir > 0 && step < 0 && cnt <= 0) toast(`${e.name || 'A timer'} runs out.`, null, { ms: 6000 });
+    }
   }
   function myTurn() {
     const e = S.game.combat && S.init.get(S.game.turn);
@@ -1598,27 +1631,61 @@ const UI = (() => {
     const curV = cur ? initVisual(cur) : null;
     // players don't learn a hidden creature's name from whose turn it is
     const curName = !curV ? '' : !S.dm && curV.hidden ? 'Someone' : curV.name;
+    const at = list.findIndex((e) => e.id === S.game.turn);
+    const nextUp = active && list.length > 1 ? initVisual(list[(at + 1) % list.length]).name : '';
     const heroesNoInit = [...S.chars.values()].filter((c) => ![...S.init.values()].some((e) => e.char === c.id));
-    const rows = list.map((e) => {
+    const hand = S.dm && S.game.isort === 'hand';
+    const rows = list.map((e, i) => {
       const v = initVisual(e);
       const now = active && S.game.turn === e.id;
       const hpTxt = v.hp && v.hp.max ? (S.dm || !v.monster ? `HP ${v.hp.hp}/${v.hp.max}` : healthWord(v.hp.hp, v.hp.max)) : '';
-      return html`<div class="row init-row ${now ? 'now' : ''}">
-        <span class="init-val">${CI.edit === e.id ? html`<input type="number" id="initEdit" value="${e.val}" inputmode="numeric" aria-label="Initiative">` : html`<button type="button" class="btn btn-ghost btn-sm" data-act="edit-init" data-id="${e.id}" style="min-width:52px;font-size:17px;font-weight:700" ${S.dm || myEntry(e) ? '' : 'disabled'}>${e.val}</button>`}</span>
-        <span class="disc sm ${v.monster ? 'monster' : ''}" style="--c:${v.color}">${initials(v.name)}</span>
-        <button type="button" class="main" data-act="focus" data-id="${e.id}" style="background:none;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;min-width:0"><span class="title" style="display:block">${v.name}${v.hidden ? ' · hidden' : ''}</span><span class="sub" style="display:block">${now ? 'Taking their turn · ' : ''}${hpTxt}</span></button>
-        ${S.dm ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="rm-init" data-id="${e.id}" aria-label="Remove">${icon('x')}</button>` : ''}</div>`;
+      const note = e.kind === 'note';
+      const count = e.cnt != null ? `${Number(e.rd) < 0 ? plural(Math.max(0, Number(e.cnt) || 0), 'round') + ' left' : 'count ' + e.cnt}` : '';
+      return html`<div class="row init-row ${now ? 'now' : ''}" ${hand ? raw('draggable="true"') : ''} data-ini="${e.id}">
+        <span class="init-val">${CI.edit === e.id ? html`<input type="number" id="initEdit" value="${e.val}" inputmode="numeric" aria-label="Initiative">` : html`<button type="button" class="btn btn-ghost btn-sm" data-act="edit-init" data-id="${e.id}" style="min-width:52px;font-size:17px;font-weight:700" ${S.dm || myEntry(e) ? '' : 'disabled'}>${note && e.val == null ? '·' : e.val}</button>`}</span>
+        ${note ? html`<span class="disc sm" style="--c:#b98ee0">${icon('hourglass')}</span>` : v.img ? disc(v.name, v.color, v.img, 'sm' + (v.monster ? ' monster' : '')) : html`<span class="disc sm ${v.monster ? 'monster' : ''}" style="--c:${v.color}">${initials(v.name)}</span>`}
+        <button type="button" class="main bare" data-act="${note ? 'note-init' : 'focus'}" data-id="${e.id}"><span class="title">${v.name}${v.hidden ? ' · hidden' : ''}</span><span class="sub">${[now ? 'Taking their turn' : '', hpTxt, count].filter(Boolean).join(' · ')}</span></button>
+        ${hand ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="ini-up" data-id="${e.id}" aria-label="Move ${v.name} up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="ini-down" data-id="${e.id}" aria-label="Move ${v.name} down" ${i < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}
+        ${S.dm ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="ini-hide" data-id="${e.id}" title="${e.hidden ? 'Show to players' : 'Hide from players'}" aria-label="${e.hidden ? 'Show' : 'Hide'} ${v.name}">${icon(e.hidden ? 'eye-off' : 'eye')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="rm-init" data-id="${e.id}" aria-label="Remove">${icon('x')}</button>` : ''}</div>`;
     });
     return html`<div class="panel-head"><h2>Combat</h2>${active ? html`<span class="badge brass">Round ${S.game.round || 1}</span>` : ''}</div>
-      ${active ? html`<div class="card"><div class="card-title"><h3>${curName ? curName + '’s turn' : 'Choose who goes first'}</h3></div>
+      ${active ? html`<div class="card"><div class="card-title"><h3>${curName ? curName + '’s turn' : 'Choose who goes first'}</h3>${nextUp ? html`<span class="small muted">Then ${nextUp}</span>` : ''}</div>
         <div class="btn-row">${S.dm ? html`<button type="button" class="btn" data-act="prev">${icon('back')} Back</button>` : ''}${S.dm || myTurn() ? html`<button type="button" class="btn btn-primary" data-act="next">${myTurn() && !S.dm ? 'End my turn' : 'Next turn'}</button>` : ''}</div></div>`
         : html`<div class="empty"><h3>No fight yet</h3><p class="hint">${S.dm ? 'Add monsters from the Encounter tab with “roll initiative”, or start combat with whoever is listed.' : 'When the DM starts combat, roll initiative from your hero’s sheet.'}</p>
           ${S.dm ? html`<button type="button" class="btn btn-primary" data-act="start" ${list.length ? '' : 'disabled'}>Start combat</button>` : ''}</div>`}
-      ${rows.length ? html`<div class="list">${rows}</div>` : html`<p class="hint">Nobody has rolled initiative.</p>`}
+      ${S.dm && list.length > 1 ? html`<div class="field"><span>Order</span><div class="seg wrap">${SORTS.map(([k, l]) => html`<button type="button" data-act="ini-sort" data-v="${k}" aria-pressed="${(S.game.isort || 'hi') === k}">${l}</button>`)}</div></div>` : ''}
+      ${rows.length ? html`<div class="list" id="iniList">${rows}</div>` : html`<p class="hint">Nobody has rolled initiative.</p>`}
       <div class="btn-row">${heroesNoInit.length && (S.dm) ? html`<button type="button" class="btn btn-sm" data-act="roll-heroes">${icon('d20')} Roll for heroes (${heroesNoInit.length})</button>` : ''}
+        ${S.dm ? html`<button type="button" class="btn btn-sm" data-act="note-init">${icon('hourglass')} Add a timer or note</button>` : ''}
         ${S.myChar && S.chars.has(S.myChar) && !initOrder(false).some((e) => e.char === S.myChar) ? html`<button type="button" class="btn btn-sm" data-act="roll-mine">${icon('d20')} Roll my initiative</button>` : ''}
         ${S.dm && (active || list.length) ? html`<button type="button" class="btn btn-danger btn-sm" data-act="end">End combat</button>` : ''}</div>
       <p class="hint">Ties go to the higher Dexterity. Tap an initiative number to change it.</p>`;
+  }
+  function placeInit(id, to) {
+    const l = initOrder(false).map((e) => e.id).filter((x) => x !== id);
+    l.splice(Math.max(0, Math.min(l.length, to)), 0, id);
+    l.forEach((x, i) => Number(S.init.get(x).ord) !== i + 1 && Store.Act.initPatch(x, { ord: i + 1 }));
+  }
+  // something in the turn order that isn't a creature: a spell running out, lair actions, a collapsing roof
+  function noteInit(id) {
+    const e = id ? S.init.get(id) : null;
+    if (id && !e) return;
+    const st = { name: (e && e.name) || '', val: e ? e.val : 20, cnt: e && e.cnt != null ? e.cnt : '', rd: e && e.rd != null ? e.rd : -1 };
+    if (e && !S.dm) return;
+    Sheet.open({
+      title: e ? e.name : 'Timer or note',
+      render: () => html`<form class="stack"><label class="field"><span>Name</span><input type="text" id="niN" maxlength="40" value="${st.name}" placeholder="Bless ends, lair action"></label>
+        <div class="grid3"><label class="field"><span>Initiative</span><input type="number" id="niV" value="${st.val}"></label><label class="field"><span>Counts from</span><input type="number" id="niC" value="${st.cnt}" placeholder="10"></label><label class="field"><span>Each round</span><input type="number" id="niR" value="${st.rd}" step="1"></label></div>
+        <p class="hint">Leave “Counts from” empty for a plain reminder. With −1 each round, you’re told when it reaches 0.</p>
+        <div class="btn-row end"><button type="submit" class="btn btn-primary">${icon('check')} ${e ? 'Save' : 'Add it'}</button></div></form>`,
+      submit() {
+        const v = (x) => $('#' + x).value;
+        const doc = { name: v('niN').trim().slice(0, 40) || 'Note', val: Math.floor(Number(v('niV')) || 0), cnt: v('niC') === '' ? null : Number(v('niC')) || 0, rd: v('niC') === '' ? 0 : Number(v('niR')) || 0 };
+        if (e) Store.Act.initPatch(e.id, doc);
+        else Store.Act.initSet(null, Object.assign({ kind: 'note', dex: 0, ts: Date.now(), ord: 999 }, doc));
+        Sheet.close(true);
+      },
+    });
   }
   function myEntry(e) {
     if (e.char) {
@@ -1633,10 +1700,29 @@ const UI = (() => {
         return startCombat();
       case 'next':
         return advance(1);
+      case 'ini-sort':
+        // by hand starts from the order on screen
+        if (b.dataset.v === 'hand') initOrder(false).forEach((e, i) => Store.Act.initPatch(e.id, { ord: i + 1 }));
+        return Store.Act.setGame({ isort: b.dataset.v });
+      case 'ini-up':
+      case 'ini-down':
+        return placeInit(b.dataset.id, initOrder(false).findIndex((e) => e.id === b.dataset.id) + (a === 'ini-up' ? -1 : 1));
+      case 'ini-hide': {
+        const e = S.init.get(b.dataset.id);
+        return e && Store.Act.initPatch(e.id, { hidden: e.hidden ? 0 : 1 });
+      }
+      case 'note-init':
+        return noteInit(b.dataset.id);
       case 'prev':
         return advance(-1);
       case 'end':
         return confirmSheet('End combat?', 'This clears the initiative order for everyone.', 'End combat', () => {
+          const xp = [...S.init.values()].reduce((n, e) => {
+            const t = e.tok && S.tokens.get(e.tok);
+            const m = t && t.mon && D.monstersById && D.monstersById.get(t.mon);
+            return n + (m && t.max && Number(t.hp) <= 0 ? Number(m.xp) || 0 : 0);
+          }, 0);
+          if (xp) setTimeout(() => xpGive(xp), 350);
           Store.Act.setGame({ combat: 0, turn: null, round: 0 });
           S.init.forEach((e) => Store.Act.initRemove(e.id));
           Store.Act.log({ kind: 'sys', who: S.me.nick || 'DM', label: 'Combat ends.' });
@@ -1693,6 +1779,35 @@ const UI = (() => {
       }
     }
   }
+  // share out the XP of what was beaten
+  function xpGive(total) {
+    const st = { n: total, on: new Set([...S.chars.values()].filter((c) => c.owner && tokenForChar(c.id)).map((c) => c.id)) };
+    if (!st.on.size) S.chars.forEach((c) => c.owner && st.on.add(c.id));
+    Sheet.open({
+      title: 'Share out experience',
+      render: () => html`<label class="field"><span>XP altogether</span><input type="number" id="xgN" min="0" value="${st.n}"></label>
+        <div class="chips">${[...S.chars.values()].map((c) => html`<button type="button" class="chip" data-act="who" data-id="${c.id}" aria-pressed="${st.on.has(c.id)}">${c.name || 'Hero'}</button>`)}</div>
+        <p class="hint">${st.on.size ? `${Math.floor(st.n / st.on.size).toLocaleString()} XP each.` : 'Choose who gets it.'} Heroes who level by milestones only keep count.</p>
+        <div class="btn-row end"><button type="button" class="btn btn-ghost" data-act="no">Not this time</button><button type="button" class="btn btn-primary" data-act="go" ${st.on.size ? '' : 'disabled'}>Give it</button></div>`,
+      act(a, b, e, draw) {
+        if (a === 'who') {
+          st.on.has(b.dataset.id) ? st.on.delete(b.dataset.id) : st.on.add(b.dataset.id);
+          return draw();
+        }
+        Sheet.close(true);
+        if (a !== 'go') return;
+        const each = Math.floor(st.n / st.on.size);
+        st.on.forEach((id) => S.chars.has(id) && Store.Act.patchChar(id, { xp: Math.max(0, (Number(S.chars.get(id).xp) || 0) + each) }));
+        Store.Act.log({ kind: 'sys', who: S.me.nick || 'DM', label: `${each.toLocaleString()} XP for ${[...st.on].map((id) => (S.chars.get(id) || {}).name).filter(Boolean).join(', ')}.` });
+      },
+      input(t, draw) {
+        if (t.id === 'xgN') {
+          st.n = Math.max(0, Math.floor(Number(t.value) || 0));
+          draw();
+        }
+      },
+    });
+  }
   function combatChange(t) {
     if (t.id === 'initEdit' && CI.edit) {
       const v = Math.floor(Number(t.value));
@@ -1703,251 +1818,7 @@ const UI = (() => {
     }
   }
 
-  /* ================================================== DICE + LOG */
-  const Dice = { mode: 'normal', expr: '' };
-  // log entries come from everyone's browsers: anything that isn't the expected shape is skipped, never fatal
-  function partsHtml(p) {
-    return listOf(p).map((x, i) => {
-      if (!x || typeof x !== 'object') return '';
-      const sg = x.s < 0 ? ' − ' : i ? ' + ' : '';
-      if (x.v !== undefined) return sg + x.v;
-      const dropped = new Set(listOf(x.x));
-      const dice = listOf(x.r).map((v, k) => (dropped.has(k) ? `<s>${esc(v)}</s>` : esc(v))).join(', ');
-      return html`${sg}${listOf(x.r).length}d${x.d} (${raw(dice)})`;
-    });
-  }
-  function entryHtml(e) {
-    const col = safeColor(e.col) || '#36594f';
-    const time = new Date(e.ts || 0);
-    const when = isNaN(time) ? '' : time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    if (e.kind === 'chat') return html`<div class="entry" style="--c:${col}"><div><div class="who"><b>${e.who || 'Someone'}</b><span>${when}</span></div><div class="chat">${e.text || ''}</div></div></div>`;
-    if (e.kind === 'sys') return html`<div class="entry sys" style="--c:${col}"><div><div class="who"><span>${when}</span></div><div class="lbl">${e.label || ''}</div></div></div>`;
-    const rolls = listOf(e.rolls).filter((r) => r && typeof r === 'object').map((r) => {
-      const cls = r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : '';
-      return html`<div><div class="small muted">${r.l || ''}${r.ty ? ` · ${String(r.ty).toLowerCase()}` : ''}${r.nat === 20 ? ' · natural 20' : r.nat === 1 ? ' · natural 1' : ''}</div><div class="tot ${cls}">${r.t}</div><div class="det">${r.e} = ${partsHtml(r.p)}</div></div>`;
-    });
-    return html`<div class="entry ${e.priv ? 'priv' : ''}" style="--c:${col}"><div><div class="who"><b>${e.who || 'Someone'}</b><span>${when}${e.priv ? ' · hidden from players' : ''}</span></div><div class="lbl">${e.label || 'Roll'}</div><div class="res">${rolls}</div></div></div>`;
-  }
-  function trayHtml() {
-    return html`<div class="dice-tray">
-      <div class="dice-row">${[4, 6, 8, 10, 12, 20, 100].map((s) => html`<button type="button" class="die-btn" data-act="die" data-s="${s}">d${s}</button>`)}</div>
-      <div class="btn-row"><div class="seg">${['normal', 'adv', 'dis'].map((m) => html`<button type="button" data-act="dmode" data-m="${m}" aria-pressed="${Dice.mode === m}">${m === 'normal' ? 'Normal' : m === 'adv' ? 'Adv' : 'Dis'}</button>`)}</div><span class="small muted">applies to d20</span>
-        ${S.dm ? html`<button type="button" class="chip" data-act="dpriv" aria-pressed="${dmPrivate}">${dmPrivate ? 'Hidden rolls on' : 'Hidden rolls off'}</button>` : ''}</div>
-      <form class="expr-row" data-form="expr"><input type="text" id="diceExpr" placeholder="2d6+3, 4d6kh3, or say something" autocomplete="off" value="${Dice.expr}" aria-label="Dice or message"><button type="submit" class="btn btn-primary">Send</button></form></div>`;
-  }
-  function logRender() {
-    const list = S.log.filter((e) => !e.priv || S.dm || e.by === S.me.pk);
-    return html`<div class="panel-head"><h2>Dice</h2>${S.dm && S.log.length ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="clear-log">Clear log</button>` : ''}</div>
-      <div class="card">${trayHtml()}</div>
-      <div class="log-list" id="logList">${list.length ? list.map(entryHtml) : html`<div class="empty"><h3>No rolls yet</h3><p class="hint">Every roll at the table lands here, with each die shown.</p></div>`}</div>`;
-  }
-  function diceAct(a, b, e) {
-    if (a === 'die') {
-      const s = Number(b.dataset.s);
-      if (s === 20) rollD20(S.me.nick || 'Someone', 'd20', 0, Dice.mode);
-      else rollExpr(S.me.nick || 'Someone', 'd' + s, '1d' + s);
-      Dice.mode = 'normal';
-      return true;
-    }
-    if (a === 'dmode') {
-      Dice.mode = b.dataset.m;
-      return true;
-    }
-    if (a === 'dpriv') {
-      dmPrivate = !dmPrivate;
-      Store.LS.set('tt.dmPrivate', dmPrivate);
-      return true;
-    }
-    if (a === 'clear-log') {
-      confirmSheet('Clear the dice log?', 'All rolls and messages disappear for everyone.', 'Clear log', () => Store.Act.clearLog());
-      return false;
-    }
-    return false;
-  }
-  function submitExpr(input) {
-    const text = String(input.value || '').trim();
-    if (!text) return;
-    const cleaned = text.replace(/^\/r(oll)?\s+/i, '');
-    if (Core.parseDice(cleaned)) {
-      rollExpr(S.me.nick || 'Someone', cleaned, cleaned);
-    } else if (/^\/r/i.test(text)) {
-      toast('That isn’t a dice expression I can read. Try 2d6+3.', 'warn');
-      return;
-    } else {
-      Store.Act.log({ kind: 'chat', who: S.me.nick || 'Someone', text: text.slice(0, 500) });
-    }
-    input.value = '';
-    Dice.expr = '';
-  }
-  function scrollLog() {
-    const p = panels.log && panels.log.el;
-    if (p) p.scrollTop = p.scrollHeight;
-  }
-  function openDice() {
-    Sheet.open({
-      title: 'Dice',
-      live: ['log'],
-      render: () => {
-        const list = S.log.filter((e) => !e.priv || S.dm || e.by === S.me.pk).slice(-6);
-        return html`${trayHtml()}<div class="log-list">${list.map(entryHtml)}</div>`;
-      },
-      act(a, b, e, draw) {
-        if (diceAct(a, b, e)) draw();
-      },
-      input(t) {
-        if (t.id === 'diceExpr') Dice.expr = t.value;
-      },
-      submit(form, draw) {
-        const inp = form.querySelector('#diceExpr');
-        if (!inp) return;
-        submitExpr(inp);
-        if (Sheet.cur) Sheet.cur.typing = false;
-        draw();
-        const again = document.getElementById('diceExpr');
-        if (again) again.focus();
-      },
-    });
-  }
-
   /* ================================================== SCENES (DM) */
-  let uploadState = null;
-  function openScenes(startUpload) {
-    const st = { name: '', cols: 30, rows: 20, acrossDraft: '' };
-    Sheet.open({
-      title: 'Scenes and maps',
-      wide: true,
-      live: ['scenes', 'game', 'maps'],
-      render() {
-        const scenes = [...S.scenes.values()].sort((a, b) => (a.created || 0) - (b.created || 0));
-        const act = Store.activeScene();
-        const gr = Object.assign({ size: 70, ox: 0, oy: 0, show: true, color: '#000000', alpha: 0.3 }, act.grid || {});
-        const [W, Hh] = Board.dims();
-        const across = act.mapId ? Math.round((W / gr.size) * 10) / 10 : act.cols || 30;
-        return html`<div class="list">${scenes.length ? scenes.map((s) => html`<div class="row"><span class="main"><span class="title" style="display:block">${s.name || 'Untitled'}</span><span class="sub" style="display:block">${s.mapId ? `Map · ${s.w}×${s.h}px` : `Blank grid · ${s.cols}×${s.rows}`}</span></span>
-            ${s.id === act.id ? html`<span class="badge brass">Showing</span>` : html`<button type="button" class="btn btn-sm" data-act="show" data-id="${s.id}">Show to table</button>`}
-            <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="del" data-id="${s.id}" aria-label="Delete ${s.name}">${icon('trash')}</button></div>`) : html`<p class="hint">No saved scenes. The table is on a blank grid.</p>`}</div>
-          ${uploadState ? html`<div class="card"><div class="small">${uploadState.label}</div><div class="progress"><i style="width:${Math.round(uploadState.p * 100)}%"></i></div></div>` : ''}
-          <div class="btn-row"><label class="btn btn-primary">${icon('upload')} Upload a map<input type="file" id="mapFile" accept="image/png,image/jpeg,image/webp" class="sr"></label>
-            <button type="button" class="btn" data-act="sample">${icon('sparkle')} Sample dungeon</button>
-            <button type="button" class="btn" data-act="blank">${icon('grid')} New blank grid</button></div>
-          <p class="hint">Maps are shrunk to fit if needed (up to 3000 px on the long side) and stored with the table, so everyone sees them.</p>
-          <div class="card"><div class="card-title"><h3>Grid for “${act.name || 'this scene'}”</h3><button type="button" class="chip" data-act="gshow" aria-pressed="${gr.show}">${gr.show ? 'Grid shown' : 'Grid hidden'}</button></div>
-            <label class="field"><span>Scene name</span><input type="text" id="scName" value="${act.name || ''}" maxlength="60"></label>
-            ${act.mapId ? html`<div class="grid2"><label class="field"><span>Squares across the map</span><input type="number" id="gAcross" value="${across}" min="2" max="300" step="0.5" inputmode="decimal"></label>
-              <label class="field"><span>Square size (px)</span><input type="number" id="gSize" value="${Math.round(gr.size * 100) / 100}" min="8" max="400" step="0.25" inputmode="decimal"></label></div>
-              <input type="range" id="gSizeR" min="10" max="300" step="0.25" value="${gr.size}" aria-label="Square size">
-              <div class="grid2"><label class="field"><span>Shift right (px)</span><input type="range" id="gOx" min="0" max="${Math.round(gr.size)}" step="0.5" value="${((gr.ox % gr.size) + gr.size) % gr.size}"></label>
-                <label class="field"><span>Shift down (px)</span><input type="range" id="gOy" min="0" max="${Math.round(gr.size)}" step="0.5" value="${((gr.oy % gr.size) + gr.size) % gr.size}"></label></div>
-              <p class="hint">Most battle maps list their size, like “30×20”. Enter the first number in Squares across, then nudge the shift sliders until the lines sit on the map’s own grid.</p>`
-              : html`<div class="grid2"><label class="field"><span>Columns</span><input type="number" id="gCols" value="${act.cols || 30}" min="4" max="120" inputmode="numeric"></label><label class="field"><span>Rows</span><input type="number" id="gRows" value="${act.rows || 20}" min="4" max="120" inputmode="numeric"></label></div>`}
-            <div class="grid2"><div class="field"><span>Line color</span><div class="seg"><button type="button" data-act="gcol" data-c="#000000" aria-pressed="${gr.color === '#000000'}">Dark</button><button type="button" data-act="gcol" data-c="#e9e2cf" aria-pressed="${gr.color !== '#000000'}">Light</button></div></div>
-              <label class="field"><span>Line strength</span><input type="range" id="gAlpha" min="0.05" max="0.9" step="0.05" value="${gr.alpha}"></label></div>
-            <div class="field"><span>Fog of war</span><div class="btn-row"><button type="button" class="chip" data-act="fog" aria-pressed="${!!(act.fog && act.fog.enabled)}">${act.fog && act.fog.enabled ? 'Fog on' : 'Fog off'}</button>
-              <label class="field" style="width:130px"><span>Heroes see (ft)</span><input type="number" id="fogVision" value="${(act.fog && act.fog.vision) || 60}" min="5" max="1000" step="5" inputmode="numeric"></label>
-              <button type="button" class="btn btn-ghost btn-sm" data-act="fog-reset">Reset explored area</button></div>
-              <p class="hint">Players see only what their heroes can see; walls block sight. Draw walls with the wall tool on the map (drag; tap a wall to remove it). Set a token’s own vision in its More options.</p></div>
-            <div class="field"><span>Diagonal movement</span><div class="seg"><button type="button" data-act="diag" data-d="5" aria-pressed="${(S.game.diag || '5') === '5'}">Every square 5 ft</button><button type="button" data-act="diag" data-d="5-10" aria-pressed="${S.game.diag === '5-10'}">5-10-5</button></div></div>
-          </div>`;
-      },
-      act(a, b) {
-        const act = Store.activeScene();
-        const gr = Object.assign({ size: 70, ox: 0, oy: 0, show: true, color: '#000000', alpha: 0.3 }, act.grid || {});
-        if (a === 'show') return Store.Act.setGame({ scene: b.dataset.id });
-        if (a === 'del') {
-          const s = S.scenes.get(b.dataset.id);
-          return confirmSheet(`Delete “${s ? s.name : 'scene'}”?`, 'Its map, tokens and areas are removed for everyone. Heroes stay.', 'Delete scene', () => Store.Act.deleteScene(b.dataset.id).then(() => openScenes()));
-        }
-        if (a === 'sample') {
-          Sheet.close(true);
-          return makeSampleDungeon();
-        }
-        if (a === 'blank') {
-          Store.Act.newBlankScene(30, 20, 'Blank grid ' + (S.scenes.size + 1));
-          return;
-        }
-        if (a === 'gshow') return Store.Act.patchScene(act.id, { grid: Object.assign({}, gr, { show: !gr.show }) });
-        if (a === 'gcol') return Store.Act.patchScene(act.id, { grid: Object.assign({}, gr, { color: b.dataset.c, alpha: b.dataset.c === '#000000' ? 0.3 : 0.18 }) });
-        if (a === 'fog') return Store.Act.patchScene(act.id, { fog: { enabled: !(act.fog && act.fog.enabled) } });
-        if (a === 'fog-reset') {
-          const doc = Object.assign({}, act);
-          delete doc.id;
-          delete doc.virtual;
-          doc.fog = Object.assign({}, act.fog || {}, { explored: {}, epoch: Date.now() });
-          if (S.scenes.has(act.id)) Store.W.set('scenes/' + act.id, doc);
-          return toast('Explored area reset.');
-        }
-        if (a === 'diag') return Store.Act.setGame({ diag: b.dataset.d });
-      },
-      input(t) {
-        const act = Store.activeScene();
-        const gr = Object.assign({ size: 70, ox: 0, oy: 0 }, act.grid || {});
-        if (t.id === 'gSizeR') {
-          Board.previewGrid(Object.assign({}, gr, { size: Number(t.value) }));
-          const n = $('#gSize');
-          if (n) n.value = t.value;
-        }
-        if (t.id === 'gOx') Board.previewGrid(Object.assign({}, gr, { ox: Number(t.value) }));
-        if (t.id === 'gOy') Board.previewGrid(Object.assign({}, gr, { oy: Number(t.value) }));
-        if (t.id === 'gAlpha') Board.previewGrid(Object.assign({}, gr, { alpha: Number(t.value) }));
-      },
-      change(t) {
-        const act = Store.activeScene();
-        const gr = Object.assign({ size: 70, ox: 0, oy: 0, show: true, color: '#000000', alpha: 0.3 }, act.grid || {});
-        const [W] = Board.dims();
-        const setGrid = (patch) => {
-          Board.previewGrid(null);
-          Store.Act.patchScene(act.id, { grid: Object.assign({}, gr, patch) });
-        };
-        if (t.id === 'mapFile' && t.files && t.files[0]) return doUpload(t.files[0]);
-        if (t.id === 'fogVision') return Store.Act.patchScene(act.id, { fog: { vision: Math.max(5, Math.min(1000, Number(t.value) || 60)) } });
-        if (t.id === 'scName') return Store.Act.patchScene(act.id, { name: String(t.value).trim().slice(0, 60) || act.name });
-        if (t.id === 'gAcross') {
-          const n = Number(t.value);
-          if (n >= 2 && act.w) setGrid({ size: Math.round((act.w / n) * 100) / 100 });
-          return;
-        }
-        if (t.id === 'gSize' || t.id === 'gSizeR') {
-          const s = Number(t.value);
-          if (s >= 8) setGrid({ size: s });
-          return;
-        }
-        if (t.id === 'gOx') return setGrid({ ox: Number(t.value) });
-        if (t.id === 'gOy') return setGrid({ oy: Number(t.value) });
-        if (t.id === 'gAlpha') return setGrid({ alpha: Number(t.value) });
-        if (t.id === 'gCols' || t.id === 'gRows') {
-          const v = Math.max(4, Math.min(120, Math.floor(Number(t.value) || 0)));
-          return Store.Act.patchScene(act.id, t.id === 'gCols' ? { cols: v } : { rows: v });
-        }
-        void W;
-      },
-      onClose: () => Board.previewGrid(null),
-    });
-    if (startUpload) setTimeout(() => {
-      const f = $('#mapFile');
-      if (f) f.click();
-    }, 60);
-  }
-  async function doUpload(file) {
-    if (!/^image\//.test(file.type)) return toast('Choose a PNG, JPEG or WebP image.', 'warn');
-    uploadState = { label: 'Preparing ' + file.name + '…', p: 0.05 };
-    if (Sheet.cur) Sheet.cur.draw();
-    try {
-      await Store.Act.uploadMap(file, (p) => {
-        uploadState = { label: 'Saving map to the table…', p: 0.1 + p * 0.9 };
-        if (Sheet.cur) Sheet.cur.draw();
-      });
-      uploadState = null;
-      Sheet.close(true);
-      show('table');
-      toast('Map is up. Open Scenes and maps to line up the grid.');
-      setTimeout(() => openScenes(), 600);
-    } catch (e) {
-      uploadState = null;
-      if (Sheet.cur) Sheet.cur.draw();
-      toast(e && e.message ? e.message : 'The map upload didn’t finish.', 'warn');
-    }
-  }
-
   /* --------------------------------------------- sample dungeon art */
   function mulberry(seed) {
     return () => {
@@ -3258,6 +3129,9 @@ const UI = (() => {
           ${S.accountsMode ? html`<div class="field"><span>Role</span><p class="prose" style="margin:0">${S.dm ? 'Dungeon Master' : 'Player'} <span class="small muted">· the table owner decides who is a DM</span></p></div>` : html`<div class="field"><span>Role on this device</span><div class="seg"><button type="button" data-act="role" data-r="player" aria-pressed="${!S.dm}">Player</button><button type="button" data-act="role" data-r="dm" aria-pressed="${S.dm}">Dungeon Master</button></div></div>`}
           ${mine.length ? html`<label class="field"><span>Playing as</span><select id="pChar"><option value="">Nobody yet</option>${mine.map((c) => html`<option value="${c.id}" ${S.myChar === c.id ? 'selected' : ''}>${c.name}</option>`)}</select></label>` : ''}
           <button type="button" class="chip" data-act="names" aria-pressed="${!!showNames}">${showNames ? 'Token names always shown' : 'Token names on hover'}</button></div>
+          <div class="card"><div class="card-title"><h3>This device</h3></div><div class="field"><span>Look</span><div class="seg">${[['dark', 'Dark'], ['light', 'Light'], ['auto', 'As my device']].map(([k, l]) => html`<button type="button" data-act="theme" data-v="${k}" aria-pressed="${theme() === k}">${l}</button>`)}</div></div>
+            <div class="btn-row"><button type="button" class="btn btn-sm" data-act="chatset">${icon('gear')} Chat, dice and sound</button><button type="button" class="btn btn-sm" data-act="keys">Keyboard shortcuts</button><button type="button" class="btn btn-sm" data-act="watch">Open a screen that only watches</button></div>
+            <p class="hint">The watching screen shows the map as players see it, with no buttons: for a TV at the table or a stream.</p></div>
           <div class="card"><div class="card-title"><h3>At the table now</h3><span class="small muted">${people.length}</span></div>
             ${people.length ? html`<div class="list">${people.map((p) => {
               const pr = p.presence || {};
@@ -3271,7 +3145,7 @@ const UI = (() => {
             <p class="hint">${S.accountsMode ? 'Anyone who can open this address can create an account, so only share it with your group.' : S.me.isOwner ? 'This computer is running the table. Keep the server window open while you play; closing it ends the game for everyone (nothing is lost, just start it again).' : 'The table runs on the DM’s computer. If it stops, your screen says Reconnecting… until it is back.'}</p></div>` : html`<div class="card"><div class="card-title"><h3>Invite friends</h3></div>
             <p class="prose">Share this page from its share menu with each friend’s email and give them edit access (Editor), so they can move tokens and roll. Keep the public link off, since edit access for invited friends only holds while the page isn’t shared by link. Each friend signs in with their own Claude account.</p>
             <p class="hint">Friends with view-only access can still watch the table live. While your page is open, their own moves and rolls are passed through it when possible.</p></div>`}
-          ${S.dm ? html`<div class="card"><div class="card-title"><h3>DM tools</h3></div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes and maps</button><button type="button" class="btn btn-danger btn-sm" data-act="clear-log">Clear dice log</button></div></div>` : ''}
+          ${S.dm ? html`<div class="card"><div class="card-title"><h3>DM tools</h3></div><div class="chips"><button type="button" class="chip" data-act="opt-draw" aria-pressed="${!(S.game.opts && S.game.opts.draw === 0)}">Players may draw and add pictures</button><button type="button" class="chip" data-act="opt-ac" aria-pressed="${!!(S.game.opts && S.game.opts.acBadge)}">Show me AC on tokens</button><button type="button" class="chip" data-act="opt-pause" aria-pressed="${!!S.game.pause}">Players can’t move now</button></div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes and maps</button><button type="button" class="btn btn-danger btn-sm" data-act="clear-log">Clear dice log</button></div></div>` : ''}
           <div class="card"><div class="card-title"><h3>About the rules</h3></div><p class="hint">This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at <a href="https://dnd.wizards.com/resources/systems-reference-document" target="_blank" rel="noopener">dnd.wizards.com</a>. The SRD 5.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Encounter difficulty uses the XP thresholds and multipliers from the 5e encounter-building rules.</p></div>`;
       },
       act(a, b) {
@@ -3288,7 +3162,22 @@ const UI = (() => {
           document.getElementById('board').classList.toggle('show-names', showNames);
           return Sheet.cur && Sheet.cur.draw();
         }
-        if (a === 'scenes') return openScenes();
+        if (a === 'theme') {
+          theme(b.dataset.v);
+          return Sheet.cur && Sheet.cur.draw();
+        }
+        if (a === 'chatset') return Chat.settingsSheet();
+        if (a === 'keys') return Layers.keysSheet();
+        if (a === 'watch') {
+          const u = new URL(location.href);
+          u.searchParams.set('watch', '1');
+          if (!window.open(u.toString(), 'tt-watch', 'width=1280,height=760')) toast('Your browser blocked the new window. Allow pop-ups for this site and try again.', 'warn');
+          return;
+        }
+        if (a === 'opt-draw') return Store.Act.setGame({ opts: Object.assign({}, S.game.opts, { draw: S.game.opts && S.game.opts.draw === 0 ? 1 : 0 }) });
+        if (a === 'opt-ac') return Store.Act.setGame({ opts: Object.assign({}, S.game.opts, { acBadge: S.game.opts && S.game.opts.acBadge ? 0 : 1 }) });
+        if (a === 'opt-pause') return Store.Act.setGame({ pause: S.game.pause ? 0 : 1 });
+        if (a === 'scenes') return Scenes.open();
         if (a === 'campaigns') return openCampaigns();
         if (a === 'account') return openAccount();
         if (a === 'signout') return Promise.resolve(Store.signOut()).then(() => location.reload());
@@ -3341,6 +3230,16 @@ const UI = (() => {
     });
   }
   let showNames = Store.LS.get('tt.names', false);
+  // dark, light, or whatever the device uses
+  const darkMq = window.matchMedia('(prefers-color-scheme: light)');
+  function theme(v) {
+    if (v) Store.LS.set('tt.theme', v);
+    const t = v || Store.LS.get('tt.theme', 'dark');
+    document.documentElement.classList.toggle('light', t === 'light' || (t === 'auto' && darkMq.matches));
+    return t;
+  }
+  if (darkMq.addEventListener) darkMq.addEventListener('change', () => theme());
+  theme();
   // accounts mode: the table owner's list of accounts (passwords and DM rights live on the server)
   function accountsAdminHtml() {
     if (!S.accounts.size) return '';
@@ -3415,7 +3314,19 @@ const UI = (() => {
   }
 
   /* ================================================== wiring */
+  // one panel in a window of its own (the same table, a second window)
+  const POP = (/[?&]panel=([a-z]+)/.exec(location.search) || [])[1] || '';
+  function popOut(id) {
+    const u = new URL(location.href);
+    u.searchParams.set('panel', id);
+    if (!window.open(u.toString(), 'tt-' + id, 'width=480,height=860')) toast('Your browser blocked the new window. Allow pop-ups for this site and try again.', 'warn');
+  }
   function init(hot) {
+    if (TABS.some((t) => t.id === POP && t.id !== 'table')) {
+      tab = sideTab = POP;
+      document.getElementById('app').classList.add('pop');
+    }
+    if (Store.WATCH) document.getElementById('app').classList.add('watch');
     if (hot && hot.tab) tab = hot.tab;
     if (hot && hot.sideTab) sideTab = hot.sideTab;
     panel('heroes', { render: heroesRender, act: (a, b, e) => (H.view === 'build' ? Builder.act(a, b, e) : heroAct(a, b, e)), input: heroInput, change: heroChange, after: () => {
@@ -3424,20 +3335,36 @@ const UI = (() => {
     } });
     panel('encounter', { render: encRender, act: encAct, input: encInput, change: encChange });
     panel('combat', { render: combatRender, act: combatAct, change: combatChange });
+    let dragged = null;
+    panels.combat.el.addEventListener('dragstart', (e) => {
+      const r = e.target.closest && e.target.closest('[data-ini]');
+      dragged = r ? r.dataset.ini : null;
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    });
+    panels.combat.el.addEventListener('dragover', (e) => dragged && e.preventDefault());
+    panels.combat.el.addEventListener('drop', (e) => {
+      const r = e.target.closest && e.target.closest('[data-ini]');
+      if (dragged && r && r.dataset.ini !== dragged) {
+        e.preventDefault();
+        placeInit(dragged, initOrder(false).findIndex((x) => x.id === r.dataset.ini));
+      }
+      dragged = null;
+    });
     panel('homebrew', { render: hbRender, act: hbAct, input: hbInput, change: hbChange });
     panel('log', {
-      render: logRender,
+      render: () => Chat.render(),
       act: (a, b, e) => {
-        if (diceAct(a, b, e)) renderPanel('log', true);
+        if (Chat.act(a, b, e)) renderPanel('log', true);
       },
-      input: (t) => {
-        if (t.id === 'diceExpr') Dice.expr = t.value;
-      },
-      after: scrollLog,
+      input: (t) => Chat.input(t),
+      change: (t) => Chat.change(t),
+      after: () => Chat.scroll(),
     });
+    panel('journal', { render: () => Table.journal(), act: (a, b, e) => Table.journalAct(a, b, e), input: (t) => Table.journalInput(t), change: (t) => Table.journalChange(t) });
+    panel('tools', { render: () => Table.tools(), act: (a, b, e) => Table.toolsAct(a, b, e), input: (t) => Table.toolsInput(t), change: (t) => Table.toolsChange(t) });
     panels.log.el.addEventListener('submit', (e) => {
       e.preventDefault();
-      submitExpr($('#diceExpr'));
+      Chat.submit(panels.log.el.querySelector('#diceExpr'));
       panels.log.typing = false;
       renderPanel('log', true);
       const i = $('#diceExpr');
@@ -3448,11 +3375,16 @@ const UI = (() => {
       if (b) show(b.dataset.tab);
     });
     document.getElementById('sideTabs').addEventListener('click', (e) => {
+      if (e.target.closest('#sideWide')) {
+        sideWide = !sideWide;
+        Store.LS.set('tt.sideWide', sideWide);
+        return sizeSide();
+      }
       const b = e.target.closest('[data-tab]');
       if (b) show(b.dataset.tab);
     });
     document.getElementById('settingsBtn').addEventListener('click', openPeople);
-    document.getElementById('scenePill').addEventListener('click', () => (S.dm ? openScenes() : toast(`The DM is showing “${Store.activeScene().name || 'Blank grid'}”.`)));
+    document.getElementById('scenePill').addEventListener('click', () => (S.dm ? Scenes.open() : toast(`The DM is showing “${Store.activeScene().name || 'Blank grid'}”.`)));
     window.matchMedia('(min-width: 960px)').addEventListener('change', () => applyPanels());
     document.getElementById('board').classList.toggle('show-names', !!showNames);
 
@@ -3489,21 +3421,19 @@ const UI = (() => {
       schedule('heroes', 'encounter', 'combat', 'log');
     });
     Store.on('log', (fresh) => {
-      schedule('log');
-      if (!fresh || !fresh.length) return;
-      const viewingLog = currentPanel() === 'log';
-      fresh.forEach((e) => {
-        if (e.by === S.me.pk) return;
-        if (e.priv && !S.dm) return;
-        if (Date.now() - (e.ts || 0) > 60000) return;
-        if (!viewingLog && e.kind === 'roll') rollToast(e);
-        else if (!viewingLog && e.kind === 'chat') toast(`${e.who || 'Someone'}: ${String(e.text || '').slice(0, 120)}`, null, { color: safeColor(e.col) || undefined });
-      });
-      if (!viewingLog) {
+      const viewing = currentPanel() === 'log';
+      const note = Chat.arrived(fresh || [], viewing);
+      if (viewing && !panels.log.typing) schedule('log');
+      if (note && !viewing) {
         unseenLog = true;
         renderTabs();
       }
     });
+    ['journal', 'dmdocs'].forEach((k) => Store.on(k, () => schedule('journal')));
+    ['macros', 'rolltables', 'decks', 'hands', 'music', 'files', 'shops', 'maps', 'homebrew', 'data', 'game', 'peers'].forEach((k) => Store.on(k, () => schedule('tools')));
+    ['macros', 'me', 'loaded'].forEach((k) => Store.on(k, () => Chat.renderBar()));
+    Store.on('loaded', () => schedule('journal', 'tools'));
+    Store.on('me', () => schedule('journal', 'tools'));
     renderTabs();
     applyPanels();
     renderTop();
@@ -3518,7 +3448,7 @@ const UI = (() => {
     renderTop();
     renderTabs();
     // everyone signs in once per device (automated test browsers skip this unless the address has ?acct)
-    if (S.accountsMode) return; // signed in on the server already, with a name
+    if (S.accountsMode || Store.WATCH || POP) return; // signed in on the server already, with a name
     const testSkip = navigator.webdriver && !/[?&]acct\b/.test(location.search);
     const wantAcct = () => S.loaded && !S.me.acct && !testSkip;
     if (wantAcct()) setTimeout(openAccount, 300);
@@ -3531,11 +3461,11 @@ const UI = (() => {
     $, html, raw, esc, val, icon, md, setHTML, Sheet, toast, confirmSheet, plural, ord, titleCase, fmtMod, disc, hpBar, healthWord, initials, safeColor, safeImg, isWide, listOf,
     panels, panel, renderPanel, schedule, show, currentPanel, renderTabs, H, mk, postRoll, rollD20, rollAttack, rollExpr, rollExprFor, takeMode, useResource, damageHero, healHero, canEditChar, myChars, myHero, tokenForChar, addHeroInit,
     openSpell, openText, openFeat, openStatBlock, spellDamageAt, spellHealAt, fxLines, hbSummary, makePortrait, loadSpells, pickFile, saveFile, stamp, applyHp, rollTokenInit, openTokenMore, openConditions, advance, myTurn, initOrder,
-    toggleIn, refreshPick, PRIVATE_TEXT, RESET_OPTS, rollToast, folds,
+    toggleIn, refreshPick, PRIVATE_TEXT, RESET_OPTS, rollToast, folds, rollTo, deployMonsters, makeSampleDungeon, addToEncounter, openPeople, monsterLine,
   };
   return {
     kit,
-    init, afterBoot, toast, show, openTemplatePicker, openTemplateSheet, openScenes, openDice, boardAct, selCardHtml, initOrder, initVisual,
+    init, afterBoot, toast, show, openTemplatePicker, openTemplateSheet, openScenes: (x) => Scenes.open(x), openDice: () => Chat.openDice(), popOut, boardAct, selCardHtml, initOrder, initVisual,
     openStatBlock, snapshot: () => ({ tab, sideTab, view: Board.getView() }),
   };
 })();

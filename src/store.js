@@ -9,6 +9,8 @@ const Store = (() => {
   'use strict';
 
   /* ------------------------------------------------------------ state */
+  // ?watch=1: this window only watches (for a second screen or stream): a player's view, no controls
+  const WATCH = typeof location !== 'undefined' && /[?&]watch\b/.test(String(location.search || ''));
   const S = {
     mode: 'loading', // 'remote' | 'local'
     loaded: false,
@@ -772,6 +774,7 @@ const Store = (() => {
     return {
       kind: 'server',
       ids: (col) => M.ids(col),
+      peek: (p) => (docs.has(p) ? docs.get(p) : null),
       watchCol(col, opts, cb) {
         return M.watcher('col', col, when(() => cb(M.list(col, opts), { fromCache: false })));
       },
@@ -1947,7 +1950,9 @@ const Store = (() => {
       for (const o of S.objs.values()) if (o.scene === id) Act.removeObj(o.id);
       if (S.dmdocs.has('s-' + id)) W.del('dm/s-' + id);
       if (S.view === id) S.view = null;
-      if (sc.mapId) for (let i = 0; i < (sc.chunks || 0); i++) W.del('mapchunks/' + sc.mapId + '_' + i);
+      // a copied scene, or one made from the art library, shares its picture: keep it while anything else uses it
+      const inUse = [...S.scenes.values()].some((x) => x.id !== id && x.mapId === sc.mapId) || [...S.files.values()].some((x) => x.mapId === sc.mapId);
+      if (sc.mapId && !inUse) dropBlob(sc);
       await W.del('scenes/' + id);
       if (S.game.scene === id) {
         const rest = [...S.scenes.values()].filter((s) => s.id !== id);
@@ -2155,6 +2160,12 @@ const Store = (() => {
     },
   };
 
+  // every document of a collection, not only the ones on screen
+  async function allDocs(col) {
+    if (S.backend.ids) return S.backend.ids(col).map((id) => Object.assign({}, S.backend.peek(col + '/' + id), { id })).filter((d) => Object.keys(d).length > 1);
+    return (await S.backend.col(col).get()).docs.filter((d) => d.exists !== false).map((d) => Object.assign({}, d.data(), { id: d.id }));
+  }
+
   /* ------------------------------------------------------------- boot */
   async function boot(opts) {
     toastFn = opts.toast || toastFn;
@@ -2291,13 +2302,13 @@ const Store = (() => {
       nick: LS.get('tt.nick', null) || (me && me.name) || '',
     };
     const role = LS.get('tt.role', null);
-    S.dm = role ? role === 'dm' : S.me.isOwner || S.mode === 'local';
+    S.dm = !WATCH && (role ? role === 'dm' : S.me.isOwner || S.mode === 'local');
     S.myChar = LS.get('tt.char', null);
     if (S.accountsMode) {
       // nothing from whoever used this device before: the account decides (its profile follows once loaded)
       S.me.nick = S.authUser.name;
       S.me.color = colorFor(pk);
-      S.dm = !!S.authUser.dm;
+      S.dm = !!S.authUser.dm && !WATCH;
       S.myChar = null;
     }
     if (S.server || S.p2p) S.canWrite = true; // everyone at a self-hosted or online table can play
@@ -2435,7 +2446,7 @@ const Store = (() => {
       LS.set('tt.color', a.color);
       changed = true;
     }
-    if (a.dm != null && !!a.dm !== S.dm) {
+    if (a.dm != null && !!a.dm !== S.dm && !WATCH) {
       S.dm = !!a.dm;
       LS.set('tt.role', S.dm ? 'dm' : 'player');
       changed = true;
@@ -2749,7 +2760,7 @@ const Store = (() => {
   }
 
   return {
-    S, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, setView, boot, clone, deepMerge, colorFor, PALETTE,
+    S, WATCH, allDocs, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, setView, boot, clone, deepMerge, colorFor, PALETTE,
     storeBlob, dropBlob, preparePicture, blobToBase64, canvasBlob, loadImage, sleep, sizeOf,
     derived, heroHp, featsFor, featDoc, allFeats, missingHb, hiddenClass,
     pushPresence,

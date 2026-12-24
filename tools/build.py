@@ -5,7 +5,7 @@ root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.pat
 src = os.path.join(root, "src")
 read = lambda n: open(os.path.join(src, n), encoding="utf-8").read()
 # one shared script, in the order the parts need each other; data/<name>.json for each name in DATA
-SCRIPTS = ["core.js", "geo.js", "dice.js", "store.js", "map.js", "fx.js", "layers.js", "ui.js", "hero.js", "builder.js", "table.js", "main.js"]
+SCRIPTS = ["core.js", "geo.js", "dice.js", "store.js", "map.js", "fx.js", "layers.js", "ui.js", "hero.js", "builder.js", "sound.js", "chat.js", "table.js", "scenes.js", "token.js", "main.js"]
 SCRIPTS = [n for n in SCRIPTS if os.path.exists(os.path.join(src, n))]
 DATA = ["rules", "spells", "monsters", "features", "gear", "compendium"]
 

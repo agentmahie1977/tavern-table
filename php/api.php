@@ -462,7 +462,7 @@ function library_allowed($cid, $id, $cur, $next, $user) {
   if ($cur && prop($cur, 'by') !== $user['id']) return false;
   if (!is_obj($next) || prop($next, 'by') !== $user['id'] || !is_obj(prop($next, 'doc')) || official_doc($next->doc) || official_doc($next)) return false;
   $kind = prop($next, 'kind');
-  if (!in_array($kind, array('feat', 'item', 'spell', 'monster', 'subclass', 'class'), true) || prop($next->doc, 'kind') !== $kind) return false;
+  if (!in_array($kind, array('feat', 'item', 'spell', 'monster', 'subclass', 'class', 'race', 'background'), true) || prop($next->doc, 'kind') !== $kind) return false;
   $orig = get_doc($cid, 'homebrew/' . $id);
   // a copy taken from the library (from) stays the original maker's to share
   return is_obj($orig) && prop($orig, 'by') === $user['id'] && !official_doc($orig) && !has($orig, 'from');
@@ -697,6 +697,12 @@ function view_text($cid, $p, $text, $user) {
       return prop($d, 'vis') === 'all' || $mine ? $text : null;
     case 'log':
       $to = prop($d, 'to');
+      // a secret roll (/sr): the one who made it learns only that it happened
+      if (prop($d, 'sec') && $mine && !$dm) {
+        $o = array();
+        foreach (array('kind', 'sec', 'to', 'who', 'col', 'ch', 'label', 'ts', 'by') as $k) if (prop($d, $k) !== null) $o[$k] = prop($d, $k);
+        return enc($o);
+      }
       // whispers: the people in it. The DM hears only that there is one, so the log can still be cleared.
       if (is_array($to) && !$mine && !in_list($to, $me) && !($dm && in_list($to, 'dm'))) {
         return $dm ? enc(array('kind' => 'whisper', 'ts' => prop($d, 'ts'), 'by' => prop($d, 'by'))) : null;
