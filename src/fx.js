@@ -15,6 +15,34 @@ const Fx = (() => {
     fire: ['#ff7a2a', 'Fire', '#ffd34a'], frost: ['#8fd9ff', 'Frost', '#ffffff'], acid: ['#a6e22e', 'Acid', '#e6ff8a'], poison: ['#4fbf5a', 'Poison', '#b6f5a0'], lightning: ['#7fb2ff', 'Lightning', '#ffffff'], holy: ['#ffe68a', 'Holy', '#ffffff'], death: ['#5a4a78', 'Death', '#9fe0a8'],
     magic: ['#b36bff', 'Magic', '#ff9cf5'], charm: ['#ff7ac0', 'Charm', '#ffd0ea'], blood: ['#b3202a', 'Blood', '#ff5a5a'], water: ['#3f9be0', 'Water', '#bfe8ff'], smoke: ['#8c8f94', 'Smoke', '#d6d9dc'], slime: ['#6fae3a', 'Slime', '#d0f07a'],
   };
+  // effects a person makes for themselves: kept on this device, and sent along when used so everyone sees them
+  const OWN_HOW = { burst: 'Out from the middle', up: 'Rising', down: 'Falling', ring: 'Rings and sparks' };
+  const OWN_LOOK = { glow: 'Glowing', dot: 'Solid', star: 'Stars', bubble: 'Bubbles' };
+  const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : d);
+  function cleanOwn(o) {
+    const x = o && typeof o === 'object' ? o : {};
+    const n = (v, d, lo, hi) => Core.clamp(Number(v) || d, lo, hi);
+    return { n: String(x.n || 'My effect').slice(0, 30), how: OWN_HOW[x.how] ? x.how : 'burst', look: OWN_LOOK[x.look] ? x.look : 'glow', c: hex(x.c, '#ff7a2a'), c2: hex(x.c2, '#ffd34a'), q: Math.round(n(x.q, 60, 5, 250)), sp: n(x.sp, 3, 0.2, 10), li: n(x.li, 1, 0.2, 4), sz: n(x.sz, 0.12, 0.03, 0.6) };
+  }
+  const OWN = 'tt.fxOwn';
+  const own = () => {
+    try {
+      return JSON.parse(localStorage.getItem(OWN) || '[]').slice(0, 20).map(cleanOwn);
+    } catch (e) {
+      return [];
+    }
+  };
+  function saveOwn(list) {
+    try {
+      localStorage.setItem(OWN, JSON.stringify(list.slice(0, 20)));
+    } catch (e) { /* storage is off */ }
+  }
+  // what a choice in a list stands for: a kind, or "own:2" for the third effect of one's own
+  const pick = (k) => {
+    const m = /^own:(\d+)$/.exec(k || '');
+    const o = m && own()[Number(m[1])];
+    return m ? (o ? { k: 'own', o } : { k: 'burst' }) : { k };
+  };
   let cv = null;
   let cx = null;
   let parts = [];
@@ -41,9 +69,10 @@ const Fx = (() => {
   }
   // distances in grid squares (g), times in seconds
   function play(f) {
-    if (!f || !KINDS[f.k] || typeof f.x !== 'number' || typeof f.y !== 'number') return;
+    if (!f || (!KINDS[f.k] && !(f.k === 'own' && f.o)) || typeof f.x !== 'number' || typeof f.y !== 'number') return;
     canvas();
-    const C = COLORS[f.c] || COLORS.magic;
+    const o = f.k === 'own' ? cleanOwn(f.o) : null;
+    const C = o ? [o.c, o.n, o.c2] : COLORS[f.c] || COLORS.magic;
     const g = B.grid.size * Core.clamp(Number(f.s) || 1, 0.3, 5);
     const calm = still();
     const add = (o) => parts.length < 900 && parts.push(Object.assign({ t: 0, x: f.x, y: f.y, vx: 0, vy: 0, r: g * 0.1, life: 1, c: Math.random() < 0.5 ? C[0] : C[2], delay: 0, drag: 0 }, o));
@@ -65,6 +94,17 @@ const Fx = (() => {
       spray(70, 4, 1, 0.16, at);
     };
     switch (f.k) {
+      case 'own': {
+        const n = calm ? Math.min(6, o.q) : o.q;
+        if (o.how === 'ring') for (let i = 0; i < 3; i++) ring(o.sp * 0.8, o.li, { delay: i * 0.15, w: g * o.sz });
+        for (let i = 0; i < n; i++) {
+          const q = o.how === 'up' ? rnd(-1.9, -1.24) : o.how === 'down' ? rnd(1.24, 1.9) : rnd(0, Math.PI * 2);
+          const v = rnd(0.3, 1) * o.sp * g;
+          const wide = o.how === 'up' || o.how === 'down' ? rnd(-0.8, 0.8) * g : 0;
+          add({ x: f.x + wide, y: f.y + (o.how === 'down' ? -1.2 * g : 0), vx: Math.cos(q) * v, vy: Math.sin(q) * v, life: rnd(0.5, 1) * o.li, delay: o.how === 'burst' || o.how === 'ring' ? 0 : rnd(0, o.li), r: rnd(0.4, 1) * o.sz * g, drag: o.how === 'burst' ? 2 : 0, star: o.look === 'star' ? 1 : 0, hollow: o.look === 'bubble' ? 1 : 0, solid: o.look === 'dot' ? 1 : 0 });
+        }
+        break;
+      }
       case 'explode':
         boom();
         break;
@@ -230,5 +270,5 @@ const Fx = (() => {
       if (f.sc === Board.sceneId()) play(f);
     });
   }
-  return { KINDS, LINES, COLORS, play, send, fromPeers };
+  return { KINDS, LINES, COLORS, OWN_HOW, OWN_LOOK, own, saveOwn, cleanOwn, pick, play, send, fromPeers };
 })();

@@ -863,3 +863,7 @@ input[type="color"] { width: 100%; min-height: 40px; padding: 3px; border-radius
 .stk b { position: absolute; right: 1px; bottom: 0; font-size: 12px; background: var(--felt-deep); border-radius: 6px; padding: 0 4px; color: var(--brass-hi); }
 button.mini-pic { border: 1px solid var(--line-2); cursor: pointer; padding: 0; }
 :root.light #board { background: radial-gradient(120% 100% at 50% 40%, #e3d9bf, #c9bc98); }
+/* the hero's own colour runs through their sheet */
+.hero-sheet { display: contents; }
+.hero-sheet .hero-head { border-bottom: 2px solid var(--hero); padding-bottom: 12px; }
+.hero-sheet > .card { border-top: 2px solid var(--hero); }

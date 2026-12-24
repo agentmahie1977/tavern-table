@@ -32,30 +32,38 @@ with the db, room and user capabilities. Friends with a Claude account join as E
 
 ## Features
 
-- Battle map with map upload, grid calibration, pan/zoom/pinch, live token dragging,
-  ruler, pings
-- Spell areas (circle, cone, square, line) that find who's inside and apply damage and saves
-- Hero builder and sheet: SRD races, classes, backgrounds, spells, attacks, resources,
-  death saves, rests
-- **Campaigns:** run several in parallel, each with its own maps, heroes, log and homebrew
-- **Inventories:** per hero and a shared party inventory, with coins
-- **Homebrew everything:** feats, magic items (work when equipped/attuned, can be weapons),
-  spells, monsters, subclasses and classes, all usable in the builder, sheets and encounters
-- **Homebrew feats:** write your table's own feats and pick their effects from menus
-  (attack trade-offs with an on/off switch, ability and AC bonuses, proficiencies,
-  limited-use trackers, wider crit range). Hero sheets apply them automatically.
-- **Import from a book:** copy the app's instructions, make a file in that set format (by hand or with
-  any AI chat), then upload or paste it; the app sorts each entry into feats, items, spells, monsters,
-  subclasses and classes after you check them. Entries from an official book stay visible only to you.
-- Encounter builder with difficulty ratings over the SRD monsters, initiative tracker,
-  shared dice log
+**The map**
+- Upload maps or start from a blank grid, a random dungeon, or zones without squares. Universal VTT files bring their walls, doors and lights
+- Square, hex and diamond grids, any scale and unit, five ways to count diagonals
+- Walls, doors (locked, secret), windows, curtains, one-way walls; lights, darkvision, day to night, fog that remembers, a fog brush
+- Drawing, writing, pictures, patterned areas, roofs that fade, a DM layer, map pins, traps, magic effects, undo
+- Tokens with bars, markers, auras, carried light, several faces, defaults per monster; ruler with corners, pings, keyboard shortcuts
+- Many scenes with folders and search, a split party, and a window that only watches
+
+**Heroes**
+- Step-by-step builder: every choice explained where you make it, starting equipment, several classes, level-up in the same place, quick build
+- Sheet with rolls, trackers, rests, companions, story, conditions, a printed version, and every rule readable where it's used
+- Inventories with full explanations, containers, weight, attunement and charges, a party inventory, shops and treasure
+
+**The table**
+- Chat with whispers, slash commands, macros, inline rolls, secret rolls, 3D dice and the full dice language
+- Journal with pages for some or everyone, DM notes, links and tags; cards and hands; roll tables; shared music and ambience
+- Encounter builder with difficulty ratings over the SRD monsters; turn order with timers, hidden turns and XP
+- Rules search over the whole SRD
+
+**Your own content**
+- Homebrew feats, items, spells, monsters, classes, subclasses, races and backgrounds, usable everywhere, with a library to share them
+- **Import from a book:** copy the app's instructions, make a file in that set format (by hand or with any AI chat), then upload
+  or paste it. Entries come in whole, with their dice, options and full text, and the app says what's missing. Entries from an
+  official book stay visible only to you.
+- **Campaigns:** run several in parallel, each with its own maps, heroes, log and homebrew; copy things between them
 
 ## Development
 
 ```bash
 python3 tools/build.py      # rebuild index.html after editing src/
 node tools/test_core.js     # rules tests
-python3 tools/check.py      # browser check (needs Playwright)
+node tools/check_table.js   # browser check (needs Playwright for Node)
 ```
 
 Project layout and conventions: [CLAUDE.md](CLAUDE.md).

@@ -658,7 +658,7 @@ const Table = (() => {
     Sheet.open({
       title: x.card ? cardName(x.card) : 'Card',
       render: () => html`<div class="hand">${cardHtml(x.card, true)}</div>
-        <div class="btn-row"><button type="button" class="btn btn-primary" data-act="chat">Play it</button><button type="button" class="btn" data-act="map">Put it on the map</button><button type="button" class="btn btn-ghost" data-act="disc">Discard</button></div>
+        <div class="btn-row"><button type="button" class="btn btn-primary" data-act="chat">Play it</button><button type="button" class="btn" data-act="map">Put it on the map</button><button type="button" class="btn" data-act="down">Face down on the map</button><button type="button" class="btn btn-ghost" data-act="disc">Discard</button></div>
         ${ppl.length ? html`<div class="field"><span>Give it to</span><div class="chips">${ppl.map(([pk, n]) => html`<button type="button" class="chip" data-act="give" data-p="${pk}">${n}</button>`)}</div></div>` : ''}`,
       act(a, b) {
         Sheet.close(true);
@@ -666,6 +666,11 @@ const Table = (() => {
           giveTo(b.dataset.p, [x]);
           dropFrom(S.me.pk, x.key);
           return say(`${meN()} hands ${Chat.nameOf(b.dataset.p)} a card.`);
+        }
+        if (a === 'down') {
+          cardToMap(null);
+          toast('It lies face down. The card stays in your hand until you turn it up with “Put it on the map”.');
+          return say(`${meN()} lays a card face down.`);
         }
         playCard(x, a);
       },

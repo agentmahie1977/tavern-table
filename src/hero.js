@@ -240,7 +240,7 @@ const Hero = (() => {
       ${inv && o.attune ? html`<div class="chips" style="flex-basis:100%"><button type="button" class="chip" data-act="inv-at" data-i="${i}" aria-pressed="${!!it.at}" ${edit && (it.at || (attunedCount || 0) < 3) ? '' : 'disabled'}>${it.at ? 'Attuned' : 'Attune'}</button></div>` : ''}</div>`;
   }
   function addItemHtml(scope) {
-    return html`<div class="inv-add"><input type="text" id="${scope}Name" list="itemNames" maxlength="60" placeholder="Item" autocomplete="off" aria-label="Item name">
+    return html`<div class="inv-add"><input type="text" id="${scope}Name" list="itemNames" maxlength="60" placeholder="Type any item name…" autocomplete="off" aria-label="Item name">
       <input type="number" id="${scope}Qty" value="1" min="1" max="9999" inputmode="numeric" aria-label="How many" style="width:70px">
       <input type="text" id="${scope}Note" maxlength="120" placeholder="Note" autocomplete="off" aria-label="Note">
       <button type="button" class="btn" data-act="${scope}-add">${icon('plus')} Add</button>
@@ -1151,7 +1151,7 @@ const Hero = (() => {
     const cond = (d.advs || []).filter((a) => a.when);
     const hdLeft = d.hdPools ? d.hdPools.map((h) => `${h.n - Math.min(h.n, num((ch.hdu || {})[h.d]))}/${h.n}d${h.d}`).join(' ') : d.hitDice;
     const jumps = [['act', 'Actions'], ['skill', 'Skills'], d.cast || d.granted.length ? ['spell', 'Spells'] : null, ['gear', 'Gear'], ['feat', 'Features'], ['story', 'Story'], ['notes', 'Notes']].filter(Boolean);
-    return html`
+    return html`<div class="hero-sheet" style="--hero:${safeColor(ch.color) || 'var(--brass)'}">
       <div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hero-back">${icon('back')} Heroes</button>
         <div class="btn-row">${edit ? html`<button type="button" class="btn btn-sm" data-act="place-token">${icon('target')} ${tok ? 'Find token' : 'Place token'}</button><button type="button" class="btn btn-sm" data-act="edit-hero">${icon('edit')} Edit</button>` : ''}<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="hero-more" aria-label="More">${icon('more')}</button></div></div>
       <div class="hero-head">${disc(ch.name, ch.color, ch.portrait, 'lg')}<div class="main"><div class="hero-name">${ch.name || 'Unnamed hero'}</div>
@@ -1196,7 +1196,7 @@ const Hero = (() => {
       ${petsCard(ch, edit)}
       ${storyCard(ch, edit)}
       <div class="card" id="sec-notes"><div class="card-title"><h3>Notes</h3></div>${edit ? html`<textarea id="heroNotes" rows="5" maxlength="8000" placeholder="Clues, plans, names to remember…">${ch.notes || ''}</textarea>` : html`<div class="prose md">${md(ch.notes || 'No notes.')}</div>`}</div>
-      ${edit ? html`<button type="button" class="btn btn-danger btn-sm" data-act="delete-hero">${icon('trash')} Delete hero</button>` : ''}`;
+      ${edit ? html`<button type="button" class="btn btn-danger btn-sm" data-act="delete-hero">${icon('trash')} Delete hero</button>` : ''}</div>`;
   }
 
   /* ---- small editors opened from the sheet */

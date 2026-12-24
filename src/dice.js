@@ -373,7 +373,7 @@ const Dice5 = (() => {
     keepDrop(dice, node.mods);
     const sort = m('sort')[0];
     if (sort) dice.sort((a, b) => (a.v - b.v) * sort.dir);
-    // colours: natural highs and lows unless the roll says otherwise
+    // colors: natural highs and lows unless the roll says otherwise
     const cs = m('cs').map((x) => x.p || { op: '=', n: hi });
     const cf = m('cf').map((x) => x.p || { op: '=', n: lo });
     dice.forEach((d) => {

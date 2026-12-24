@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+/* Browser check of the ways to play that need no server: solo in one browser on a phone, and three simulated people on
+   claude.ai (mock_claude.js), one of them with view-only access. It covers what check.py did before the screens changed.
+   Run: node tools/check_modes.js [--shots dir]   (needs Playwright, like check_accounts.js) */
+'use strict';
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : '';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript' };
+const results = [];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>' + fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8') + '</body></html>';
+(async () => {
+  const srv = http.createServer((q, r) => {
+    const u = new URL(q.url, 'http://x').pathname;
+    if (u === '/') return r.writeHead(200, { 'content-type': TYPES['.html'] }).end(shell());
+    const m = /^\/data\/([a-z]+\.json)$/.exec(u);
+    if (!m) return r.writeHead(404).end();
+    r.writeHead(200, { 'content-type': TYPES['.json'] }).end(fs.readFileSync(path.join(ROOT, 'data', m[1])));
+  });
+  await new Promise((res) => srv.listen(0, '127.0.0.1', res));
+  const BASE = `http://127.0.0.1:${srv.address().port}/`;
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: (process.env.CHROMIUM_ARGS || '').split(' ').filter(Boolean) } : {});
+  const watch = (p, label) => {
+    p.setDefaultTimeout(6000);
+    p.errs = [];
+    p.label = label;
+    p.on('pageerror', (e) => p.errs.push(String(e).slice(0, 200)));
+    return p;
+  };
+  const step = async (name, fn) => {
+    try {
+      const v = await fn();
+      results.push(['ok', name, v === undefined ? '' : String(v).slice(0, 140)]);
+    } catch (e) {
+      results.push(['FAIL', name, String(e.message || e).split('\n').slice(0, 9).join(' ').slice(0, 700)]);
+      if (SHOTS) await a.screenshot({ path: path.join(SHOTS, 'modes-fail.png') }).catch(() => {});
+    }
+  };
+  const block = (ctx) => ctx.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort());
+  const named = async (p, n) => {
+    await p.waitForSelector('#nickFirst', { timeout: 4000 }).catch(() => {});
+    if (await p.$('#nickFirst')) {
+      await p.fill('#nickFirst', n);
+      await p.press('#nickFirst', 'Enter');
+    }
+    await wait(250);
+  };
+  const until = (p, f, arg) => p.waitForFunction(f, arg);
+
+  /* ---- a phone, solo */
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await block(ctx);
+  const a = watch(await ctx.newPage(), 'phone');
+  await a.goto(BASE);
+  await step('solo: starts with the rules', () => until(a, () => Store.S.mode === 'local' && !!Store.Data.rules && document.querySelectorAll('.rail button').length >= 5));
+  await named(a, 'Dana');
+  await step('solo: the sample dungeon', async () => {
+    await a.click('[data-act=scene-sample]');
+    await until(a, () => Store.S.scenes.size === 1 && document.querySelector('.mapimg') && !document.querySelector('.mapimg').hidden);
+  });
+  await step('solo: a quick hero, on the map, dragged', async () => {
+    await a.click('.tab[data-tab=heroes]');
+    await a.click('[data-act=new-hero] >> nth=0');
+    await a.click('[data-act=quick]');
+    await a.selectOption('#qb-cls', 'wizard');
+    await a.fill('#qb-lvl', '5');
+    await a.click('[data-act=make]');
+    await a.click('.step[data-v=finish]');
+    await a.click('[data-act=build-save]');
+    await until(a, () => Store.S.chars.size === 1);
+    if (await a.isVisible('[data-act=open-hero]')) await a.click('[data-act=open-hero]');
+    await a.click('[data-act=place-token]');
+    await until(a, () => document.querySelectorAll('.tok').length === 1);
+    await wait(1300);
+    if (SHOTS) await a.screenshot({ path: path.join(SHOTS, 'modes-drag.png') });
+    const t0 = await a.evaluate(() => { const t = [...Store.S.tokens.values()][0]; return [t.c, t.r]; });
+    const b = await (await a.$('.tok')).boundingBox();
+    const [x, y, c] = [b.x + b.width / 2, b.y + b.height / 2, await a.evaluate(() => Board.x.grid.size * Board.x.V.z)];
+    await a.mouse.move(x, y);
+    await a.mouse.down();
+    for (let i = 1; i <= 8; i++) await a.mouse.move(x + (c * i) / 8, y);
+    await a.mouse.up();
+    await wait(400);
+    const t1 = await a.evaluate(() => { const t = [...Store.S.tokens.values()][0]; return [t.c, t.r]; });
+    if (t1[0] !== t0[0] + 1) throw new Error(`token went from ${t0} to ${t1}`);
+  });
+  await step('solo: an area with saves and damage', async () => {
+    await a.evaluate(async () => {
+      const t = [...Store.S.tokens.values()][0];
+      await UI.kit.deployMonsters([{ i: 'goblin', n: 2 }], { hidden: false, hpMode: 'avg' });
+      const g = [...Store.S.tokens.values()].filter((x) => x.kind === 'monster');
+      const p = Board.x.cellCenter(g[0].c, g[0].r);
+      const id = Store.Act.addTemplate({ scene: t.scene, shape: 'circle', size: 20, x: p[0], y: p[1], rot: 0, color: '#ff7a2a', name: 'Fire', roll: '8d6', save: 'dex', dc: 15, half: 1, by: Store.S.me.pk, ts: Date.now() });
+      setTimeout(() => UI.openTemplateSheet(id || [...Store.S.tpls.values()][0].id), 300);
+    });
+    await a.waitForSelector('.sheet [data-act=roll-saves]');
+    const hp = () => a.evaluate(() => [...Store.S.tokens.values()].filter((t) => t.kind === 'monster').map((t) => t.hp).join());
+    const was = await hp();
+    await a.click('.sheet [data-act=roll-saves]');
+    await a.click('.sheet [data-act=roll-dmg]');
+    await a.click('.sheet [data-act=apply]');
+    await wait(300);
+    const now = await hp();
+    if (now === was) throw new Error('hit points stayed ' + was);
+    if (await a.$('.sheet [data-close]')) await a.click('.sheet [data-close]');
+    return `${was} to ${now}`;
+  });
+  await step('solo: everything is still there after a reload', async () => {
+    const n = await a.evaluate(() => [Store.S.scenes.size, Store.S.tokens.size, Store.S.chars.size].join());
+    await a.reload();
+    await until(a, (x) => !!Store.Data.rules && [Store.S.scenes.size, Store.S.tokens.size, Store.S.chars.size].join() === x, n);
+    return n;
+  });
+  if (SHOTS) await a.screenshot({ path: path.join(SHOTS, 'modes-solo.png') });
+
+  /* ---- three people on claude.ai */
+  const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+  await block(ctx2);
+  await ctx2.addInitScript(fs.readFileSync(path.join(ROOT, 'tools', 'mock_claude.js'), 'utf8'));
+  const join = async (uid, name, role, own) => {
+    const p = watch(await ctx2.newPage(), name);
+    await p.goto(`${BASE}?mock=1&uid=${uid}&name=${name}&role=${role}${own ? '&owner=1' : ''}`);
+    await until(p, () => Store.S.mode === 'remote' && !!Store.Data.rules);
+    await named(p, name);
+    return p;
+  };
+  const ann = await join('u_ann', 'Ann', 'editor', true);
+  const bob = await join('u_bob', 'Bob', 'editor');
+  const cat = await join('u_cat', 'Cat', 'viewer');
+  await step('claude.ai: a scene shows up for everyone', async () => {
+    await ann.evaluate(() => Store.Act.newBlankScene(24, 16, 'Crossroads'));
+    for (const p of [bob, cat]) await until(p, () => Store.activeScene() && Store.activeScene().name === 'Crossroads');
+    await until(ann, () => new Set(Store.S.peers.map((p) => p.presence && p.presence.pk).filter(Boolean)).size === 3);
+  });
+  await step('claude.ai: a hero and a token reach the others, and a drag is seen live', async () => {
+    await bob.evaluate(async () => {
+      Store.Act.saveChar('mira', { owner: Store.S.me.pk, name: 'Mira', race: 'elf', subrace: 'high-elf', cls: 'rogue', level: 3, background: 'acolyte', method: 'array', base: { str: 8, dex: 15, con: 14, int: 12, wis: 13, cha: 10 }, skills: ['stealth'], weapons: ['dagger'], spells: [], feats: [], conds: [] });
+      Store.Act.addToken({ scene: await Store.Act.ensureScene(), kind: 'pc', char: 'mira', c: 3, r: 3, size: 1, owner: Store.S.me.pk, ts: Date.now() });
+    });
+    await until(cat, () => document.querySelectorAll('.tok').length === 1);
+    await wait(500);
+    const b = await (await bob.$('.tok')).boundingBox();
+    const [x, y, c] = [b.x + b.width / 2, b.y + b.height / 2, await bob.evaluate(() => Board.x.grid.size * Board.x.V.z)];
+    await bob.mouse.move(x, y);
+    await bob.mouse.down();
+    for (let i = 1; i <= 7; i++) await bob.mouse.move(x + (c * 3 * i) / 7, y);
+    await until(ann, () => !!document.querySelector('.tok.remote'));
+    await bob.mouse.up();
+    await until(ann, () => [...Store.S.tokens.values()][0].c === 6);
+  });
+  await step('claude.ai: someone with view-only access rolls, draws and writes through another page', async () => {
+    await cat.click('.side-tab[data-tab=log]');
+    await cat.fill('#diceExpr', '1d20+4');
+    await cat.press('#diceExpr', 'Enter');
+    await until(ann, () => Store.S.log.some((e) => e.who === 'Cat' && e.rolls));
+    await cat.evaluate(() => {
+      Store.Act.put('journal', 'jcat', { title: 'Cat’s notes', body: 'Hello', see: 'all' });
+      Store.Act.saveChar('brin', { owner: Store.S.me.pk, name: 'Brindle', race: 'halfling', cls: 'bard', level: 2, base: { str: 8, dex: 14, con: 13, int: 10, wis: 12, cha: 15 }, weapons: [], spells: [], feats: [], conds: [] });
+    });
+    await until(ann, () => Store.S.journal.has('jcat') && Store.S.chars.has('brin'));
+  });
+  await step('claude.ai: cards, shops and music work there too', async () => {
+    await ann.evaluate(() => {
+      Store.Act.put('decks', 'd1', { name: 'Cards', cards: [{ id: 'a', n: 'A' }, { id: 'b', n: 'B' }], left: ['a', 'b'], disc: [], open: 1, vis: 'all' });
+      Store.Act.put('music', 'm1', { name: 'Rain', syn: 'rain', vol: 0.5, loop: 1, play: { on: 1, at: Date.now(), pos: 0 } });
+    });
+    await until(bob, () => Store.S.decks.has('d1') && Store.S.music.has('m1'));
+    await bob.click('.side-tab[data-tab=tools]');
+    await bob.click('.tool-tab[data-t=cards]');
+    await bob.click('[data-act=cd-draw]');
+    await until(ann, () => Store.S.decks.get('d1').left.length === 1);
+  });
+  for (const p of [a, ann, bob, cat]) results.push([p.errs.length ? 'FAIL' : 'ok', p.label + ': no page errors', p.errs.slice(0, 3).join(' | ')]);
+  results.forEach((r) => console.log(r.join(' | ')));
+  const failed = results.filter((r) => r[0] === 'FAIL').length;
+  console.log(`modes check: ${results.length - failed} ok, ${failed} failed`);
+  await browser.close();
+  srv.close();
+  process.exit(failed ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

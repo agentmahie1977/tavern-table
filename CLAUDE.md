@@ -16,12 +16,19 @@ ratings, initiative tracking, and a shared dice log.
     one browser sync but other devices don't. All writes go through one queue per document.
     View-only viewers' writes are relayed through presence to an open writer's page.
   - `map.js` — the board: pan/zoom/pinch, grid, tokens, templates, ruler, pings, HUD.
-  - `ui.js` — panels and sheets: heroes (builder + sheet), encounter, combat, dice log, scenes,
-    people/settings, monster stat blocks, spell cards.
+  - `dice.js` (`Dice5`) — the full dice language and the text side of macros. No DOM. Plain rolls still use `Core.roll`.
+  - `geo.js` (`Geo`) — square/hex/iso grids, walls and doors, light and sight, measuring, Universal VTT files. No DOM.
+  - `layers.js` — everything on the map that isn't a token: drawings, text, pictures, areas, lights, walls, fog brush,
+    pins, traps; picking several things, undo, copy/paste, shortcuts. `map.js` calls it through `Board.hooks`; `Board.x` is shared.
+  - `fx.js` (`Fx`) — magic effects as particles; they travel with presence. People's own effects live in `LS tt.fxOwn`.
+  - `ui.js` — the shell and the shared kit (`UI.kit`): encounter, combat, homebrew, people/settings, stat blocks.
+  - `hero.js` (`Hero`) — hero list, sheet, spells, inventory, printing. `builder.js` (`Builder`) — the step-by-step builder and level-up.
+  - `sound.js` (`Sound`, `Dice3D`), `chat.js` (`Chat`), `table.js` (`Table`: journal, macros, cards, roll tables, shops, music,
+    rules search, art, move), `scenes.js` (`Scenes`), `token.js` (`Tokens`: everything one token can be).
   - `main.js` — boot.
   - `style.css`, `body.html` — styles and markup shell.
-- `data/` — SRD 5.1 content compacted to JSON (`rules`, `spells`, `monsters`, `features`),
-  fetched at runtime from `data/*.json`.
+- `data/` — SRD 5.1 content compacted to JSON (`rules`, `spells`, `monsters`, `features`, `gear`: equipment with text, tools,
+  starting kits; `compendium`: magic items and rules text for the search), fetched at runtime from `data/*.json`.
 - `server.js` — self-hosted mode, plain Node.js with no dependencies: serves the page and `data/`,
   keeps the shared documents in `table-data/` (map pieces as files), pushes changes and presence over
   server-sent events. `store.js` detects it (`api/hello`) when not inside claude.ai, so one build runs
@@ -48,14 +55,20 @@ ratings, initiative tracking, and a shared dice log.
 - `tools/`
   - `build.py` — concatenates `src/*` into `index.html`, and puts a hash of `data/` + `vendor/` into
     store.js's `BUILD_V` (the page asks for `data/x.json?v=<hash>`, which `.htaccess` caches as immutable).
-  - `test_core.js` — Node unit tests for `core.js` (run: `node tools/test_core.js`).
+  - `test_core.js` — Node unit tests for `core.js` (run: `node tools/test_core.js`). `test_dice.js`, `test_geo.js`: the same for those files.
+  - `test_rules.js` — book entries that come in whole (dice, options, full text, missing parts named) and what they do on a hero; made-up book only.
+  - `view_tests.js` — what each person may see and change; called by test_server.js and test_php.js so both servers are held to the same list.
+  - `check_table.js [--php]` — two accounts, DM on a computer and a player on a phone: chat, whispers, secret rolls, journal, book import, cards,
+    shops, taking a hero, split party, doors, turn order, music, the watching window.
+  - `check_map.js [--phone]` — every map tool with real drags and taps, and a Universal VTT import.
+  - `check_modes.js` — play without a server: solo on a phone, and three simulated people on claude.ai, one view-only (`mock_claude.js`).
+  - `check_inventory.js` — the inventory on a phone. The Playwright checks take `CHROMIUM_PATH` / `CHROMIUM_ARGS` when Playwright has no browser of its own.
   - `test_server.js` — server.js accounts mode and permissions (run: `node tools/test_server.js`).
   - `check_accounts.js` — Playwright (Node) check of two people at an `--accounts` server. `--php` [`--no-rewrite`]:
     the same at `php/api.php` (serves `dist-php/`).
   - `test_php.js` — php/api.php: the test_server.js cases plus polling, presence, restore, server.js import.
   - `check_library.js` — jsdom check of the homebrew library with two accounts at the PHP backend (`npm i jsdom`).
-  - `check.py` — Playwright end-to-end check: phone solo flow plus three simulated people at
-    one table, using `mock_claude.js` as a stand-in for `window.claude`.
+  - `check.py` — the older Python version of `check_modes.js`; it still clicks through the hero form from before `builder.js`.
   - `prep_srd.py` — regenerates `data/` from the 5e-bits/5e-database repo
     (`python3 tools/prep_srd.py <5e-database>/src/2014/en data`).
 
@@ -63,12 +76,11 @@ ratings, initiative tracking, and a shared dice log.
 
 ```bash
 python3 tools/build.py          # rebuild index.html after editing src/
-node tools/test_core.js         # logic tests
+node tools/test_core.js         # logic tests (also test_dice.js, test_geo.js, test_rules.js)
 node tools/test_php.js          # shared-hosting backend (needs php with pdo_sqlite)
 php -S 127.0.0.1:8000 -t dist-php php/router.php   # try the PHP version locally
-python3 tools/check.py          # browser check (needs: pip install playwright && playwright install chromium)
-python3 -m http.server          # then open http://localhost:8000/test.html (solo mode);
-                                # check.py writes test.html, a full page wrapping index.html
+node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js)
+python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 ```
 
 ## Conventions
@@ -80,7 +92,7 @@ python3 -m http.server          # then open http://localhost:8000/test.html (sol
 - Campaigns: `S.camp` ("main" keeps the original storage). Solo/host storage keys get `:<id>`;
   the server keeps `table-data/campaigns/<id>/`; claude.ai prefixes paths with `camp/<id>/`.
   Presence carries `cp` so people in other campaigns are filtered out.
-- Homebrew (`homebrew/*`, field `kind`): feat, item, spell, monster, subclass, class. `Core.*FromHomebrew`
+- Homebrew (`homebrew/*`, field `kind`): feat, item, spell, monster, subclass, class, race, background. `Core.*FromHomebrew`
   / `homebrewClass` convert them to SRD shapes; `mergeHomebrew()` in store.js builds `Data.rules`, `spells`,
   `monsters`, `features` from `Data.srd` + homebrew. `featsFor(ch)` = feats + equipped (and attuned) items +
   homebrew class/subclass features up to the hero's level; their effects go through `Core.derive`.
@@ -111,6 +123,9 @@ python3 -m http.server          # then open http://localhost:8000/test.html (sol
   entries' text). `Store.derived()` lays it over its own result where an entry is missing (`d.snapBy`); such a hero's
   class can't be edited in the builder by others (`Store.hiddenClass()`). A new field in `derive()` that sheets
   show must be added to `SNAP_KEYS` (and bump `SNAP_V`).
+- Books come in whole: `Core.bookGaps()` names what an entry talks about but didn't bring (options, dice, trackers, text, levels) and the review
+  shows it; of two answers for one entry the more complete one counts; "Replace" keeps the entry's id, so heroes keep using it.
+  `d.picked` carries the names of chosen options to people who can't see the entry.
 - Homebrew campaigns: a homebrew doc may carry `camps` (campaign ids); then only those campaigns use it
   (`Store.hbIn(f, cid)`, used by `mergeHomebrew()` and the Homebrew list). No `camps` = every campaign (older entries,
   hand-made ones). Book imports default to the campaign that's open ("Use these entries in"); the editor's "Used in"
@@ -127,7 +142,16 @@ python3 -m http.server          # then open http://localhost:8000/test.html (sol
 - Inventories: hero `ch.inv` [{id, n, q, note, hb, eq, at}] and `ch.coins`; party items `party/*`,
   party coins `game/state.coins`.
 - Shared document paths: `game/state`, `scenes/*`, `tokens/*`, `templates/*`, `chars/*`,
-  `init/*`, `encounters/*`, `homebrew/*`, `library/*`, `log/*`, `mapchunks/*` (map images in ~190 KB base64 pieces).
+  `init/*`, `encounters/*`, `homebrew/*`, `library/*`, `log/*`, `mapchunks/*` (map images in ~190 KB base64 pieces),
+  `objs/*` (things on the map, `k` = draw/text/img/shape/light/pin/trap, `ly` = map/tok/fore/gm), `journal/*` (`see`/`edit` = 'dm' | 'all' | [account ids]),
+  `dm/*` (DM only: notes `j-<page>`, `t-<token>`), `macros/*`, `rolltables/*`, `decks/*`, `hands/<account>`, `shops/*`, `music/*`, `files/*` (art and music files).
+- Hidden things never leave the server in accounts mode: `viewFor()` in server.js and `view_text()` in php/api.php cut every document down to what
+  a person may see (hidden tokens, DM layer, secret doors, whispers, `sec` rolls, hands, private pages, tracks that aren't playing). A new field that
+  could give something away goes into both, with a line in `view_tests.js`. Other modes hide only in the page.
+- Two people changing one list at once (a deck, a shop's stock): `Store.Act.swap(col, id, make)`. It sends `was` with the update; the server answers
+  409 `changed` when those parts are different by now, and `make` runs again on the newest version.
+- Walls are `[x1, y1, x2, y2, kind]` in the scene (`Geo.KINDS`); open doors are `scene.open['x1_y1_x2_y2']`.
+- `?watch=1` is a window that only watches, as a player; `?panel=<tab>` is one panel in its own window.
 - Content is SRD 5.1 (CC-BY-4.0); keep the attribution in the People and settings sheet.
   Don't paste text from purchased books into the app or `data/`; homebrew entered as mechanics
   plus your own wording is fine.
@@ -137,7 +161,5 @@ python3 -m http.server          # then open http://localhost:8000/test.html (sol
 - Let the DM role be handed to another player (today each device picks its own role in
   People and settings; the owner defaults to DM).
 - Optional SRD 5.2 (2024 rules) dataset.
-- Fog of war.
 - Self-hosted password mode has one shared password and no per-person roles; anyone with it can edit
-  (use `--accounts` for per-person permissions). Accounts mode doesn't limit reads yet: every signed-in
-  person receives every document (hidden monsters, encounters).
+  (use `--accounts` for per-person permissions and for hiding things on the server).

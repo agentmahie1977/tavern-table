@@ -641,7 +641,8 @@ const Chat = (() => {
       case 'fx': {
         const [name, ...ids] = arg.split(/\s+/);
         const [k, c] = String(name || '').toLowerCase().split('-');
-        const kind = Object.keys(Fx.KINDS).find((x) => norm(x) === norm(k) || norm(Fx.KINDS[x]) === norm(k));
+        const mineN = Fx.own().findIndex((x) => norm(x.n) === norm(name));
+        const kind = mineN >= 0 ? 'own:' + mineN : Object.keys(Fx.KINDS).find((x) => norm(x) === norm(k) || norm(Fx.KINDS[x]) === norm(k));
         if (!kind) return toast('Effects are: ' + Object.keys(Fx.KINDS).join(', ') + '.', 'warn'), false;
         const at = (id) => {
           const t = id && (S.tokens.get(id) || tokenNamed(id.replace(/_/g, ' ')));
@@ -649,7 +650,7 @@ const Chat = (() => {
         };
         const p = at(ids[0]) || (ctx.sel && Board.x.geo.tokenCenter(ctx.sel)) || Board.x.cellCenter(...Board.viewCenterCell());
         const q = at(ids[1]) || (ctx.targets[''] && Board.x.geo.tokenCenter(ctx.targets[''])) || [p[0] + 1, p[1]];
-        Fx.send({ k: kind, c: Fx.COLORS[c] ? c : 'fire', x: Math.round(p[0]), y: Math.round(p[1]), x2: Math.round(q[0]), y2: Math.round(q[1]), s: 1 });
+        Fx.send(Object.assign(Fx.pick(kind), { c: Fx.COLORS[c] ? c : 'fire', x: Math.round(p[0]), y: Math.round(p[1]), x2: Math.round(q[0]), y2: Math.round(q[1]), s: 1 }));
         return true;
       }
       case 'table': case 't': {

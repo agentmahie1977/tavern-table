@@ -1,6 +1,6 @@
 /* ===================================================================
    layers.js — everything on the map that isn't a token: drawings, text,
-   pictures, coloured areas, lights, walls and doors, the fog brush, pins
+   pictures, colored areas, lights, walls and doors, the fog brush, pins
    and traps; plus token extras, picking several things at once, undo,
    copy and paste, measuring and keyboard shortcuts.
    map.js calls in through Board.hooks; Board.x holds what it shares.
@@ -21,7 +21,7 @@ const Layers = (() => {
 
   const LAYERS = [['tok', 'Tokens', 'Tokens and things beside them'], ['map', 'Map', 'Part of the map, under the grid'], ['fore', 'Roofs', 'Over the tokens; turns see-through when someone is under it'], ['gm', 'DM only', 'Players never see it']];
   const COLORS = ['#ffffff', '#1b1a17', '#e2654f', '#e0a43a', '#f3cf78', '#7cc576', '#62c7b5', '#5fb2d9', '#8c9de8', '#b98ee0', '#e88fb8', '#8a6b4a'];
-  // areas you can lay over the map: colour, then the little mark repeated across it (drawn for this app)
+  // areas you can lay over the map: color, then the little mark repeated across it (drawn for this app)
   const PATTERNS = {
     plain: ['Plain', '#d9a647', ''],
     acid: ['Acid', '#9ccf3a', 'M6 16a4 4 0 1 1 8 0a4 4 0 1 1-8 0M18 6a2 2 0 1 1 4 0a2 2 0 1 1-4 0'],
@@ -1028,7 +1028,7 @@ const Layers = (() => {
         return mayDraw() ? tap(() => textSheet(null, wx, wy)) : null;
       case 'fx': {
         const beam = Fx.LINES.includes(O.fx);
-        const go = (z) => Fx.send({ k: O.fx, c: O.fxc, x: Math.round(wx), y: Math.round(wy), x2: Math.round(z[0]), y2: Math.round(z[1]), s: O.scale });
+        const go = (z) => Fx.send(Object.assign(Fx.pick(O.fx), { c: O.fxc, x: Math.round(wx), y: Math.round(wy), x2: Math.round(z[0]), y2: Math.round(z[1]), s: O.scale }));
         if (!beam) return tap(() => go([wx, wy]));
         let z = [wx, wy];
         draft = { svg: () => line([[wx, wy], z], Fx.COLORS[O.fxc][0]) };
@@ -1212,7 +1212,7 @@ const Layers = (() => {
   /* ------------------------------------------------------- the toolbox */
   // [id, icon, label, DM only]
   const TOOLS = [
-    ['area', 'marquee', 'Pick several', 0], ['draw', 'edit', 'Draw', 0], ['text', 'text', 'Write', 0], ['pics', 'image', 'Pictures', 0], ['patch', 'patch', 'Coloured area', 0], ['fx', 'sparkle', 'Magic effect', 0],
+    ['area', 'marquee', 'Pick several', 0], ['draw', 'edit', 'Draw', 0], ['text', 'text', 'Write', 0], ['pics', 'image', 'Pictures', 0], ['patch', 'patch', 'Colored area', 0], ['fx', 'sparkle', 'Magic effect', 0],
     ['walls', 'wall', 'Walls and doors', 1], ['light', 'lamp', 'Lights', 1], ['fog', 'eye-off', 'Fog brush', 1], ['pin', 'pin', 'Pins', 1], ['trap', 'trap', 'Traps', 1], ['align', 'grid', 'Line up grid', 1],
   ];
   H.toolboxOpen = () => boxOpen || TOOLS.some((t) => t[0] === tool());
@@ -1242,7 +1242,7 @@ const Layers = (() => {
     B.root.classList.toggle('is-preview', !!B.preview);
   };
   const seg = (act, list, cur) => `<div class="seg">${list.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join('')}</div>`;
-  const dots = (act, cur, none) => `<div class="dots">${none ? `<button type="button" class="dot none" data-act="${act}" data-v="" aria-pressed="${!cur}" aria-label="None">×</button>` : ''}${COLORS.map((c) => `<button type="button" class="dot" style="--c:${c}" data-act="${act}" data-v="${c}" aria-pressed="${cur === c}" aria-label="Colour ${c}"></button>`).join('')}</div>`;
+  const dots = (act, cur, none) => `<div class="dots">${none ? `<button type="button" class="dot none" data-act="${act}" data-v="" aria-pressed="${!cur}" aria-label="None">×</button>` : ''}${COLORS.map((c) => `<button type="button" class="dot" style="--c:${c}" data-act="${act}" data-v="${c}" aria-pressed="${cur === c}" aria-label="Color ${c}"></button>`).join('')}</div>`;
   const chip = (act, on, label) => `<button type="button" class="chip" data-act="${act}" aria-pressed="${!!on}">${label}</button>`;
   const bar = (title, hint, body) => `<div class="aimbar toolbar"><div class="main"><div class="title">${title}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}</div>${body}<div class="btn-row">${poly ? '<button type="button" class="btn btn-primary btn-sm" data-act="poly-done">Finish shape</button>' : ''}<button type="button" class="btn btn-ghost btn-sm" data-act="tool-done">Done</button></div></div>`;
   const LAMPS = [['Candle', 5, 5, '#ffc97a'], ['Torch', 20, 20, '#ffb45e'], ['Lamp', 15, 30, '#ffd9a0'], ['Hooded lantern', 30, 30, '#ffd9a0'], ['Bullseye lantern', 60, 60, '#ffe3b0', 60], ['Campfire', 30, 30, '#ff9a4a'], ['Light spell', 20, 20, '#ffffff'], ['Daylight spell', 60, 60, '#fff7d6'], ['Moonlight', 0, 40, '#9fb8ff'], ['Magic glow', 10, 10, '#b98ee0'], ['Fungus glow', 0, 15, '#7fe0a0'], ['Burning creature', 30, 30, '#ff7a3a']];
@@ -1256,9 +1256,9 @@ const Layers = (() => {
       case 'text':
         return bar('Write on the map', 'Tap where the words should go.', `<div class="tb-row">${dots('o-stroke', O.stroke)}</div>`);
       case 'patch':
-        return bar('Coloured area', 'Drag it out on the map.', seg('o-area', [['circle', 'Round'], ['rect', 'Box'], ['cone', 'Cone']], O.area) + `<select data-sel="pat" aria-label="Pattern">${Object.entries(PATTERNS).map(([k, p]) => `<option value="${k}" ${O.pat === k ? 'selected' : ''}>${p[0]}</option>`).join('')}</select>`);
+        return bar('Colored area', 'Drag it out on the map.', seg('o-area', [['circle', 'Round'], ['rect', 'Box'], ['cone', 'Cone']], O.area) + `<select data-sel="pat" aria-label="Pattern">${Object.entries(PATTERNS).map(([k, p]) => `<option value="${k}" ${O.pat === k ? 'selected' : ''}>${p[0]}</option>`).join('')}</select>`);
       case 'fx':
-        return bar('Magic effect', Fx.LINES.includes(O.fx) ? 'Drag from where it starts to where it goes.' : 'Tap the map. Everyone sees it.', `<div class="grid2"><select data-sel="fx" aria-label="Effect">${Object.entries(Fx.KINDS).map(([k, n]) => `<option value="${k}" ${O.fx === k ? 'selected' : ''}>${n}</option>`).join('')}</select><select data-sel="fxc" aria-label="Colour">${Object.entries(Fx.COLORS).map(([k, c]) => `<option value="${k}" ${O.fxc === k ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></div>` + seg('o-scale', [[0.6, 'Small'], [1, 'Medium'], [2, 'Large'], [3.5, 'Huge']], O.scale));
+        return bar('Magic effect', Fx.LINES.includes(O.fx) ? 'Drag from where it starts to where it goes.' : 'Tap the map. Everyone sees it.', `<div class="grid2"><select data-sel="fx" aria-label="Effect">${Object.entries(Fx.KINDS).map(([k, n]) => `<option value="${k}" ${O.fx === k ? 'selected' : ''}>${n}</option>`).join('')}${Fx.own().map((x, i) => `<option value="own:${i}" ${O.fx === 'own:' + i ? 'selected' : ''}>${esc(x.n)}</option>`).join('')}</select><select data-sel="fxc" aria-label="Color">${Object.entries(Fx.COLORS).map(([k, c]) => `<option value="${k}" ${O.fxc === k ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></div>` + seg('o-scale', [[0.6, 'Small'], [1, 'Medium'], [2, 'Large'], [3.5, 'Huge']], O.scale) + `<div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="fx-own">${/^own:/.test(O.fx) ? 'Change this effect' : 'Make your own'}</button></div>`);
       case 'walls': {
         const kinds = Object.entries(Geo.KINDS);
         const w = wallSel >= 0 && B.walls().find((q) => q.i === wallSel);
@@ -1286,7 +1286,7 @@ const Layers = (() => {
     }
     return '';
   };
-  const NAME = { draw: 'Drawing', shape: 'Coloured area', text: 'Words', img: 'Picture', light: 'Light', pin: 'Pin', trap: 'Trap' };
+  const NAME = { draw: 'Drawing', shape: 'Colored area', text: 'Words', img: 'Picture', light: 'Light', pin: 'Pin', trap: 'Trap' };
   function pickBar() {
     const list = picked();
     if (!list.length) return '';
@@ -1329,6 +1329,7 @@ const Layers = (() => {
   };
   H.act = (a, b) => {
     const k = K();
+    if (a === 'fx-own') return ownFxSheet(), true;
     if (OPT[a]) {
       const v = b.dataset.v;
       O[OPT[a]] = ['sw', 'scale', 'fogSize'].includes(OPT[a]) ? Number(v) : v;
@@ -1543,7 +1544,7 @@ const Layers = (() => {
     if (o.k === 'text') return textSheet(id);
     lookSheet(id);
   }
-  const swatch = (act, c, on) => K().html`<button type="button" class="swatch" style="--c:${c}" data-act="${act}" data-c="${c}" aria-pressed="${on}" aria-label="Colour ${c}"></button>`;
+  const swatch = (act, c, on) => K().html`<button type="button" class="swatch" style="--c:${c}" data-act="${act}" data-c="${c}" aria-pressed="${on}" aria-label="Color ${c}"></button>`;
   const colorRow = (cur, act, none) => K().html`<div class="swatches">${none ? K().html`<button type="button" class="chip" data-act="${act}" data-c="" aria-pressed="${!cur}">None</button>` : ''}${COLORS.map((c) => swatch(act, c, cur === c))}</div>`;
   const noteField = (key) => K().html`<label class="field"><span>Your notes (only DMs see them)</span><textarea id="dmNote" data-key="${key}" maxlength="8000">${(S.dmdocs.get(key) || {}).body || ''}</textarea></label>`;
   const saveNote = (t) => t.id === 'dmNote' && Store.Act.dmNote(t.dataset.key, { body: t.value.slice(0, 8000) });
@@ -1557,7 +1558,7 @@ const Layers = (() => {
         if (!o) return html`<p class="hint">It’s gone.</p>`;
         return html`<label class="field"><span>Name</span><input type="text" id="lkName" maxlength="40" value="${o.name || ''}"></label>
           ${o.k === 'draw' ? html`<div class="field"><span>Line</span>${colorRow(o.stroke, 'stroke', true)}</div><div class="field"><span>Fill</span>${colorRow(o.fill, 'fill', true)}</div><label class="field"><span>Line width</span><input type="range" id="lkSw" min="1" max="60" value="${num(o.sw, 4)}"></label>` : ''}
-          ${o.k === 'shape' ? html`<div class="field"><span>Colour</span>${colorRow(o.color, 'color', true)}</div><label class="field"><span>Pattern</span><select id="lkPat">${Object.entries(PATTERNS).map(([k, p]) => html`<option value="${k}" ${o.pat === k ? 'selected' : ''}>${p[0]}</option>`)}</select></label>` : ''}
+          ${o.k === 'shape' ? html`<div class="field"><span>Color</span>${colorRow(o.color, 'color', true)}</div><label class="field"><span>Pattern</span><select id="lkPat">${Object.entries(PATTERNS).map(([k, p]) => html`<option value="${k}" ${o.pat === k ? 'selected' : ''}>${p[0]}</option>`)}</select></label>` : ''}
           <label class="field"><span>See-through</span><input type="range" id="lkOp" min="0.1" max="1" step="0.05" value="${num(o.op, 1)}"></label>
           <div class="grid2"><label class="field"><span>Width (squares)</span><input type="number" id="lkW" step="0.1" min="0.1" value="${r1(num(o.w) / B.grid.size)}"></label><label class="field"><span>Height (squares)</span><input type="number" id="lkH" step="0.1" min="0.1" value="${r1(num(o.h) / B.grid.size)}"></label></div>
           <label class="field"><span>Turned (degrees)</span><input type="number" id="lkRot" step="5" value="${num(o.rot)}"></label>
@@ -1568,7 +1569,7 @@ const Layers = (() => {
         const o = S.objs.get(id);
         if (!o) return;
         if (a === 'fade') return Store.Act.patchObj(id, { fade: o.fade === 0 ? 1 : 0 });
-        if (['stroke', 'fill', 'color'].includes(a)) change([{ p: 'objs/' + id, t: 'upd', d: { [a]: b.dataset.c } }], 'Colour');
+        if (['stroke', 'fill', 'color'].includes(a)) change([{ p: 'objs/' + id, t: 'upd', d: { [a]: b.dataset.c } }], 'Color');
       },
       change(t) {
         const g = B.grid.size;
@@ -1589,7 +1590,7 @@ const Layers = (() => {
         return html`<label class="field"><span>Kind</span><select id="ltLamp"><option value="">Your own</option>${LAMPS.map((l, i) => html`<option value="${i}">${l[0]}</option>`)}</select></label>
           <div class="grid2"><label class="field"><span>Bright light (ft)</span><input type="number" id="ltB" min="0" max="500" step="5" value="${num(o.b)}"></label><label class="field"><span>Then dim light (ft)</span><input type="number" id="ltD" min="0" max="500" step="5" value="${num(o.d)}"></label></div>
           <div class="grid2"><label class="field"><span>Cone (degrees, 0 = all round)</span><input type="number" id="ltC" min="0" max="360" step="5" value="${num(o.cone)}"></label><label class="field"><span>Points to (0 = up)</span><input type="number" id="ltR" step="15" value="${num(o.rot)}"></label></div>
-          <div class="field"><span>Colour</span><div class="swatches">${['#ffd9a0', '#ffb45e', '#ff7a3a', '#ffffff', '#fff7d6', '#9fb8ff', '#8fe3ff', '#b98ee0', '#7fe0a0', '#ff86c8'].map((c) => swatch('c', c, o.color === c))}</div></div>
+          <div class="field"><span>Color</span><div class="swatches">${['#ffd9a0', '#ffb45e', '#ff7a3a', '#ffffff', '#fff7d6', '#9fb8ff', '#8fe3ff', '#b98ee0', '#7fe0a0', '#ff86c8'].map((c) => swatch('c', c, o.color === c))}</div></div>
           <button type="button" class="chip" data-act="on" aria-pressed="${o.on !== 0}">${o.on === 0 ? 'Out' : 'Lit'}</button>`;
       },
       act(a, b) {
@@ -1616,7 +1617,7 @@ const Layers = (() => {
       render: () => html`<form class="stack"><label class="field"><span>Words</span><textarea id="txW" maxlength="400" rows="3">${st.text}</textarea></label>
         <label class="field"><span>Size</span><input type="range" id="txS" min="12" max="260" value="${st.fs}"></label>
         <div class="seg"><button type="button" data-act="font" data-v="" aria-pressed="${!st.font}">Plain</button><button type="button" data-act="font" data-v="fancy" aria-pressed="${st.font === 'fancy'}">Old book</button></div>
-        <div class="field"><span>Colour</span>${colorRow(st.c, 'c')}</div>
+        <div class="field"><span>Color</span>${colorRow(st.c, 'c')}</div>
         <div class="btn-row end"><button type="submit" class="btn btn-primary">${o ? 'Save' : 'Put it there'}</button></div></form>`,
       act(a, b, e, redraw) {
         if (a === 'font') st.font = b.dataset.v;
@@ -1640,6 +1641,56 @@ const Layers = (() => {
       },
     });
     setTimeout(() => document.getElementById('txW') && document.getElementById('txW').focus(), 40);
+  }
+  function ownFxSheet() {
+    const { html, Sheet } = K();
+    const m = /^own:(\d+)$/.exec(O.fx || '');
+    const i = m ? Number(m[1]) : -1;
+    let o = Fx.cleanOwn(Fx.own()[i]);
+    const opts = (l, cur) => Object.entries(l).map(([k, n]) => html`<option value="${k}" ${cur === k ? 'selected' : ''}>${n}</option>`);
+    const range = (k, l, lo, hi, st) => html`<label class="field"><span>${l}</span><input type="range" data-f="${k}" min="${lo}" max="${hi}" step="${st}" value="${o[k]}"></label>`;
+    const read = () => {
+      const x = Object.assign({}, o);
+      document.querySelectorAll('.sheet [data-f]').forEach((el) => (x[el.dataset.f] = el.value));
+      o = Fx.cleanOwn(x);
+    };
+    const show = () => {
+      const p = B.cellCenter(...Board.viewCenterCell());
+      Fx.play({ k: 'own', o, x: p[0], y: p[1], s: O.scale });
+    };
+    Sheet.open({
+      title: i >= 0 ? 'Your effect' : 'Make an effect',
+      render: () => html`<form class="stack"><label class="field"><span>Name</span><input type="text" data-f="n" maxlength="30" value="${o.n}"></label>
+        <div class="grid2"><label class="field"><span>Moves</span><select data-f="how">${opts(Fx.OWN_HOW, o.how)}</select></label><label class="field"><span>Looks</span><select data-f="look">${opts(Fx.OWN_LOOK, o.look)}</select></label>
+        <label class="field"><span>Color</span><input type="color" data-f="c" value="${o.c}"></label><label class="field"><span>Second color</span><input type="color" data-f="c2" value="${o.c2}"></label>
+        ${range('q', 'How many', 5, 250, 5)}${range('sp', 'Speed', 0.2, 10, 0.2)}${range('li', 'How long', 0.2, 4, 0.1)}${range('sz', 'Size', 0.03, 0.6, 0.01)}</div>
+        <p class="hint">Your effects are kept on this device. Everyone at the table sees them when you use them.</p>
+        <div class="btn-row"><button type="submit" class="btn btn-primary">Save</button><button type="button" class="btn" data-act="try">Try it</button>${i >= 0 ? html`<button type="button" class="btn btn-ghost" data-act="del">Remove</button>` : ''}</div></form>`,
+      act(a) {
+        read();
+        if (a === 'try') show();
+        if (a === 'del') {
+          Fx.saveOwn(Fx.own().filter((_, k) => k !== i));
+          O.fx = 'burst';
+          saveO();
+          Sheet.close(true);
+          B.renderHud();
+        }
+      },
+      submit() {
+        read();
+        const l = Fx.own();
+        if (i < 0 && l.length >= 20) return K().toast('You have 20 effects already. Remove one first.', 'warn');
+        if (i >= 0 && l[i]) l[i] = o;
+        else l.push(o);
+        Fx.saveOwn(l);
+        O.fx = 'own:' + (i >= 0 ? i : l.length - 1);
+        saveO();
+        Sheet.close(true);
+        B.renderHud();
+        show();
+      },
+    });
   }
   function alignSheet(b) {
     const { html, Sheet } = K();
@@ -1704,7 +1755,7 @@ const Layers = (() => {
         <label class="field"><span>Shown when the pointer rests on it</span><input type="text" id="pn-tip" maxlength="160" value="${st.tip || ''}"></label>
         <div class="grid2"><label class="field"><span>Opens a journal page</span><select id="pn-page"><option value="">None</option>${pages.map((j) => html`<option value="${j.id}" ${st.page === j.id ? 'selected' : ''}>${j.title || 'Untitled'}</option>`)}</select></label>
         <label class="field"><span>Leads to a scene (for you)</span><select id="pn-scene2"><option value="">None</option>${scenes.map((s) => html`<option value="${s.id}" ${st.scene2 === s.id ? 'selected' : ''}>${s.name}</option>`)}</select></label></div>
-        <div class="field"><span>Colour</span>${colorRow(st.color, 'c')}</div>
+        <div class="field"><span>Color</span>${colorRow(st.color, 'c')}</div>
         <div class="grid2"><div class="field"><span>Shape</span><div class="seg">${[['round', 'Round'], ['square', 'Square'], ['diamond', 'Diamond']].map(([v, l]) => html`<button type="button" data-act="sh" data-v="${v}" aria-pressed="${st.sh === v}">${l}</button>`)}</div></div><label class="field"><span>Size</span><input type="range" id="pn-sz" min="0.5" max="3" step="0.25" value="${num(st.sz, 1)}"></label></div>
         <button type="button" class="chip" data-act="hid" aria-pressed="${!st.hid}">${st.hid ? 'Only you see it' : 'Everyone sees it'}</button>
         ${id && S.dm ? noteField('o-' + id) : ''}
@@ -1749,7 +1800,7 @@ const Layers = (() => {
         return html`<label class="field"><span>Name</span><input type="text" id="tr-name" maxlength="40" value="${o.name || ''}" placeholder="Pit trap"></label>
           <label class="field"><span>Say this in the chat</span><textarea id="tr-say" maxlength="500" placeholder="The floor gives way!">${o.say || ''}</textarea></label>
           <div class="grid2"><label class="field"><span>Roll</span><input type="text" id="tr-roll" maxlength="80" value="${o.roll || ''}" placeholder="2d6"></label><label class="field"><span>Save (tells the player)</span><input type="text" id="tr-save" maxlength="40" value="${o.save || ''}" placeholder="DC 13 Dexterity"></label></div>
-          <div class="grid2"><label class="field"><span>Effect</span><select id="tr-fx"><option value="">None</option>${Object.entries(Fx.KINDS).filter(([k]) => !Fx.LINES.includes(k)).map(([k, n]) => html`<option value="${k}" ${o.fx === k ? 'selected' : ''}>${n}</option>`)}</select></label><label class="field"><span>Effect colour</span><select id="tr-fxc">${Object.entries(Fx.COLORS).map(([k, c]) => html`<option value="${k}" ${(o.fxc || 'fire') === k ? 'selected' : ''}>${c[1]}</option>`)}</select></label></div>
+          <div class="grid2"><label class="field"><span>Effect</span><select id="tr-fx"><option value="">None</option>${Object.entries(Fx.KINDS).filter(([k]) => !Fx.LINES.includes(k)).map(([k, n]) => html`<option value="${k}" ${o.fx === k ? 'selected' : ''}>${n}</option>`)}</select></label><label class="field"><span>Effect color</span><select id="tr-fxc">${Object.entries(Fx.COLORS).map(([k, c]) => html`<option value="${k}" ${(o.fxc || 'fire') === k ? 'selected' : ''}>${c[1]}</option>`)}</select></label></div>
           <label class="field"><span>Shows</span><select id="tr-show"><option value="">Nothing hidden</option>${hid.map((t) => html`<option value="t:${t.id}" ${o.show === 't:' + t.id ? 'selected' : ''}>Token: ${t.name || 'hero'}</option>`)}${hidO.map((x) => html`<option value="o:${x.id}" ${o.show === 'o:' + x.id ? 'selected' : ''}>${x.name || x.title || NAME[x.k]}</option>`)}<option value="gm" ${o.show === 'gm' ? 'selected' : ''}>This spot, marked on the map</option></select></label>
           ${doors.length ? html`<label class="field"><span>Doors</span><select id="tr-door"><option value="">Leave them</option>${doors.map((w, i) => html`<option value="${w.key}" ${o.door === w.key ? 'selected' : ''}>Open or close door ${i + 1} (${Geo.KINDS[w.k].toLowerCase()})</option>`)}</select></label>` : ''}
           <label class="field"><span>Goes off for</span><select id="tr-who"><option value="pc" ${o.who !== 'any' ? 'selected' : ''}>Heroes and players’ tokens</option><option value="any" ${o.who === 'any' ? 'selected' : ''}>Any token</option></select></label>
