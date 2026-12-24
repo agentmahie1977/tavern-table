@@ -240,9 +240,9 @@ const Hero = (() => {
       ${inv && o.attune ? html`<div class="chips" style="flex-basis:100%"><button type="button" class="chip" data-act="inv-at" data-i="${i}" aria-pressed="${!!it.at}" ${edit && (it.at || (attunedCount || 0) < 3) ? '' : 'disabled'}>${it.at ? 'Attuned' : 'Attune'}</button></div>` : ''}</div>`;
   }
   function addItemHtml(scope) {
-    return html`<div class="inv-add"><input type="text" id="${scope}Name" list="itemNames" maxlength="60" placeholder="Type any item name…" autocomplete="off" aria-label="Item name">
+    return html`<div class="inv-add"><input type="text" id="${scope}Name" list="itemNames" maxlength="60" placeholder="Item" autocomplete="off" aria-label="Item name">
       <input type="number" id="${scope}Qty" value="1" min="1" max="9999" inputmode="numeric" aria-label="How many" style="width:70px">
-      <input type="text" id="${scope}Note" maxlength="120" placeholder="Note (optional)" autocomplete="off" aria-label="Note">
+      <input type="text" id="${scope}Note" maxlength="120" placeholder="Note" autocomplete="off" aria-label="Note">
       <button type="button" class="btn" data-act="${scope}-add">${icon('plus')} Add</button>
       <button type="button" class="btn btn-ghost" data-act="${scope}-browse">${icon('book')} Browse all items</button>
       <p class="hint inv-hint">Suggestions are optional: type anything. Items the app knows come with their weight, numbers and full explanation.</p></div>`;

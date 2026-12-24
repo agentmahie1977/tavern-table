@@ -1247,6 +1247,8 @@ const Layers = (() => {
   const bar = (title, hint, body) => `<div class="aimbar toolbar"><div class="main"><div class="title">${title}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}</div>${body}<div class="btn-row">${poly ? '<button type="button" class="btn btn-primary btn-sm" data-act="poly-done">Finish shape</button>' : ''}<button type="button" class="btn btn-ghost btn-sm" data-act="tool-done">Done</button></div></div>`;
   const LAMPS = [['Candle', 5, 5, '#ffc97a'], ['Torch', 20, 20, '#ffb45e'], ['Lamp', 15, 30, '#ffd9a0'], ['Hooded lantern', 30, 30, '#ffd9a0'], ['Bullseye lantern', 60, 60, '#ffe3b0', 60], ['Campfire', 30, 30, '#ff9a4a'], ['Light spell', 20, 20, '#ffffff'], ['Daylight spell', 60, 60, '#fff7d6'], ['Moonlight', 0, 40, '#9fb8ff'], ['Magic glow', 10, 10, '#b98ee0'], ['Fungus glow', 0, 15, '#7fe0a0'], ['Burning creature', 30, 30, '#ff7a3a']];
   H.bottom = () => {
+    // on a phone the open toolbox and a tool's own bar would lie on top of each other
+    if (boxOpen && window.matchMedia('(max-width: 959px)').matches) return '';
     if (pick.size) return pickBar();
     switch (tool()) {
       case 'draw':

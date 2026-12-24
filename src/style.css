@@ -841,7 +841,7 @@ input.hp-own { width: 66px; flex: none; min-height: 36px; padding: 4px 6px; text
 .side-tab.side-wide-btn { flex: 0 0 34px; }
 .side-tab.side-wide-btn[aria-pressed="true"] { color: var(--brass-hi); }
 @media (max-width: 959px) {
-  .tab { font-size: 10px; letter-spacing: -0.2px; min-width: 0; overflow: hidden; }
+  .tab { font-size: 9.5px; letter-spacing: -0.3px; min-width: 0; padding-left: 0; padding-right: 0; overflow: hidden; }
   .chat-dock { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
 }
 input[type="color"] { width: 100%; min-height: 40px; padding: 3px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--felt-deep); cursor: pointer; }

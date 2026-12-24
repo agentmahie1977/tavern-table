@@ -848,7 +848,7 @@ input.hp-own { width: 66px; flex: none; min-height: 36px; padding: 4px 6px; text
 .side-tab.side-wide-btn { flex: 0 0 34px; }
 .side-tab.side-wide-btn[aria-pressed="true"] { color: var(--brass-hi); }
 @media (max-width: 959px) {
-  .tab { font-size: 10px; letter-spacing: -0.2px; min-width: 0; overflow: hidden; }
+  .tab { font-size: 9.5px; letter-spacing: -0.3px; min-width: 0; padding-left: 0; padding-right: 0; overflow: hidden; }
   .chat-dock { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
 }
 input[type="color"] { width: 100%; min-height: 40px; padding: 3px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--felt-deep); cursor: pointer; }
@@ -10864,6 +10864,8 @@ const Layers = (() => {
   const bar = (title, hint, body) => `<div class="aimbar toolbar"><div class="main"><div class="title">${title}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}</div>${body}<div class="btn-row">${poly ? '<button type="button" class="btn btn-primary btn-sm" data-act="poly-done">Finish shape</button>' : ''}<button type="button" class="btn btn-ghost btn-sm" data-act="tool-done">Done</button></div></div>`;
   const LAMPS = [['Candle', 5, 5, '#ffc97a'], ['Torch', 20, 20, '#ffb45e'], ['Lamp', 15, 30, '#ffd9a0'], ['Hooded lantern', 30, 30, '#ffd9a0'], ['Bullseye lantern', 60, 60, '#ffe3b0', 60], ['Campfire', 30, 30, '#ff9a4a'], ['Light spell', 20, 20, '#ffffff'], ['Daylight spell', 60, 60, '#fff7d6'], ['Moonlight', 0, 40, '#9fb8ff'], ['Magic glow', 10, 10, '#b98ee0'], ['Fungus glow', 0, 15, '#7fe0a0'], ['Burning creature', 30, 30, '#ff7a3a']];
   H.bottom = () => {
+    // on a phone the open toolbox and a tool's own bar would lie on top of each other
+    if (boxOpen && window.matchMedia('(max-width: 959px)').matches) return '';
     if (pick.size) return pickBar();
     switch (tool()) {
       case 'draw':
@@ -15532,9 +15534,9 @@ const Hero = (() => {
       ${inv && o.attune ? html`<div class="chips" style="flex-basis:100%"><button type="button" class="chip" data-act="inv-at" data-i="${i}" aria-pressed="${!!it.at}" ${edit && (it.at || (attunedCount || 0) < 3) ? '' : 'disabled'}>${it.at ? 'Attuned' : 'Attune'}</button></div>` : ''}</div>`;
   }
   function addItemHtml(scope) {
-    return html`<div class="inv-add"><input type="text" id="${scope}Name" list="itemNames" maxlength="60" placeholder="Type any item name…" autocomplete="off" aria-label="Item name">
+    return html`<div class="inv-add"><input type="text" id="${scope}Name" list="itemNames" maxlength="60" placeholder="Item" autocomplete="off" aria-label="Item name">
       <input type="number" id="${scope}Qty" value="1" min="1" max="9999" inputmode="numeric" aria-label="How many" style="width:70px">
-      <input type="text" id="${scope}Note" maxlength="120" placeholder="Note (optional)" autocomplete="off" aria-label="Note">
+      <input type="text" id="${scope}Note" maxlength="120" placeholder="Note" autocomplete="off" aria-label="Note">
       <button type="button" class="btn" data-act="${scope}-add">${icon('plus')} Add</button>
       <button type="button" class="btn btn-ghost" data-act="${scope}-browse">${icon('book')} Browse all items</button>
       <p class="hint inv-hint">Suggestions are optional: type anything. Items the app knows come with their weight, numbers and full explanation.</p></div>`;
