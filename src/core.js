@@ -775,7 +775,7 @@ const Core = (() => {
       if (e.swap) ch.swap = txt(e.swap, 200);
       if (e.cl) ch.cl = e.cl;
       choices.push(ch);
-      const chosen = (Array.isArray(picks[e.key]) ? picks[e.key] : []).filter((id) => opts.some((o) => String(o.id) === id)).slice(0, n);
+      const chosen = ch.got = (Array.isArray(picks[e.key]) ? picks[e.key] : []).filter((id) => opts.some((o) => String(o.id) === id)).slice(0, n);
       chosen.forEach((id) => {
         const o = opts.find((x) => String(x.id) === id);
         const k = cost(o);
@@ -1503,6 +1503,8 @@ const Core = (() => {
     return {
       level, pb, scores, mods, saves, skills, passive, passives, init, speed, speeds, hpMax, ac, acNote, cast, casts, attacks, breath,
       raceName: c.subrace && own(R.subraces, c.subrace) ? R.subraces[c.subrace].n : race ? race.n : '', bgName: c.background === 'custom' ? txt(c.bgOwn && c.bgOwn.n, 60) || 'Custom background' : own(R.backgrounds, c.background) ? R.backgrounds[c.background].n : '',
+      // the names of options chosen from book content, for people who can't see the entry itself
+      picked: choices.filter((x) => x.kind === 'options' && x.got && x.got.length).map((x) => ({ k: x.label, n: x.got.map((id) => (x.options.find((o) => o.id === id) || {}).name).filter(Boolean) })).filter((x) => x.n.length),
       traitNames: Object.fromEntries(traits.map((t) => [t, R.traits[t] ? R.traits[t].n : t])),
       features, traits, resources, classSpecific, hitDice: hdPools.map((p) => p.n + 'd' + p.d).join(' + '), hdPools, hd, sub, cls, race, joat, halfOn,
       classes: parts.map((p) => ({ key: p.key, n: p.C.n, level: p.level, sub: p.sub ? p.sub.n : '' })),
@@ -1906,7 +1908,7 @@ const Core = (() => {
   // finished numbers from the hero (ch.snap, a JSON string): names and numbers, never the entries' text.
   const SNAP_KEYS = ['level', 'pb', 'scores', 'mods', 'saves', 'skills', 'passive', 'init', 'speed', 'hpMax', 'ac', 'acNote', 'cast', 'attacks', 'breath', 'features',
     'traits', 'resources', 'classSpecific', 'hitDice', 'hd', 'joat', 'halfOn', 'critMin', 'toggles', 'granted', 'styles', 'extraAttacks', 'abilities', 'grantedCost',
-    'disciple', 'supremeHealing', 'songOfRest', 'speeds', 'passives', 'casts', 'hdPools', 'classes', 'senses', 'defenses', 'advs', 'profs', 'carry', 'armor', 'shield', 'exh', 'traitNames', 'raceName', 'bgName'];
+    'disciple', 'supremeHealing', 'songOfRest', 'speeds', 'passives', 'casts', 'hdPools', 'classes', 'senses', 'defenses', 'advs', 'profs', 'carry', 'armor', 'shield', 'exh', 'picked', 'traitNames', 'raceName', 'bgName'];
   // the parts of a hero the numbers are worked out from (not hit points, used slots, notes and the like)
   const BUILD_KEYS = ['cls', 'subclass', 'level', 'race', 'subrace', 'background', 'base', 'asi', 'raceChoice', 'raceSkills', 'bgSkills', 'skills', 'expertise', 'armor', 'shield',
     'weapons', 'feats', 'styles', 'picks', 'hpMode', 'hpManual', 'ancestry', 'acBonus', 'speedBonus', 'customRes', 'fx', 'multi', 'adj', 'over', 'exh', 'attacks', 'skillAs', 'moreTools', 'moreLangs', 'hpRolls', 'raceFree', 'raceAb'];
@@ -2539,6 +2541,7 @@ const Core = (() => {
     const each = kind === 'feat' || kind === 'item' ? [doc] : Array.isArray(doc.features) ? doc.features : [];
     const pools = [];
     const costs = [];
+    const anyOptions = each.some((ft) => (ft.effects || []).some((e) => e.t === 'options'));
     each.forEach((ft) => {
       const label = kind === 'feat' || kind === 'item' ? '' : `“${ft.name}”`;
       const fx = ft.effects || [];
@@ -2559,6 +2562,7 @@ const Core = (() => {
       if (text.length < min) gaps.push(`${label || 'It'} ${text ? 'has only a few words of explanation' : 'came without an explanation'}.`);
       const picks = fx.some((e) => ['options', 'spells', 'skillChoice', 'abilityChoice', 'toolChoice', 'langChoice', 'expertise'].includes(e.t));
       if (!picks && /\b(?:choose|learn|select|pick|know)\b[^.;:]{0,60}\b(?:one|two|three|four|five|six|\d+)\b[^.;:]{0,60}\b(?:options?|maneuvers?|techniques?|disciplines?|runes?|infusions?|invocations?|shots?|totems?|boons?|tricks?|arts?|styles?|forms?|following)\b/i.test(text)) gaps.push(`${label ? label + ' lets' : 'It lets'} the player choose from a list, but the list didn’t come with it.`);
+      else if (!picks && !anyOptions && /\b(?:use|using|fuel|fuels|power|perform|with)\b (?:a|an|one|any|these|those|your|the|each)\b[^.;:,]{0,30}\b(?:maneuver|technique|discipline|rune|infusion|invocation|shot|trick)s?\b/i.test(text)) gaps.push(`${label || 'It'} is used with options to choose from, but they didn’t come with it.`);
       if (!fx.some((e) => e.t === 'resource') && !ft.costRes && /\b(?:regain|recover|get (?:them |it |all |one )?back)\b[^.]{0,60}\b(?:expended|spent|used|uses?|dice|points|charges|when you finish)\b/i.test(text)) gaps.push(`${label || 'It'} ${label ? 'has' : 'has'} uses that run out and come back, but no tracker for them came with it.`);
     });
     costs.forEach(([name, who]) => {

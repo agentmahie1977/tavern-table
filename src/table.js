@@ -494,23 +494,28 @@ const Table = (() => {
   }
   const dropFrom = (pk, key) => A.patch('hands', pk, { cards: { [key]: 0 } });
   // the pile isn't kept in an order anyone could peek at: each draw is made at random from what's left
-  function takeRandom(d, n) {
-    let left = leftOf(d).slice();
-    const out = [];
-    for (let i = 0; i < n; i++) {
-      if (!left.length) break;
-      const c = left[Core.rollDie(left.length) - 1];
-      out.push(c);
-      if (!d.inf) left = left.filter((x) => x !== c);
-    }
-    if (!d.inf && out.length) A.patch('decks', d.id, { left });
+  async function takeRandom(d, n) {
+    let out = [];
+    const pick = (now) => {
+      let left = leftOf(now).slice();
+      out = [];
+      for (let i = 0; i < n; i++) {
+        if (!left.length) break;
+        const c = left[Core.rollDie(left.length) - 1];
+        out.push(c);
+        if (!d.inf) left = left.filter((x) => x !== c);
+      }
+      return out.length ? { left } : null;
+    };
+    if (d.inf) pick(d);
+    else if (!(await A.swap('decks', d.id, pick))) return [];
     return out;
   }
   const say = (label, extra) => A.log(Object.assign({ kind: 'sys', who: S.me.nick || 'Someone', label }, extra || {}));
   const meN = () => S.me.nick || 'Someone';
-  function draw(d, n) {
+  async function draw(d, n) {
     if (!S.dm && !d.open) return toast('The DM deals from this deck.', 'warn'), false;
-    const got = takeRandom(d, n || 1);
+    const got = await takeRandom(d, n || 1);
     if (!got.length) return toast('That deck has run out. Shuffle the used cards back in.', 'warn'), false;
     giveTo(S.me.pk, got.map((c) => ({ k: d.id, c })));
     say(`${meN()} draws ${got.length === 1 ? 'a card' : plural(got.length, 'card')} from ${d.name}.`);
@@ -518,12 +523,21 @@ const Table = (() => {
     toast(`You drew ${got.map((c) => cardName(cardOf(d, c))).join(', ')}.`);
     return true;
   }
+  async function turnUp(d) {
+    const [c] = await takeRandom(d, 1);
+    if (!c) return toast('That deck has run out. Shuffle the used cards back in.', 'warn');
+    const card = cardOf(d, c);
+    A.log({ kind: 'card', who: Chat.speaker().who, label: `${d.name}: ${cardName(card)}`, card: cardSnap(card) });
+    used(d, [c]);
+    if (window.Sound) Sound.blip('card');
+    toast(`${cardName(card)}. It’s in the chat.`);
+  }
   function drawByName(n) {
     const list = [...S.decks.values()].filter((d) => S.dm || d.vis !== 'dm');
     const d = n ? list.find((x) => norm(x.name) === norm(n)) : list[0];
     return d ? draw(d, 1) : (toast(n ? `There’s no deck called “${n}”.` : 'There are no decks yet.', 'warn'), false);
   }
-  const used = (d, ids) => !d.inf && A.patch('decks', d.id, { disc: listOf(d.disc).concat(ids) });
+  const used = (d, ids) => !d.inf && A.swap('decks', d.id, (now) => ({ disc: listOf(now.disc).concat(ids) }));
   function playCard(x, how) {
     const d = S.decks.get(x.k);
     if (!x.card) return dropFrom(S.me.pk, x.key);
@@ -664,14 +678,16 @@ const Table = (() => {
       render: () => html`<div class="field"><span>Cards each</span><div class="stepper"><button type="button" data-act="n" data-d="-1">−</button><span class="val num">${st.n}</span><button type="button" data-act="n" data-d="1">+</button></div></div>
         <div class="field"><span>To</span><div class="chips">${[...Chat.people()].map(([p, n]) => html`<button type="button" class="chip" data-act="p" data-p="${p}" aria-pressed="${st.to.has(p)}">${n}</button>`)}</div></div>
         <div class="btn-row"><button type="button" class="btn btn-primary" data-act="go">Deal</button>${S.init.size ? html`<button type="button" class="btn" data-act="init">Deal the turn order</button>` : ''}</div>${S.init.size ? html`<p class="hint">“Deal the turn order” turns over a card for everyone in it and sorts them, highest first (playing cards: ace high, ties by suit).</p>` : ''}`,
-      act(a, b, e, redraw) {
+      async act(a, b, e, redraw) {
         const d = S.decks.get(id);
         if (!d) return Sheet.close(true);
+        if (st.busy) return;
+        st.busy = a === 'go' || a === 'init';
         if (a === 'n') st.n = Math.max(1, Math.min(20, st.n + Number(b.dataset.d)));
         if (a === 'p') st.to.has(b.dataset.p) ? st.to.delete(b.dataset.p) : st.to.add(b.dataset.p);
         if (a === 'go') {
           const to = [...st.to];
-          const got = takeRandom(d, st.n * to.length);
+          const got = await takeRandom(d, st.n * to.length);
           if (got.length < st.n * to.length) toast('The deck ran out before everyone had their cards.', 'warn');
           to.forEach((p, i) => {
             const mine = got.filter((_, k) => k % to.length === i);
@@ -683,7 +699,7 @@ const Table = (() => {
         }
         if (a === 'init') {
           const list = [...S.init.values()];
-          const got = takeRandom(d, list.length);
+          const got = await takeRandom(d, list.length);
           const worth = (cid, i) => {
             const c = cardOf(d, cid);
             const r = RANKS.indexOf(c && c.n);
@@ -831,6 +847,7 @@ const Table = (() => {
   /* ------------------------------------------------------------ shops */
   const cpOf = (coins) => Hero.COINS.reduce((a, [k, , v]) => a + Hero.cleanQty((coins || {})[k]) * v, 0);
   // pay from a purse: small coins first, change comes back in gold, silver and copper
+  const purseText = (cp) => [[Math.floor(cp / 100).toLocaleString('en-US'), 'gp', cp >= 100], [Math.floor((cp % 100) / 10), 'sp', cp % 100 >= 10], [cp % 10, 'cp', cp % 10]].filter((x) => x[2]).map((x) => x[0] + ' ' + x[1]).join(' ') || 'no coins';
   function pay(coins, price) {
     const c = {};
     Hero.COINS.forEach(([k]) => (c[k] = Hero.cleanQty((coins || {})[k])));
@@ -889,7 +906,7 @@ const Table = (() => {
         const items = listOf(x.items);
         const rate = x.sell == null ? 50 : Number(x.sell) || 0;
         return html`${x.note ? html`<div class="prose md">${K.md(x.note)}</div>` : ''}
-          ${h ? html`<p class="hint">${x.chest ? 'Taking for' : 'Buying for'} <b>${h.name}</b>${x.chest ? '' : ` · ${Hero.priceText(purse) || 'no coins'} in their purse`}</p>` : html`<p class="hint">Make or choose your hero to take things from here.</p>`}
+          ${h ? html`<p class="hint">${x.chest ? 'Taking for' : 'Buying for'} <b>${h.name}</b>${x.chest ? '' : ` · ${purseText(purse)} in their purse`}</p>` : html`<p class="hint">Make or choose your hero to take things from here.</p>`}
           <div class="list">${items.length ? items.map((it, i) => {
             const cp = itemCp(it);
             const n = it.q == null ? null : Hero.cleanQty(it.q);
@@ -910,9 +927,18 @@ const Table = (() => {
         const i = Number(b.dataset.i);
         const it = items[i];
         const save = (l) => A.patch('shops', id, { items: l });
-        const less = () => {
-          if (it.q != null) it.q = Math.max(0, Hero.cleanQty(it.q) - 1);
-          save(x.chest && it.q === 0 ? items.filter((y) => y !== it) : items);
+        // take one off the shelf; two people can reach for the last one, so the newest stock decides
+        const less = async () => {
+          if (it.q == null) return true;
+          const ok = await A.swap('shops', id, (now) => {
+            const l = Store.clone(listOf(now.items));
+            const y = it.id ? l.find((z) => z.id === it.id) : l[i];
+            if (!y || (y.q != null && Hero.cleanQty(y.q) < 1)) return null;
+            if (y.q != null) y.q = Hero.cleanQty(y.q) - 1;
+            return { items: x.chest && y.q === 0 ? l.filter((z) => z !== y) : l };
+          });
+          if (!ok) toast(`${it.n} is gone already.`, 'warn');
+          return ok;
         };
         const forHero = () => {
           const n = Object.assign({}, it, { id: Store.uid('v'), q: 1, note: it.note || '' });
@@ -922,19 +948,22 @@ const Table = (() => {
         const h = K.myHero();
         if (a === 'look' && it) return Hero.openItem(() => it, {});
         if (a === 'party' && it) {
-          A.partyAdd(Object.assign(forHero(), { by: S.me.pk }));
-          less();
-          return toast(`${it.n} goes to the party.`);
+          return less().then((ok) => {
+            if (!ok) return;
+            A.partyAdd(Object.assign(forHero(), { by: S.me.pk }));
+            toast(`${it.n} goes to the party.`);
+          });
         }
         if (a === 'buy' && it && h) {
           const cp = x.chest ? 0 : itemCp(it);
-          const c = pay(h.coins, cp);
-          if (!c) return toast('Not enough coins.', 'warn');
-          Hero.addToHero(h.id, [forHero()]);
-          if (cp) A.patchChar(h.id, { coins: c });
-          less();
-          if (window.Sound) Sound.blip('coin');
-          return say(`${h.name} ${x.chest ? 'takes' : 'buys'} ${it.n}${cp ? ' for ' + Hero.priceText(cp) : ''}.`);
+          if (!pay(h.coins, cp)) return toast('Not enough coins.', 'warn');
+          return less().then((ok) => {
+            const c = ok && pay((S.chars.get(h.id) || h).coins, cp);
+            if (!c) return;
+            Hero.addToHero(h.id, [forHero()], cp ? { coins: c } : null);
+            if (window.Sound) Sound.blip('coin');
+            say(`${h.name} ${x.chest ? 'takes' : 'buys'} ${it.n}${cp ? ' for ' + Hero.priceText(cp) : ''}.`);
+          });
         }
         if (a === 'sell' && h) {
           const inv = Store.clone(listOf(h.inv));
@@ -951,7 +980,7 @@ const Table = (() => {
           A.patchChar(h.id, { inv: s.q > 0 ? inv : inv.filter((y) => y !== s), coins });
           const back = Object.assign({}, s, { id: Store.uid('v'), q: 1, cp: itemCp(s) });
           ['eq', 'at', 'in', 'ch'].forEach((k) => delete back[k]);
-          save(items.concat([back]));
+          A.swap('shops', id, (now) => ({ items: listOf(now.items).concat([back]) }));
           if (window.Sound) Sound.blip('coin');
           return say(`${h.name} sells ${s.n} for ${Hero.priceText(cp) || 'nothing'}.`);
         }
@@ -1328,19 +1357,10 @@ const Table = (() => {
       }
       case 'cd-mine': return mineSheet(b.dataset.k);
       case 'cd-draw': return draw(S.decks.get(id), 1);
-      case 'cd-turn': {
-        const d = S.decks.get(id);
-        const [c] = takeRandom(d, 1);
-        if (!c) return toast('That deck has run out. Shuffle the used cards back in.', 'warn');
-        const card = cardOf(d, c);
-        A.log({ kind: 'card', who: Chat.speaker().who, label: `${d.name}: ${cardName(card)}`, card: cardSnap(card) });
-        used(S.decks.get(id), [c]);
-        if (window.Sound) Sound.blip('card');
-        return toast(`${cardName(card)}. It’s in the chat.`);
-      }
+      case 'cd-turn': return turnUp(S.decks.get(id));
       case 'cd-shuf': {
         const d = S.decks.get(id);
-        A.patch('decks', id, { left: leftOf(d).concat(listOf(d.disc)), disc: [] });
+        A.swap('decks', id, (now) => ({ left: leftOf(now).concat(listOf(now.disc)), disc: [] }));
         return say(`${meN()} shuffles ${d.name}.`);
       }
       case 'cd-deal': return dealSheet(id);

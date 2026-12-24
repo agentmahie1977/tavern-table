@@ -404,9 +404,10 @@ const Hero = (() => {
     if (p.q === 0) inv.splice(j, 1);
     Store.Act.patchChar(id, { inv });
   }
-  const addToHero = (id, list) => {
+  // 'more' goes in the same save, so an item and its price can't come apart
+  const addToHero = (id, list, more) => {
     const cur = S.chars.get(id);
-    if (cur) Store.Act.patchChar(id, { inv: (Array.isArray(cur.inv) ? cur.inv : []).concat(list) });
+    if (cur) Store.Act.patchChar(id, Object.assign({}, more, { inv: (Array.isArray(cur.inv) ? cur.inv : []).concat(list) }));
   };
   /* ---- everything there is to add, with its explanation */
   function browseItems(onAdd) {
@@ -1064,6 +1065,7 @@ const Hero = (() => {
     const raceBits = d.choices.filter((c) => /^(r-|rl$)/.test(String(c.key)) || (/^hb-/.test(ch.race || '') && String(c.key).startsWith(ch.race.slice(3) + 'f')) || (/^hb-/.test(ch.subrace || '') && String(c.key).startsWith(ch.subrace.slice(3) + 'f')));
     return html`<div class="card" id="sec-feat"><div class="card-title"><h3>Features and traits</h3></div>
       ${d.features.length ? html`<div class="label">Class</div>${d.features.map((f) => featureRow(ch, d, f))}` : ''}
+      ${d.snapBy ? (d.picked || []).map((x) => html`<div class="chosen"><b>${x.k}</b><div class="small">${x.n.join(', ')}</div></div>`) : ''}
       ${d.traits.length ? html`<div class="label">${d.raceName || 'Race'}</div>${d.traits.map((t) => html`<details class="fold feat" data-fold="t-${t}"><summary>${traitName(t)}</summary><div class="fold-in"><div class="prose md">${md(R.traits[t] ? R.traits[t].d : PRIVATE_TEXT)}</div></div></details>`)}${raceBits.map((c) => chosenHtml(ch, c))}` : ''}
       ${feats.length ? html`<div class="label">Feats</div>${feats.map((f) => {
         const full = S.hb.get(f.id) || f;

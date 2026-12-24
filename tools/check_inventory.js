@@ -9,7 +9,7 @@ const assert = require('assert');
   const port = 8700 + Math.floor(Math.random() * 500);
   const srv = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1', '--directory', path.join(__dirname, '..', 'docs')], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 1000));
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: (process.env.CHROMIUM_ARGS || '').split(' ').filter(Boolean) } : {});
   const errors = [];
   let fail = null;
   try {
@@ -26,7 +26,7 @@ const assert = require('assert');
     const step = (s) => console.log('ok  ' + s);
 
     // party card is on the hero list
-    const names = () => page.$$eval('#p-heroes .inv-row .title', (a) => a.map((x) => x.textContent.trim()));
+    const names = () => page.$$eval('#p-heroes .inv-row .linkish', (a) => a.map((x) => x.textContent.trim()));
     async function add(scope, name, qty, note, how) {
       await page.fill(`#${scope}Name`, name);
       if (qty) await page.fill(`#${scope}Qty`, String(qty));
@@ -44,21 +44,29 @@ const assert = require('assert');
     assert.deepStrictEqual(await names(), ['Bag of marbles']);
     assert.strictEqual(await page.inputValue('#partyName'), '');
     assert.strictEqual(await page.inputValue('#partyQty'), '1');
-    assert(await page.textContent('#p-heroes .inv-row .sub') === 'found in a cellar');
+    assert(/found in a cellar/.test(await page.textContent('#p-heroes .inv-row .sub')));
     step('party free text add');
     await add('party', 'Candle stub', 0, '', 'enter');
     assert.deepStrictEqual(await names(), ['Bag of marbles', 'Candle stub']);
     step('party Enter adds');
 
     // edit name and note in the party
-    await page.tap('#p-heroes [data-act=party-edit][data-i="0"]');
-    await page.waitForSelector('#itemEditName');
-    await page.fill('#itemEditName', 'Sack of marbles <b>');
-    await page.fill('#itemEditNote', 'shiny');
-    await page.press('#itemEditName', 'Enter');
-    await page.waitForTimeout(300);
+    const edit = async (act, i, name, note) => {
+      await page.tap(`#p-heroes [data-act=${act}][data-i="${i}"]`);
+      await page.waitForSelector('.sheet details', { state: 'attached' });
+      await page.evaluate(() => document.querySelectorAll('.sheet details').forEach((d) => (d.open = true)));
+      await page.fill('#itemEditName', name);
+      await page.press('#itemEditName', 'Tab');
+      await page.waitForTimeout(150);
+      await page.fill('#itemEditNote', note);
+      await page.press('#itemEditNote', 'Tab');
+      await page.waitForTimeout(250);
+      await page.tap('.sheet [data-close]');
+      await page.waitForTimeout(250);
+    };
+    await edit('party-open', 0, 'Sack of marbles <b>', 'shiny');
     assert.deepStrictEqual(await names(), ['Sack of marbles <b>', 'Candle stub']);
-    assert.strictEqual(await page.$eval('#p-heroes .inv-row .sub', (e) => e.textContent), 'shiny');
+    assert(/shiny/.test(await page.$eval('#p-heroes .inv-row .sub', (e) => e.textContent)));
     assert.strictEqual(await page.$$eval('#p-heroes .inv-row b', (e) => e.length), 0, 'escaped');
     step('party edit name/note');
 
@@ -80,16 +88,12 @@ const assert = require('assert');
     await page.waitForTimeout(250);
     assert.strictEqual(await page.$$eval('#p-heroes .inv-row .val', (e) => e[1].textContent), '4');
     step('hero quantity');
-    await page.tap('#p-heroes [data-act=inv-edit][data-i="1"]');
-    await page.waitForSelector('#itemEditName');
-    await page.fill('#itemEditName', 'Marbles');
-    await page.fill('#itemEditNote', '');
-    await page.tap('[data-act=item-save]');
-    await page.waitForTimeout(300);
+    await edit('inv-open', 1, 'Marbles', '');
     assert.deepStrictEqual(await names(), ['Rope, hempen (50 feet)', 'Marbles']);
-    assert.strictEqual(await page.$$eval('#p-heroes .inv-row .sub', (e) => e.length), 0, 'note cleared');
+    assert(!(await page.$$eval('#p-heroes .inv-row .sub', (e) => e.map((x) => x.textContent).join())).includes('mine'), 'note cleared');
     step('hero edit name/note');
-    await page.tap('#p-heroes [data-act=inv-move][data-i="1"]');
+    await page.tap('#p-heroes [data-act=inv-open][data-i="1"]');
+    await page.tap('.sheet [data-act=move]');
     await page.waitForTimeout(300);
     assert.deepStrictEqual(await names(), ['Rope, hempen (50 feet)']);
     await page.tap('[data-act=hero-back]');
@@ -98,7 +102,8 @@ const assert = require('assert');
     assert(pn.includes('Marbles'), 'moved to party: ' + pn);
     step('hero to party');
     const idx = pn.indexOf('Marbles');
-    await page.tap(`#p-heroes [data-act=party-move][data-i="${idx}"]`);
+    await page.tap(`#p-heroes [data-act=party-open][data-i="${idx}"]`);
+    await page.tap('.sheet [data-act=move]');
     await page.waitForTimeout(300);
     assert(!(await names()).includes('Marbles'));
     const inv = await page.evaluate(() => [...Store.S.chars.values()][0].inv.map((i) => i.n + ':' + i.q));

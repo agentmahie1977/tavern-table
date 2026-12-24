@@ -103,7 +103,7 @@ async function main() {
     const off = hbA().find((f) => f.name === 'Bought Feat');
     check('official entry saved private', off && off.vis === 'me' && off.origin === 'official', off);
     await click(A, '[data-act="hb-kind"][data-k="feat"]');
-    const rowOf = (w, name) => [...w.document.querySelectorAll('#p-homebrew .row')].find((x) => x.querySelector('.title') && x.querySelector('.title').textContent.includes(name));
+    const rowOf = (w, name) => [...w.document.querySelectorAll('#p-homebrew .row')].find((x) => [...x.querySelectorAll('.title, .linkish')].some((y) => y.textContent.includes(name)));
     check('Homebrew list: Share button on own homebrew', rowOf(A, 'Rune Touched') && rowOf(A, 'Rune Touched').querySelector('[data-act="lib-share"]'));
     check('Homebrew list: no Share button on official content', rowOf(A, 'Bought Feat') && !rowOf(A, 'Bought Feat').querySelector('[data-act="lib-share"]'));
     // forcing it through the store is refused too, and the server refuses a hand-made library doc

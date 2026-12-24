@@ -230,6 +230,12 @@ function applyWrite(t, op, user) {
     next = deepMerge(cur, op.d);
   } else return 'invalid_argument';
   if (user && !allowed(t, p, op, isChunk(p) ? null : getDoc(t, p), next, user)) return 'permission_denied';
+  // "only if these parts are still what I saw": two people drawing from one deck, or buying the last one.
+  // Checked after the permissions, so it can't be used to guess at things a person may not see.
+  if (op.t === 'upd' && op.was !== undefined) {
+    const cur = getDoc(t, p);
+    if (!isObj(op.was) || Object.keys(op.was).some((k) => !same(cur[k], op.was[k]))) return 'changed';
+  }
   const text = JSON.stringify(next);
   if (text.length > MAX_DOC) return 'invalid_argument';
   if (isChunk(p)) {
@@ -744,6 +750,7 @@ const server = http.createServer(async (req, res) => {
       const op = await readBody(req);
       const err = applyWrite(t, op, user);
       if (err === 'permission_denied') return denied();
+      if (err === 'changed') return json(res, 409, { code: 'changed' });
       return err ? json(res, 400, { code: err }) : json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && route === '/api/presence') {

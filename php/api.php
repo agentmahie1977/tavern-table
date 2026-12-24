@@ -336,6 +336,14 @@ function apply_write($cid, $op, $user) {
       $next = deep_merge($cur, $d);
     } else return 'invalid_argument';
     if ($user && !allowed($cid, $p, $op, is_chunk($p) ? null : get_doc($cid, $p), $next, $user)) return 'permission_denied';
+    // "only if these parts are still what I saw": two people drawing from one deck, or buying the last one.
+    // Checked after the permissions, so it can't be used to guess at things a person may not see.
+    $was = prop($op, 'was');
+    if ($t === 'upd' && $was !== null) {
+      $cur = get_doc($cid, $p);
+      if (!is_obj($was)) return 'changed';
+      foreach (get_object_vars($was) as $k => $v) if (!same(prop($cur, $k), $v)) return 'changed';
+    }
     $text = enc($next);
     if (strlen($text) > MAX_DOC) return 'invalid_argument';
     if (is_chunk($p)) {
@@ -1008,6 +1016,7 @@ function route() {
     $op = read_body();
     $err = apply_write($cid, $op, $user);
     if ($err === 'permission_denied') json_out(403, $denied);
+    if ($err === 'changed') json_out(409, array('code' => 'changed'));
     json_out($err ? 400 : 200, $err ? array('code' => $err) : array('ok' => true));
   }
   if ($method === 'POST' && $route === 'presence') {

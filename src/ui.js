@@ -2370,18 +2370,25 @@ const UI = (() => {
     const walk = (x) => x && typeof x === 'object' && (Array.isArray(x) ? x.forEach(walk) : (x.t === 'resource' && x.name && pools.push(String(x.name)), ['effects', 'features', 'options'].forEach((k) => walk(x[k]))));
     walk(BOOK.raws);
     walk(here);
-    const seen = new Set();
+    const seen = new Map();
     const rows = [];
     BOOK.raws.forEach((raw) => {
       const e = Core.bookEntry(raw, R, { origin: BOOK.origin, book: BOOK.title, classIds: by.class, raceIds: by.race, spellId, lists, pools });
       if (!e.kind || e.kind === 'list' || !HB_KINDS.some((k) => k[0] === e.kind)) return;
       const key = bookKey(e.kind, e.doc.name);
-      if (seen.has(key)) return; // the same entry from a later answer: the first one counts
-      seen.add(key);
       const old = have.get(key);
       const mayReplace = !!old && canEditHb(old);
       const rep = mayReplace && BOOK.rep.has(key);
-      rows.push({ key, kind: e.kind, id: BOOK.ids[key], doc: trimHb(Object.assign(hbDefault(e.kind), e.doc)), notes: e.notes, gaps: e.gaps || [], dup: !!old, mayReplace, rep, on: old ? rep : !BOOK.off.has(key) });
+      const row = { key, kind: e.kind, id: BOOK.ids[key], doc: trimHb(Object.assign(hbDefault(e.kind), e.doc)), notes: e.notes, gaps: e.gaps || [], dup: !!old, mayReplace, rep, on: old ? rep : !BOOK.off.has(key) };
+      // the same entry from two answers: the more complete one counts, and of two alike the first
+      if (seen.has(key)) {
+        const i = seen.get(key);
+        const less = row.gaps.length - rows[i].gaps.length;
+        if (less < 0 || (!less && JSON.stringify(row.doc).length > JSON.stringify(rows[i].doc).length)) rows[i] = row;
+        return;
+      }
+      seen.set(key, rows.length);
+      rows.push(row);
     });
     return rows;
   }
@@ -3102,7 +3109,7 @@ const UI = (() => {
     Sheet.open({
       title: 'People and settings',
       wide: true,
-      live: ['peers', 'me', 'chars', 'game'],
+      live: ['peers', 'me', 'chars', 'game', 'accounts'],
       render() {
         const mine = myChars();
         const seen = new Set();

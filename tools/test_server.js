@@ -223,7 +223,7 @@ async function accountsSuite() {
   check('another address is not limited', r.status === 200);
 
   // ------------------------------------------------ permissions
-  const w = (cookie, t, p, d) => go('POST', '/api/write', { cookie, body: d === undefined ? { t, p } : { t, p, d } });
+  const w = (cookie, t, p, d, more) => go('POST', '/api/write', { cookie, body: Object.assign(d === undefined ? { t, p } : { t, p, d }, more) });
   const ok = async (name, pr) => {
     const x = await pr;
     check('allowed: ' + name, x.status === 200, [x.status, x.j]);

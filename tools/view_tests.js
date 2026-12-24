@@ -43,6 +43,8 @@ module.exports = async function viewTests({ w, ok, no, check, read, snap, D, P, 
   await see('note to self', 'log/s3', (x) => x && x.text === 'note', (x) => x && x.kind === 'whisper' && !x.text);
   await ok('DM whispers to someone else', w(D, 'set', 'log/s4', { kind: 'chat', by: dana, to: ['u-someone'], text: 'psst', ts: 4 }));
   await see('someone else’s whisper', 'log/s4', none);
+  await ok('player rolls for the DM’s eyes only', w(P, 'set', 'log/s5', { kind: 'roll', by: pip, to: ['dm'], sec: 1, label: 'Stealth', rolls: [{ t: 17 }], ts: 5 }));
+  await see('own secret roll without its result', 'log/s5', (x) => x && x.sec && x.label === 'Stealth' && !x.rolls, (x) => x && x.rolls[0].t === 17);
   // journal
   await ok('DM keeps a handout hidden', w(D, 'set', 'journal/j1', { title: 'Map', body: 'secret', see: 'dm', by: dana }));
   await see('hidden handout', 'journal/j1', none);
@@ -57,6 +59,13 @@ module.exports = async function viewTests({ w, ok, no, check, read, snap, D, P, 
   await ok('player keeps own notes', w(P, 'set', 'journal/j2', { title: 'Diary', body: 'x', see: [], by: pip }));
   await see('player’s own notes', 'journal/j2', (x) => x && x.title === 'Diary');
   await no('player writes a page as someone else', w(P, 'set', 'journal/j3', { title: 'X', by: dana }));
+  // races and backgrounds can be shared like other homebrew
+  for (const kind of ['race', 'background']) {
+    await ok('player makes a ' + kind, w(P, 'set', 'homebrew/v' + kind, { kind, name: 'Made up ' + kind, by: pip }));
+    await ok('player shares it', w(P, 'set', 'library/v' + kind, { kind, name: 'Made up ' + kind, set: '', by: pip, byName: 'X', at: 1, doc: { kind, name: 'Made up ' + kind, desc: 'Mine' } }));
+    await ok('player takes it back', w(P, 'del', 'library/v' + kind));
+    await ok('player deletes it', w(P, 'del', 'homebrew/v' + kind));
+  }
   // things on the map
   await ok('player draws on the map', w(P, 'set', 'objs/o1', { k: 'draw', ly: 'map', scene: 's1', by: pip }));
   await no('player puts something on the DM’s layer', w(P, 'set', 'objs/o2', { k: 'draw', ly: 'gm', scene: 's1', by: pip }));
@@ -88,6 +97,13 @@ module.exports = async function viewTests({ w, ok, no, check, read, snap, D, P, 
   await no('player draws from a closed deck', w(P, 'upd', 'decks/d1', { left: ['b'] }));
   await ok('DM opens the deck', w(D, 'upd', 'decks/d1', { open: 1 }));
   await ok('player draws', w(P, 'upd', 'decks/d1', { left: ['b'] }));
+  const was = (r) => r.status + ' ' + ((r.j && r.j.code) || '');
+  await ok('DM shuffles', w(D, 'upd', 'decks/d1', { left: ['a', 'b'] }));
+  await ok('player draws, seeing the newest pile', w(P, 'upd', 'decks/d1', { left: ['b'] }, { was: { left: ['a', 'b'] } }));
+  let late = await w(D, 'upd', 'decks/d1', { left: ['a'] }, { was: { left: ['a', 'b'] } });
+  check('a draw from a pile that has changed is refused', was(late) === '409 changed', was(late));
+  late = await w(P, 'upd', 'dm/n1', { body: 'x' }, { was: { body: 'guess' } });
+  check('that check says nothing about hidden things', late.status === 403, was(late));
   await no('player changes the cards', w(P, 'upd', 'decks/d1', { cards: [] }));
   await ok('player keeps a hand', w(P, 'set', 'hands/' + pip, { owner: pip, cards: { k1: { k: 'd1', c: 'a' } } }));
   await ok('DM keeps a hand', w(D, 'set', 'hands/' + dana, { owner: dana, cards: { q1: { k: 'd1', c: 'b' }, q2: 0 } }));

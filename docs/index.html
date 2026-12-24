@@ -1734,7 +1734,7 @@ const Core = (() => {
       if (e.swap) ch.swap = txt(e.swap, 200);
       if (e.cl) ch.cl = e.cl;
       choices.push(ch);
-      const chosen = (Array.isArray(picks[e.key]) ? picks[e.key] : []).filter((id) => opts.some((o) => String(o.id) === id)).slice(0, n);
+      const chosen = ch.got = (Array.isArray(picks[e.key]) ? picks[e.key] : []).filter((id) => opts.some((o) => String(o.id) === id)).slice(0, n);
       chosen.forEach((id) => {
         const o = opts.find((x) => String(x.id) === id);
         const k = cost(o);
@@ -2462,6 +2462,8 @@ const Core = (() => {
     return {
       level, pb, scores, mods, saves, skills, passive, passives, init, speed, speeds, hpMax, ac, acNote, cast, casts, attacks, breath,
       raceName: c.subrace && own(R.subraces, c.subrace) ? R.subraces[c.subrace].n : race ? race.n : '', bgName: c.background === 'custom' ? txt(c.bgOwn && c.bgOwn.n, 60) || 'Custom background' : own(R.backgrounds, c.background) ? R.backgrounds[c.background].n : '',
+      // the names of options chosen from book content, for people who can't see the entry itself
+      picked: choices.filter((x) => x.kind === 'options' && x.got && x.got.length).map((x) => ({ k: x.label, n: x.got.map((id) => (x.options.find((o) => o.id === id) || {}).name).filter(Boolean) })).filter((x) => x.n.length),
       traitNames: Object.fromEntries(traits.map((t) => [t, R.traits[t] ? R.traits[t].n : t])),
       features, traits, resources, classSpecific, hitDice: hdPools.map((p) => p.n + 'd' + p.d).join(' + '), hdPools, hd, sub, cls, race, joat, halfOn,
       classes: parts.map((p) => ({ key: p.key, n: p.C.n, level: p.level, sub: p.sub ? p.sub.n : '' })),
@@ -2865,7 +2867,7 @@ const Core = (() => {
   // finished numbers from the hero (ch.snap, a JSON string): names and numbers, never the entries' text.
   const SNAP_KEYS = ['level', 'pb', 'scores', 'mods', 'saves', 'skills', 'passive', 'init', 'speed', 'hpMax', 'ac', 'acNote', 'cast', 'attacks', 'breath', 'features',
     'traits', 'resources', 'classSpecific', 'hitDice', 'hd', 'joat', 'halfOn', 'critMin', 'toggles', 'granted', 'styles', 'extraAttacks', 'abilities', 'grantedCost',
-    'disciple', 'supremeHealing', 'songOfRest', 'speeds', 'passives', 'casts', 'hdPools', 'classes', 'senses', 'defenses', 'advs', 'profs', 'carry', 'armor', 'shield', 'exh', 'traitNames', 'raceName', 'bgName'];
+    'disciple', 'supremeHealing', 'songOfRest', 'speeds', 'passives', 'casts', 'hdPools', 'classes', 'senses', 'defenses', 'advs', 'profs', 'carry', 'armor', 'shield', 'exh', 'picked', 'traitNames', 'raceName', 'bgName'];
   // the parts of a hero the numbers are worked out from (not hit points, used slots, notes and the like)
   const BUILD_KEYS = ['cls', 'subclass', 'level', 'race', 'subrace', 'background', 'base', 'asi', 'raceChoice', 'raceSkills', 'bgSkills', 'skills', 'expertise', 'armor', 'shield',
     'weapons', 'feats', 'styles', 'picks', 'hpMode', 'hpManual', 'ancestry', 'acBonus', 'speedBonus', 'customRes', 'fx', 'multi', 'adj', 'over', 'exh', 'attacks', 'skillAs', 'moreTools', 'moreLangs', 'hpRolls', 'raceFree', 'raceAb'];
@@ -3498,6 +3500,7 @@ const Core = (() => {
     const each = kind === 'feat' || kind === 'item' ? [doc] : Array.isArray(doc.features) ? doc.features : [];
     const pools = [];
     const costs = [];
+    const anyOptions = each.some((ft) => (ft.effects || []).some((e) => e.t === 'options'));
     each.forEach((ft) => {
       const label = kind === 'feat' || kind === 'item' ? '' : `“${ft.name}”`;
       const fx = ft.effects || [];
@@ -3518,6 +3521,7 @@ const Core = (() => {
       if (text.length < min) gaps.push(`${label || 'It'} ${text ? 'has only a few words of explanation' : 'came without an explanation'}.`);
       const picks = fx.some((e) => ['options', 'spells', 'skillChoice', 'abilityChoice', 'toolChoice', 'langChoice', 'expertise'].includes(e.t));
       if (!picks && /\b(?:choose|learn|select|pick|know)\b[^.;:]{0,60}\b(?:one|two|three|four|five|six|\d+)\b[^.;:]{0,60}\b(?:options?|maneuvers?|techniques?|disciplines?|runes?|infusions?|invocations?|shots?|totems?|boons?|tricks?|arts?|styles?|forms?|following)\b/i.test(text)) gaps.push(`${label ? label + ' lets' : 'It lets'} the player choose from a list, but the list didn’t come with it.`);
+      else if (!picks && !anyOptions && /\b(?:use|using|fuel|fuels|power|perform|with)\b (?:a|an|one|any|these|those|your|the|each)\b[^.;:,]{0,30}\b(?:maneuver|technique|discipline|rune|infusion|invocation|shot|trick)s?\b/i.test(text)) gaps.push(`${label || 'It'} is used with options to choose from, but they didn’t come with it.`);
       if (!fx.some((e) => e.t === 'resource') && !ft.costRes && /\b(?:regain|recover|get (?:them |it |all |one )?back)\b[^.]{0,60}\b(?:expended|spent|used|uses?|dice|points|charges|when you finish)\b/i.test(text)) gaps.push(`${label || 'It'} ${label ? 'has' : 'has'} uses that run out and come back, but no tracker for them came with it.`);
     });
     costs.forEach(([name, who]) => {
@@ -5580,7 +5584,11 @@ const Store = (() => {
       },
       set: (path, data) => conn.post('api/write', { t: 'set', p: path, d: data }),
       upd: (path, patch) => conn.post('api/write', { t: 'upd', p: path, d: patch }),
+      // an update that only goes through while the named parts are still what this page saw
+      cas: (path, patch, was) => conn.post('api/write', { t: 'upd', p: path, d: patch, was }),
       del: (path) => conn.post('api/write', { t: 'del', p: path }),
+      // straight from the server: this page's own copy may be a moment behind
+      fresh: async (path) => ((await conn.getJson('api/doc?p=' + encodeURIComponent(path))) || {}).d || null,
       async get(path) {
         if (docs.has(path)) return docs.get(path);
         // a map piece never changes, so the browser may answer from its cache
@@ -6125,6 +6133,32 @@ const Store = (() => {
     set: (path, data) => enqueue(path, { t: 'set', d: clone(data) }),
     upd: (path, patch) => enqueue(path, { t: 'upd', d: clone(patch) }),
     del: (path) => enqueue(path, { t: 'del' }),
+    // change a document two people may be changing at once (a deck, a shop's stock): make(now) gives the change or
+    // null to leave it, and is asked again with the newest version when someone else was first. True when it's saved.
+    async swap(path, make) {
+      const [col, id] = path.split('/');
+      let cur = S[col] && S[col].get(id);
+      for (let i = 0; i < 5; i++) {
+        const d = cur ? make(cur) : null;
+        if (!d) return false;
+        if (S.readOnly || S.relay || !S.backend || !S.backend.cas || i === 4) return enqueue(path, { t: 'upd', d: clone(d) });
+        const was = {};
+        Object.keys(d).forEach((k) => (was[k] = cur[k] === undefined ? null : clone(cur[k])));
+        try {
+          await S.backend.cas(path, clone(d), was);
+          writeOk();
+          return true;
+        } catch (e) {
+          if (!e || e.code !== 'changed') return enqueue(path, { t: 'upd', d: clone(d) });
+        }
+        try {
+          cur = await S.backend.fresh(path);
+        } catch (e) {
+          await sleep(300);
+        }
+      }
+      return false;
+    },
   };
 
   /* ------------------------------------------------------------ relay */
@@ -6797,6 +6831,7 @@ const Store = (() => {
       return did;
     },
     patch: (col, id, patch) => W.upd(col + '/' + id, patch),
+    swap: (col, id, make) => W.swap(col + '/' + id, make),
     remove: (col, id) => W.del(col + '/' + id),
     // the DM's note about something ('' removes it)
     dmNote(key, patch) {
@@ -7460,7 +7495,7 @@ const Store = (() => {
   }
   // Heroes that use someone's private entries (vis "me"): the device that can see the entries saves the
   // finished numbers in the hero (ch.snap); devices that can't see them show those numbers.
-  const SNAP_V = 2;
+  const SNAP_V = 3;
   // every homebrew entry a hero's numbers depend on, as "hb-<id>"
   function hbRefs(ch) {
     const multi = (Array.isArray(ch.multi) ? ch.multi : []).filter(Boolean);
@@ -14146,18 +14181,25 @@ const UI = (() => {
     const walk = (x) => x && typeof x === 'object' && (Array.isArray(x) ? x.forEach(walk) : (x.t === 'resource' && x.name && pools.push(String(x.name)), ['effects', 'features', 'options'].forEach((k) => walk(x[k]))));
     walk(BOOK.raws);
     walk(here);
-    const seen = new Set();
+    const seen = new Map();
     const rows = [];
     BOOK.raws.forEach((raw) => {
       const e = Core.bookEntry(raw, R, { origin: BOOK.origin, book: BOOK.title, classIds: by.class, raceIds: by.race, spellId, lists, pools });
       if (!e.kind || e.kind === 'list' || !HB_KINDS.some((k) => k[0] === e.kind)) return;
       const key = bookKey(e.kind, e.doc.name);
-      if (seen.has(key)) return; // the same entry from a later answer: the first one counts
-      seen.add(key);
       const old = have.get(key);
       const mayReplace = !!old && canEditHb(old);
       const rep = mayReplace && BOOK.rep.has(key);
-      rows.push({ key, kind: e.kind, id: BOOK.ids[key], doc: trimHb(Object.assign(hbDefault(e.kind), e.doc)), notes: e.notes, gaps: e.gaps || [], dup: !!old, mayReplace, rep, on: old ? rep : !BOOK.off.has(key) });
+      const row = { key, kind: e.kind, id: BOOK.ids[key], doc: trimHb(Object.assign(hbDefault(e.kind), e.doc)), notes: e.notes, gaps: e.gaps || [], dup: !!old, mayReplace, rep, on: old ? rep : !BOOK.off.has(key) };
+      // the same entry from two answers: the more complete one counts, and of two alike the first
+      if (seen.has(key)) {
+        const i = seen.get(key);
+        const less = row.gaps.length - rows[i].gaps.length;
+        if (less < 0 || (!less && JSON.stringify(row.doc).length > JSON.stringify(rows[i].doc).length)) rows[i] = row;
+        return;
+      }
+      seen.set(key, rows.length);
+      rows.push(row);
     });
     return rows;
   }
@@ -14878,7 +14920,7 @@ const UI = (() => {
     Sheet.open({
       title: 'People and settings',
       wide: true,
-      live: ['peers', 'me', 'chars', 'game'],
+      live: ['peers', 'me', 'chars', 'game', 'accounts'],
       render() {
         const mine = myChars();
         const seen = new Set();
@@ -15654,9 +15696,10 @@ const Hero = (() => {
     if (p.q === 0) inv.splice(j, 1);
     Store.Act.patchChar(id, { inv });
   }
-  const addToHero = (id, list) => {
+  // 'more' goes in the same save, so an item and its price can't come apart
+  const addToHero = (id, list, more) => {
     const cur = S.chars.get(id);
-    if (cur) Store.Act.patchChar(id, { inv: (Array.isArray(cur.inv) ? cur.inv : []).concat(list) });
+    if (cur) Store.Act.patchChar(id, Object.assign({}, more, { inv: (Array.isArray(cur.inv) ? cur.inv : []).concat(list) }));
   };
   /* ---- everything there is to add, with its explanation */
   function browseItems(onAdd) {
@@ -16314,6 +16357,7 @@ const Hero = (() => {
     const raceBits = d.choices.filter((c) => /^(r-|rl$)/.test(String(c.key)) || (/^hb-/.test(ch.race || '') && String(c.key).startsWith(ch.race.slice(3) + 'f')) || (/^hb-/.test(ch.subrace || '') && String(c.key).startsWith(ch.subrace.slice(3) + 'f')));
     return html`<div class="card" id="sec-feat"><div class="card-title"><h3>Features and traits</h3></div>
       ${d.features.length ? html`<div class="label">Class</div>${d.features.map((f) => featureRow(ch, d, f))}` : ''}
+      ${d.snapBy ? (d.picked || []).map((x) => html`<div class="chosen"><b>${x.k}</b><div class="small">${x.n.join(', ')}</div></div>`) : ''}
       ${d.traits.length ? html`<div class="label">${d.raceName || 'Race'}</div>${d.traits.map((t) => html`<details class="fold feat" data-fold="t-${t}"><summary>${traitName(t)}</summary><div class="fold-in"><div class="prose md">${md(R.traits[t] ? R.traits[t].d : PRIVATE_TEXT)}</div></div></details>`)}${raceBits.map((c) => chosenHtml(ch, c))}` : ''}
       ${feats.length ? html`<div class="label">Feats</div>${feats.map((f) => {
         const full = S.hb.get(f.id) || f;
@@ -20187,23 +20231,28 @@ const Table = (() => {
   }
   const dropFrom = (pk, key) => A.patch('hands', pk, { cards: { [key]: 0 } });
   // the pile isn't kept in an order anyone could peek at: each draw is made at random from what's left
-  function takeRandom(d, n) {
-    let left = leftOf(d).slice();
-    const out = [];
-    for (let i = 0; i < n; i++) {
-      if (!left.length) break;
-      const c = left[Core.rollDie(left.length) - 1];
-      out.push(c);
-      if (!d.inf) left = left.filter((x) => x !== c);
-    }
-    if (!d.inf && out.length) A.patch('decks', d.id, { left });
+  async function takeRandom(d, n) {
+    let out = [];
+    const pick = (now) => {
+      let left = leftOf(now).slice();
+      out = [];
+      for (let i = 0; i < n; i++) {
+        if (!left.length) break;
+        const c = left[Core.rollDie(left.length) - 1];
+        out.push(c);
+        if (!d.inf) left = left.filter((x) => x !== c);
+      }
+      return out.length ? { left } : null;
+    };
+    if (d.inf) pick(d);
+    else if (!(await A.swap('decks', d.id, pick))) return [];
     return out;
   }
   const say = (label, extra) => A.log(Object.assign({ kind: 'sys', who: S.me.nick || 'Someone', label }, extra || {}));
   const meN = () => S.me.nick || 'Someone';
-  function draw(d, n) {
+  async function draw(d, n) {
     if (!S.dm && !d.open) return toast('The DM deals from this deck.', 'warn'), false;
-    const got = takeRandom(d, n || 1);
+    const got = await takeRandom(d, n || 1);
     if (!got.length) return toast('That deck has run out. Shuffle the used cards back in.', 'warn'), false;
     giveTo(S.me.pk, got.map((c) => ({ k: d.id, c })));
     say(`${meN()} draws ${got.length === 1 ? 'a card' : plural(got.length, 'card')} from ${d.name}.`);
@@ -20211,12 +20260,21 @@ const Table = (() => {
     toast(`You drew ${got.map((c) => cardName(cardOf(d, c))).join(', ')}.`);
     return true;
   }
+  async function turnUp(d) {
+    const [c] = await takeRandom(d, 1);
+    if (!c) return toast('That deck has run out. Shuffle the used cards back in.', 'warn');
+    const card = cardOf(d, c);
+    A.log({ kind: 'card', who: Chat.speaker().who, label: `${d.name}: ${cardName(card)}`, card: cardSnap(card) });
+    used(d, [c]);
+    if (window.Sound) Sound.blip('card');
+    toast(`${cardName(card)}. It’s in the chat.`);
+  }
   function drawByName(n) {
     const list = [...S.decks.values()].filter((d) => S.dm || d.vis !== 'dm');
     const d = n ? list.find((x) => norm(x.name) === norm(n)) : list[0];
     return d ? draw(d, 1) : (toast(n ? `There’s no deck called “${n}”.` : 'There are no decks yet.', 'warn'), false);
   }
-  const used = (d, ids) => !d.inf && A.patch('decks', d.id, { disc: listOf(d.disc).concat(ids) });
+  const used = (d, ids) => !d.inf && A.swap('decks', d.id, (now) => ({ disc: listOf(now.disc).concat(ids) }));
   function playCard(x, how) {
     const d = S.decks.get(x.k);
     if (!x.card) return dropFrom(S.me.pk, x.key);
@@ -20357,14 +20415,16 @@ const Table = (() => {
       render: () => html`<div class="field"><span>Cards each</span><div class="stepper"><button type="button" data-act="n" data-d="-1">−</button><span class="val num">${st.n}</span><button type="button" data-act="n" data-d="1">+</button></div></div>
         <div class="field"><span>To</span><div class="chips">${[...Chat.people()].map(([p, n]) => html`<button type="button" class="chip" data-act="p" data-p="${p}" aria-pressed="${st.to.has(p)}">${n}</button>`)}</div></div>
         <div class="btn-row"><button type="button" class="btn btn-primary" data-act="go">Deal</button>${S.init.size ? html`<button type="button" class="btn" data-act="init">Deal the turn order</button>` : ''}</div>${S.init.size ? html`<p class="hint">“Deal the turn order” turns over a card for everyone in it and sorts them, highest first (playing cards: ace high, ties by suit).</p>` : ''}`,
-      act(a, b, e, redraw) {
+      async act(a, b, e, redraw) {
         const d = S.decks.get(id);
         if (!d) return Sheet.close(true);
+        if (st.busy) return;
+        st.busy = a === 'go' || a === 'init';
         if (a === 'n') st.n = Math.max(1, Math.min(20, st.n + Number(b.dataset.d)));
         if (a === 'p') st.to.has(b.dataset.p) ? st.to.delete(b.dataset.p) : st.to.add(b.dataset.p);
         if (a === 'go') {
           const to = [...st.to];
-          const got = takeRandom(d, st.n * to.length);
+          const got = await takeRandom(d, st.n * to.length);
           if (got.length < st.n * to.length) toast('The deck ran out before everyone had their cards.', 'warn');
           to.forEach((p, i) => {
             const mine = got.filter((_, k) => k % to.length === i);
@@ -20376,7 +20436,7 @@ const Table = (() => {
         }
         if (a === 'init') {
           const list = [...S.init.values()];
-          const got = takeRandom(d, list.length);
+          const got = await takeRandom(d, list.length);
           const worth = (cid, i) => {
             const c = cardOf(d, cid);
             const r = RANKS.indexOf(c && c.n);
@@ -20524,6 +20584,7 @@ const Table = (() => {
   /* ------------------------------------------------------------ shops */
   const cpOf = (coins) => Hero.COINS.reduce((a, [k, , v]) => a + Hero.cleanQty((coins || {})[k]) * v, 0);
   // pay from a purse: small coins first, change comes back in gold, silver and copper
+  const purseText = (cp) => [[Math.floor(cp / 100).toLocaleString('en-US'), 'gp', cp >= 100], [Math.floor((cp % 100) / 10), 'sp', cp % 100 >= 10], [cp % 10, 'cp', cp % 10]].filter((x) => x[2]).map((x) => x[0] + ' ' + x[1]).join(' ') || 'no coins';
   function pay(coins, price) {
     const c = {};
     Hero.COINS.forEach(([k]) => (c[k] = Hero.cleanQty((coins || {})[k])));
@@ -20582,7 +20643,7 @@ const Table = (() => {
         const items = listOf(x.items);
         const rate = x.sell == null ? 50 : Number(x.sell) || 0;
         return html`${x.note ? html`<div class="prose md">${K.md(x.note)}</div>` : ''}
-          ${h ? html`<p class="hint">${x.chest ? 'Taking for' : 'Buying for'} <b>${h.name}</b>${x.chest ? '' : ` · ${Hero.priceText(purse) || 'no coins'} in their purse`}</p>` : html`<p class="hint">Make or choose your hero to take things from here.</p>`}
+          ${h ? html`<p class="hint">${x.chest ? 'Taking for' : 'Buying for'} <b>${h.name}</b>${x.chest ? '' : ` · ${purseText(purse)} in their purse`}</p>` : html`<p class="hint">Make or choose your hero to take things from here.</p>`}
           <div class="list">${items.length ? items.map((it, i) => {
             const cp = itemCp(it);
             const n = it.q == null ? null : Hero.cleanQty(it.q);
@@ -20603,9 +20664,18 @@ const Table = (() => {
         const i = Number(b.dataset.i);
         const it = items[i];
         const save = (l) => A.patch('shops', id, { items: l });
-        const less = () => {
-          if (it.q != null) it.q = Math.max(0, Hero.cleanQty(it.q) - 1);
-          save(x.chest && it.q === 0 ? items.filter((y) => y !== it) : items);
+        // take one off the shelf; two people can reach for the last one, so the newest stock decides
+        const less = async () => {
+          if (it.q == null) return true;
+          const ok = await A.swap('shops', id, (now) => {
+            const l = Store.clone(listOf(now.items));
+            const y = it.id ? l.find((z) => z.id === it.id) : l[i];
+            if (!y || (y.q != null && Hero.cleanQty(y.q) < 1)) return null;
+            if (y.q != null) y.q = Hero.cleanQty(y.q) - 1;
+            return { items: x.chest && y.q === 0 ? l.filter((z) => z !== y) : l };
+          });
+          if (!ok) toast(`${it.n} is gone already.`, 'warn');
+          return ok;
         };
         const forHero = () => {
           const n = Object.assign({}, it, { id: Store.uid('v'), q: 1, note: it.note || '' });
@@ -20615,19 +20685,22 @@ const Table = (() => {
         const h = K.myHero();
         if (a === 'look' && it) return Hero.openItem(() => it, {});
         if (a === 'party' && it) {
-          A.partyAdd(Object.assign(forHero(), { by: S.me.pk }));
-          less();
-          return toast(`${it.n} goes to the party.`);
+          return less().then((ok) => {
+            if (!ok) return;
+            A.partyAdd(Object.assign(forHero(), { by: S.me.pk }));
+            toast(`${it.n} goes to the party.`);
+          });
         }
         if (a === 'buy' && it && h) {
           const cp = x.chest ? 0 : itemCp(it);
-          const c = pay(h.coins, cp);
-          if (!c) return toast('Not enough coins.', 'warn');
-          Hero.addToHero(h.id, [forHero()]);
-          if (cp) A.patchChar(h.id, { coins: c });
-          less();
-          if (window.Sound) Sound.blip('coin');
-          return say(`${h.name} ${x.chest ? 'takes' : 'buys'} ${it.n}${cp ? ' for ' + Hero.priceText(cp) : ''}.`);
+          if (!pay(h.coins, cp)) return toast('Not enough coins.', 'warn');
+          return less().then((ok) => {
+            const c = ok && pay((S.chars.get(h.id) || h).coins, cp);
+            if (!c) return;
+            Hero.addToHero(h.id, [forHero()], cp ? { coins: c } : null);
+            if (window.Sound) Sound.blip('coin');
+            say(`${h.name} ${x.chest ? 'takes' : 'buys'} ${it.n}${cp ? ' for ' + Hero.priceText(cp) : ''}.`);
+          });
         }
         if (a === 'sell' && h) {
           const inv = Store.clone(listOf(h.inv));
@@ -20644,7 +20717,7 @@ const Table = (() => {
           A.patchChar(h.id, { inv: s.q > 0 ? inv : inv.filter((y) => y !== s), coins });
           const back = Object.assign({}, s, { id: Store.uid('v'), q: 1, cp: itemCp(s) });
           ['eq', 'at', 'in', 'ch'].forEach((k) => delete back[k]);
-          save(items.concat([back]));
+          A.swap('shops', id, (now) => ({ items: listOf(now.items).concat([back]) }));
           if (window.Sound) Sound.blip('coin');
           return say(`${h.name} sells ${s.n} for ${Hero.priceText(cp) || 'nothing'}.`);
         }
@@ -21021,19 +21094,10 @@ const Table = (() => {
       }
       case 'cd-mine': return mineSheet(b.dataset.k);
       case 'cd-draw': return draw(S.decks.get(id), 1);
-      case 'cd-turn': {
-        const d = S.decks.get(id);
-        const [c] = takeRandom(d, 1);
-        if (!c) return toast('That deck has run out. Shuffle the used cards back in.', 'warn');
-        const card = cardOf(d, c);
-        A.log({ kind: 'card', who: Chat.speaker().who, label: `${d.name}: ${cardName(card)}`, card: cardSnap(card) });
-        used(S.decks.get(id), [c]);
-        if (window.Sound) Sound.blip('card');
-        return toast(`${cardName(card)}. It’s in the chat.`);
-      }
+      case 'cd-turn': return turnUp(S.decks.get(id));
       case 'cd-shuf': {
         const d = S.decks.get(id);
-        A.patch('decks', id, { left: leftOf(d).concat(listOf(d.disc)), disc: [] });
+        A.swap('decks', id, (now) => ({ left: leftOf(now).concat(listOf(now.disc)), disc: [] }));
         return say(`${meN()} shuffles ${d.name}.`);
       }
       case 'cd-deal': return dealSheet(id);

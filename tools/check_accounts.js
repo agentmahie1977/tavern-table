@@ -53,7 +53,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await new Promise((res) => srv.stdout.on('data', (d) => String(d).includes('running') && res()));
   }
   const URL = `http://localhost:${PORT}/`;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH, args: (process.env.CHROMIUM_ARGS || '').split(' ').filter(Boolean) } : {});
   const open = async (label) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 780 } });
     const p = await ctx.newPage();

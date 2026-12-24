@@ -783,7 +783,11 @@ const Store = (() => {
       },
       set: (path, data) => conn.post('api/write', { t: 'set', p: path, d: data }),
       upd: (path, patch) => conn.post('api/write', { t: 'upd', p: path, d: patch }),
+      // an update that only goes through while the named parts are still what this page saw
+      cas: (path, patch, was) => conn.post('api/write', { t: 'upd', p: path, d: patch, was }),
       del: (path) => conn.post('api/write', { t: 'del', p: path }),
+      // straight from the server: this page's own copy may be a moment behind
+      fresh: async (path) => ((await conn.getJson('api/doc?p=' + encodeURIComponent(path))) || {}).d || null,
       async get(path) {
         if (docs.has(path)) return docs.get(path);
         // a map piece never changes, so the browser may answer from its cache
@@ -1328,6 +1332,32 @@ const Store = (() => {
     set: (path, data) => enqueue(path, { t: 'set', d: clone(data) }),
     upd: (path, patch) => enqueue(path, { t: 'upd', d: clone(patch) }),
     del: (path) => enqueue(path, { t: 'del' }),
+    // change a document two people may be changing at once (a deck, a shop's stock): make(now) gives the change or
+    // null to leave it, and is asked again with the newest version when someone else was first. True when it's saved.
+    async swap(path, make) {
+      const [col, id] = path.split('/');
+      let cur = S[col] && S[col].get(id);
+      for (let i = 0; i < 5; i++) {
+        const d = cur ? make(cur) : null;
+        if (!d) return false;
+        if (S.readOnly || S.relay || !S.backend || !S.backend.cas || i === 4) return enqueue(path, { t: 'upd', d: clone(d) });
+        const was = {};
+        Object.keys(d).forEach((k) => (was[k] = cur[k] === undefined ? null : clone(cur[k])));
+        try {
+          await S.backend.cas(path, clone(d), was);
+          writeOk();
+          return true;
+        } catch (e) {
+          if (!e || e.code !== 'changed') return enqueue(path, { t: 'upd', d: clone(d) });
+        }
+        try {
+          cur = await S.backend.fresh(path);
+        } catch (e) {
+          await sleep(300);
+        }
+      }
+      return false;
+    },
   };
 
   /* ------------------------------------------------------------ relay */
@@ -2000,6 +2030,7 @@ const Store = (() => {
       return did;
     },
     patch: (col, id, patch) => W.upd(col + '/' + id, patch),
+    swap: (col, id, make) => W.swap(col + '/' + id, make),
     remove: (col, id) => W.del(col + '/' + id),
     // the DM's note about something ('' removes it)
     dmNote(key, patch) {
@@ -2663,7 +2694,7 @@ const Store = (() => {
   }
   // Heroes that use someone's private entries (vis "me"): the device that can see the entries saves the
   // finished numbers in the hero (ch.snap); devices that can't see them show those numbers.
-  const SNAP_V = 2;
+  const SNAP_V = 3;
   // every homebrew entry a hero's numbers depend on, as "hb-<id>"
   function hbRefs(ch) {
     const multi = (Array.isArray(ch.multi) ? ch.multi : []).filter(Boolean);
