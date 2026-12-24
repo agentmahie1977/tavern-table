@@ -61,7 +61,7 @@ const PAGE_GZ = zlib.gzipSync(PAGE);
 const PAGE_TAG = '"' + crypto.createHash('sha1').update(PAGE).digest('hex').slice(0, 16) + '"';
 const dataGz = new Map();
 const wantsGzip = (req) => /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
-const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features']);
+const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features', 'compendium']);
 
 /* ---------------------------------------------------------- documents */
 // paths look like "tokens/t123"; map pieces ("mapchunks/...") are kept as files
@@ -82,7 +82,55 @@ const isGlobal = (p) => /^(homebrew|accounts|art|library)\//.test(p);
 // official book content someone imported (homebrew with vis "me") is theirs alone: in accounts mode
 // nobody else is sent it (others hear it as missing)
 const isPrivate = (p, d) => ACCOUNTS && !!d && d.vis === 'me' && p.startsWith('homebrew/');
-const hiddenFrom = (p, d, user) => isPrivate(p, d) && !!user && d.by !== user.id;
+// What one signed-in person may see of a document: the document, a cut-down copy, or null (they hear it as
+// missing). Without accounts everyone is trusted and sees everything. php/api.php has the same rules in view_doc().
+const inList = (l, id) => Array.isArray(l) && l.includes(id);
+function viewFor(t, p, d, user) {
+  if (!d || !ACCOUNTS || !user) return d;
+  const col = p.slice(0, p.indexOf('/'));
+  const me = user.id;
+  if (col === 'homebrew') return isPrivate(p, d) && d.by !== me ? null : d;
+  if (col === 'macros') return d.vis === 'all' || d.by === me ? d : null;
+  // whispers: the people in it. The DM hears only that there is one, so the log can still be cleared.
+  if (col === 'log' && Array.isArray(d.to) && d.by !== me && !d.to.includes(me) && !(user.dm && d.to.includes('dm'))) return user.dm ? { kind: 'whisper', ts: d.ts, by: d.by } : null;
+  if (user.dm) return d;
+  switch (col) {
+    case 'dm':
+    case 'encounters':
+    case 'files':
+      return null;
+    case 'log':
+      return d.priv && d.by !== me ? null : d;
+    case 'tokens': {
+      if (!d.hidden || d.owner === me || inList(d.ctl, me)) return d;
+      const ch = d.kind === 'pc' && typeof d.char === 'string' ? getDoc(t, 'chars/' + d.char) : null;
+      return ch && ch.owner === me ? d : null;
+    }
+    case 'init':
+      return d.hidden ? { name: 'Someone', val: d.val, dex: d.dex, ord: d.ord, ts: d.ts, kind: 'monster', hidden: 1 } : d;
+    case 'journal':
+      return d.see === 'all' || inList(d.see, me) || d.by === me ? d : null;
+    case 'objs':
+      return d.by === me || !(d.ly === 'gm' || d.hid) ? d : null;
+    case 'rolltables':
+    case 'shops':
+      return d.vis === 'all' ? d : null;
+    case 'decks':
+      return d.vis === 'dm' ? null : d;
+    case 'music':
+      return d.play && d.play.on ? d : null;
+    case 'hands':
+      return d.owner === me ? d : { owner: d.owner, n: Object.values(isObj(d.cards) ? d.cards : {}).filter(Boolean).length };
+    case 'scenes': {
+      // a secret door looks like any other wall until it's open
+      if (!Array.isArray(d.walls) || !d.walls.some((w) => Array.isArray(w) && w[4] === 's')) return d;
+      const open = isObj(d.open) ? d.open : {};
+      return Object.assign({}, d, { walls: d.walls.map((w) => (Array.isArray(w) && w[4] === 's' ? (open[w.slice(0, 4).join('_')] ? w.slice(0, 4).concat(['d']) : w.slice(0, 4)) : w)) });
+    }
+    default:
+      return d;
+  }
+}
 
 // One table per campaign: the default campaign ("main") lives in DATA_DIR itself,
 // others in DATA_DIR/campaigns/<id>/. The list of campaigns is DATA_DIR/campaigns.json.
@@ -196,6 +244,12 @@ function applyWrite(t, op, user) {
 // cur: the document now (null if missing), next: after the write (null for a delete)
 const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
 const PROFILE_KEYS = new Set(['name', 'color', 'playing']);
+const PLAYER_GAME = ['turn', 'round', 'coins']; // the parts of game/state that players change
+// every part of a document except these is the same before and after
+const sameBut = (cur, next, keys) => {
+  if (!isObj(cur) || !isObj(next)) return false;
+  return [...new Set(Object.keys(cur).concat(Object.keys(next)))].every((k) => keys.includes(k) || same(cur[k], next[k]));
+};
 function allowed(t, p, op, cur, next, user) {
   const col = p.slice(0, p.indexOf('/'));
   const id = p.slice(p.indexOf('/') + 1);
@@ -215,7 +269,9 @@ function allowed(t, p, op, cur, next, user) {
     if (dm) return true;
     // players end their turn and share party coins; the scene, combat and campaign name are the DM's
     if (p !== 'game/state' || !next) return false;
-    return ['scene', 'combat', 'cname', 'diag'].every((k) => same(cur ? cur[k] : undefined, next[k]));
+    const keys = new Set(Object.keys(cur || {}).concat(Object.keys(next)));
+    PLAYER_GAME.forEach((k) => keys.delete(k));
+    return [...keys].every((k) => same(cur ? cur[k] : undefined, next[k]));
   }
   if (col === 'library') return libraryAllowed(t, id, cur, next, user);
   if (dm) return true;
@@ -224,10 +280,45 @@ function allowed(t, p, op, cur, next, user) {
     const ch = getDoc(t, 'chars/' + cid);
     return !!ch && ch.owner === me;
   };
-  if (col === 'chars') return (!cur || cur.owner === me) && (!next || next.owner === me);
+  if (col === 'chars') {
+    // a hero the DM left for someone to take
+    if (cur && next && cur.claim && !cur.owner && next.owner === me) return true;
+    return (!cur || cur.owner === me) && (!next || next.owner === me);
+  }
+  const game = () => getDoc(t, 'game/state') || {};
   if (col === 'tokens') {
-    const mine = (d) => d.owner === me || ownsHero(d.char);
+    const mine = (d) => d.owner === me || inList(d.ctl, me) || ownsHero(d.char);
+    if (cur && next && (cur.c !== next.c || cur.r !== next.r) && game().pause) return false;
     return (!cur || mine(cur)) && (!next || mine(next));
+  }
+  if (col === 'journal') {
+    if (!cur || cur.by === me) return !next || next.by === me;
+    // someone else's page they may edit: the words, not who sees it
+    return !!next && (cur.edit === 'all' || inList(cur.edit, me)) && (cur.see === 'all' || inList(cur.see, me)) && sameBut(cur, next, ['title', 'body', 'updated']);
+  }
+  if (col === 'objs') {
+    const opts = game().opts;
+    if (next && isObj(opts) && opts.draw === 0) return false;
+    return (!cur || cur.by === me) && (!next || (next.by === me && (next.ly === 'map' || next.ly === 'tok') && ['draw', 'text', 'img', 'shape'].includes(next.k)));
+  }
+  if (col === 'macros') return (!cur || cur.by === me) && (!next || next.by === me);
+  if (col === 'decks') return !!cur && !!next && cur.vis !== 'dm' && !!cur.open && sameBut(cur, next, ['left', 'disc']);
+  if (col === 'hands') {
+    if (id === me) return !next || next.owner === me;
+    // handing a card to someone else: it can only be added
+    if (!next || next.owner !== id) return false;
+    if (!cur) return sameBut({ owner: id }, next, ['cards']);
+    if (!sameBut(cur, next, ['cards'])) return false;
+    const was = isObj(cur.cards) ? cur.cards : {};
+    return isObj(next.cards) && Object.keys(was).every((k) => same(was[k], next.cards[k]));
+  }
+  if (col === 'shops') return !!cur && !!next && cur.vis === 'all' && !!cur.open && sameBut(cur, next, ['items']);
+  if (col === 'scenes') {
+    // players open and close ordinary doors, nothing else
+    if (!cur || !next || !sameBut(cur, next, ['open'])) return false;
+    const was = isObj(cur.open) ? cur.open : {};
+    const doors = new Set((Array.isArray(cur.walls) ? cur.walls : []).filter((w) => Array.isArray(w) && w[4] === 'd').map((w) => w.slice(0, 4).join('_')));
+    return isObj(next.open) && Object.keys(next.open).every((k) => same(was[k], next.open[k]) || (doors.has(k) && [0, 1].includes(next.open[k])));
   }
   if (col === 'templates') return (!cur || cur.owner === me) && (!next || next.owner === me);
   if (col === 'log') {
@@ -235,7 +326,7 @@ function allowed(t, p, op, cur, next, user) {
     return (!cur || cur.by === me) && next.by === me;
   }
   if (col === 'homebrew') return (!cur || cur.by === me) && (!next || next.by === me);
-  // scenes, mapchunks, encounters, art and anything else: the DM's
+  // mapchunks, encounters, art, music, roll tables, DM notes and anything else: the DM's
   return false;
 }
 // The shared homebrew library (library/<id of the homebrew entry it came from>). Only the person who made the
@@ -389,9 +480,12 @@ function broadcast(t, event, data) {
   const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
   // a homebrew change reaches everyone, whatever campaign they're in
   const to = event === 'doc' && data && isGlobal(data.p) ? [...tables.values()] : [t];
-  const priv = event === 'doc' && data && isPrivate(data.p, data.d);
-  const gone = priv ? 'event: doc\ndata: ' + JSON.stringify({ p: data.p, d: null }) + '\n\n' : '';
-  to.forEach((x) => x.clients.forEach((c) => c.res.write(priv && c.uid !== data.d.by ? gone : msg)));
+  const cut = event === 'doc' && data && data.d && ACCOUNTS; // each person hears what they may see
+  to.forEach((x) => x.clients.forEach((c) => {
+    if (!cut) return c.res.write(msg);
+    const d = viewFor(t, data.p, data.d, auth.users.find((u) => u.id === c.uid) || { id: c.uid });
+    c.res.write(d === data.d ? msg : 'event: doc\ndata: ' + JSON.stringify({ p: data.p, d }) + '\n\n');
+  }));
 }
 function peersSoon(t) {
   if (t.peersTimer) return;
@@ -621,8 +715,13 @@ const server = http.createServer(async (req, res) => {
       const owner = user ? !!user.admin : isLocal(req);
       t.clients.set(peer, { res, presence: {}, t: Date.now(), owner, uid: user && user.id, sess: sess && sess.h });
       send(res, 'hello', { peer, owner });
-      const snap = Object.fromEntries([...t.docs].filter(([p]) => !isGlobal(p)));
-      table('main').docs.forEach((d, p) => isGlobal(p) && !hiddenFrom(p, d, user) && (snap[p] = pubDoc(p, d)));
+      const snap = {};
+      const put = (d, p) => {
+        const v = viewFor(t, p, d, user);
+        if (v) snap[p] = pubDoc(p, v);
+      };
+      t.docs.forEach((d, p) => !isGlobal(p) && put(d, p));
+      table('main').docs.forEach((d, p) => isGlobal(p) && put(d, p));
       send(res, 'snap', { docs: snap });
       peersSoon(t);
       req.on('close', () => {
@@ -635,7 +734,7 @@ const server = http.createServer(async (req, res) => {
       const p = url.searchParams.get('p') || '';
       if (!PATH_RE.test(p)) return json(res, 400, { code: 'invalid_argument' });
       const raw = getDoc(t, p);
-      const d = hiddenFrom(p, raw, user) ? null : pubDoc(p, raw);
+      const d = pubDoc(p, viewFor(t, p, raw, user));
       // a map piece never changes (a new upload gets a new id): the browser may keep it
       return json(res, 200, { d }, d && p.startsWith('mapchunks/') ? 'private, max-age=31536000, immutable' : 'no-store');
     }

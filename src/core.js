@@ -17,6 +17,9 @@ const Core = (() => {
   const fmtMod = (n) => (n >= 0 ? '+' : MINUS) + Math.abs(n);
   const exprMod = (n) => (n === 0 ? '' : n > 0 ? '+' + n : '-' + Math.abs(n));
 
+  // 3.5 stays 3.5, 4.000001 becomes 4
+  const trimNum = (n) => String(Math.round((Number(n) || 0) * 1000) / 1000).replace('-', MINUS);
+
   /* ------------------------------------------------------------ dice */
   let rng = null; // test hook: function(sides) -> 1..sides
   function rollDie(sides) {
@@ -1788,7 +1791,7 @@ const Core = (() => {
 
   return {
     ABILS, ABIL_NAME, ABIL_SHORT, SIZE_CELLS, STANDARD_ARRAY, POINT_COST, XP_THRESH, MINUS,
-    clamp, abMod, fmtMod, exprMod, parseDice, termsToExpr, roll, d20Expr, critExpr, avgExpr, maxExpr, cleanExpr,
+    clamp, abMod, fmtMod, exprMod, rollDie, trimNum, parseDice, termsToExpr, roll, d20Expr, critExpr, avgExpr, maxExpr, cleanExpr,
     proficiencyBonus, racialBonus, asiPoints, pointBuyCost, weaponProficient, racialSkills, backgroundSkills,
     expertiseSlots, derive, encounter, encounterMultiplier, crLabel, inTemplate, templateCorners, templateBBox,
     templateCells, tokenCells, cellsHit, distanceFt, edgePoint, CONE_HALF,

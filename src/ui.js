@@ -2096,7 +2096,7 @@ const UI = (() => {
         if (!tok) return;
         if (a === 'size') Store.Act.patchToken(tok.id, { size: Number(b.dataset.s) });
         else if (a === 'color') Store.Act.patchToken(tok.id, { color: b.dataset.c });
-        else if (a === 'hide') Store.Act.patchToken(tok.id, { hidden: tok.hidden ? 0 : 1 });
+        else if (a === 'hide') Store.Act.hideToken(tok.id, !tok.hidden);
         else if (a === 'img-clear' && tok.mon) Store.W.del('art/' + tok.mon);
         else if (a === 'dup') {
           const spot = Board.freeSpot(tok.size);
@@ -2558,7 +2558,7 @@ const UI = (() => {
   function initOrder(visibleOnly) {
     let list = [...S.init.values()];
     if (visibleOnly && !S.dm) list = list.filter((e) => !e.hidden && !(e.tok && S.tokens.get(e.tok) && S.tokens.get(e.tok).hidden));
-    return list.sort((a, b) => (Number(b.val) || 0) - (Number(a.val) || 0) || (Number(b.dex) || 0) - (Number(a.dex) || 0) || String(a.name).localeCompare(String(b.name)) || (a.id < b.id ? -1 : 1));
+    return list.sort((a, b) => (Number(b.val) || 0) - (Number(a.val) || 0) || (Number(b.dex) || 0) - (Number(a.dex) || 0) || (Number(a.ts) || 0) - (Number(b.ts) || 0) || (a.id < b.id ? -1 : 1));
   }
   function initVisual(e) {
     const t = e.tok && S.tokens.get(e.tok);

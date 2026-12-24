@@ -43,6 +43,17 @@ const Store = (() => {
     party: new Map(), // party inventory items
     accounts: new Map(), // name + PIN accounts
     art: new Map(), // pictures for monsters, by monster id
+    journal: new Map(), // handouts, notes and pages
+    dmdocs: new Map(), // the DM's own notes: j-<page>, t-<token>, o-<object>, s-<scene>
+    objs: new Map(), // drawings, pictures, text, lights, pins, traps on the maps
+    macros: new Map(),
+    rolltables: new Map(),
+    decks: new Map(),
+    hands: new Map(), // cards held, by person
+    music: new Map(),
+    files: new Map(), // the art library
+    shops: new Map(),
+    view: null, // the scene only this DM is looking at (null: what the table sees)
     log: [],
     peers: [],
     maps: new Map(),
@@ -544,6 +555,11 @@ const Store = (() => {
     };
     };
     open();
+    // ask for everything again: what this person may see has changed (they became a DM, or stopped being one)
+    conn.resync = () => {
+      es.close();
+      open();
+    };
     conn.post = async (url, body) => {
       let r;
       try {
@@ -663,6 +679,11 @@ const Store = (() => {
       schedule(again ? 0 : nextDelay());
     }
     conn.pollNow = () => schedule(0);
+    // ask for everything again: what this person may see has changed (they became a DM, or stopped being one)
+    conn.resync = () => {
+      seq = 0;
+      schedule(0);
+    };
     document.addEventListener('visibilitychange', () => !document.hidden && schedule(0));
     // someone touching this page wants it fresh: ask now if the next poll is a while off
     const wake = () => {
@@ -1307,7 +1328,7 @@ const Store = (() => {
   };
 
   /* ------------------------------------------------------------ relay */
-  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art|library)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
+  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art|library|journal|objs|macros|decks|hands|shops)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
   const RELAY_MAX = 2300;
   const relay = { seq: 0, ops: [], wait: [] };
   const RELAY_QUEUE = 3000;
@@ -1470,6 +1491,8 @@ const Store = (() => {
     return m;
   }
   let logSeen = null;
+  // added after the first version: nothing waits for these before the table opens. [collection, key and event]
+  const EXTRA_COLS = [['journal', 'journal'], ['dm', 'dmdocs'], ['objs', 'objs'], ['macros', 'macros'], ['rolltables', 'rolltables'], ['decks', 'decks'], ['hands', 'hands'], ['music', 'music'], ['files', 'files'], ['shops', 'shops']];
   function subscribeAll() {
     const B = S.backend;
     const err = (name) => (e) => {
@@ -1513,6 +1536,7 @@ const Store = (() => {
     col('library', 'lib', 'library');
     col('accounts', 'accounts', 'accounts');
     col('art', 'art', 'art');
+    EXTRA_COLS.forEach(([path, key]) => col(path, key, key));
     B.watchCol('log', { orderBy: 'ts', dir: 'desc', limit: 80 }, (rows, meta) => {
       const list = rows.map((r) => Object.assign({}, r.raw, { id: r.id })).reverse();
       const fresh = [];
@@ -1796,9 +1820,41 @@ const Store = (() => {
     return { mapId, chunks: n };
   }
 
+  // Any file (pictures, sounds) is kept in pieces like a map: returns { mapId, chunks, mime, size }
+  async function storeBlob(blob, onProgress, mime) {
+    const r = await storeMapImage({ blob }, onProgress);
+    return { mapId: r.mapId, chunks: r.chunks, mime: mime || blob.type || 'application/octet-stream', size: blob.size };
+  }
+  function dropBlob(ref) {
+    if (ref && ref.mapId) for (let i = 0; i < (ref.chunks || 0); i++) W.del('mapchunks/' + ref.mapId + '_' + i);
+  }
+  // a picture for a sticker, handout or token: small enough to load fast, see-through parts kept
+  async function preparePicture(file, maxSide, limit) {
+    const img = await loadImage(file);
+    const w0 = img.naturalWidth || 512;
+    const h0 = img.naturalHeight || 512;
+    if (file.size <= limit && Math.max(w0, h0) <= maxSide && /^image\/(png|jpeg|webp|gif)$/.test(file.type)) return { blob: file, w: w0, h: h0, mime: file.type };
+    for (const [k, q] of [[1, 0.88], [0.8, 0.8], [0.6, 0.75], [0.45, 0.7], [0.3, 0.65]]) {
+      const sc = Math.min(1, (maxSide * k) / Math.max(w0, h0));
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(w0 * sc));
+      cv.height = Math.max(1, Math.round(h0 * sc));
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      let blob = await canvasBlob(cv, 'image/webp', q);
+      // browsers that can't write WebP hand back a PNG
+      if (blob && blob.type !== 'image/webp' && blob.size > limit) blob = await canvasBlob(cv, 'image/jpeg', q);
+      if (blob && blob.size <= limit) return { blob, w: cv.width, h: cv.height, mime: blob.type };
+    }
+    throw new Error('That picture is too large even after shrinking it. Try a smaller file.');
+  }
+
   /* --------------------------------------------------------- actions */
   const VIRTUAL_SCENE = { id: 'main', name: 'Blank grid', cols: 30, rows: 20, grid: { size: 70, ox: 0, oy: 0, show: true, color: '#e9e2cf', alpha: 0.16 }, virtual: true };
   function activeScene() {
+    // a DM may look at another scene on their own; a player may be sent to a different one than the rest (split party)
+    if (S.dm && S.view && S.scenes.has(S.view)) return S.scenes.get(S.view);
+    const apart = !S.dm && isObj(S.game.split) ? S.game.split[S.me.pk] : null;
+    if (apart && S.scenes.has(apart)) return S.scenes.get(apart);
     const id = S.game.scene;
     if (id && S.scenes.has(id)) return S.scenes.get(id);
     if (S.scenes.size) {
@@ -1818,6 +1874,10 @@ const Store = (() => {
     }
     if (!S.game.scene) setGame({ scene: sc.id });
     return sc.id;
+  }
+  function setView(id) {
+    S.view = id && id !== S.game.scene ? id : null;
+    emit('game');
   }
   function setGame(patch) {
     S.game = Object.assign({}, S.game, patch);
@@ -1864,6 +1924,9 @@ const Store = (() => {
       if (!sc) return;
       for (const t of S.tokens.values()) if (t.scene === id) Act.removeToken(t.id); // also drops their initiative entries
       for (const t of S.tpls.values()) if (t.scene === id) W.del('templates/' + t.id);
+      for (const o of S.objs.values()) if (o.scene === id) Act.removeObj(o.id);
+      if (S.dmdocs.has('s-' + id)) W.del('dm/s-' + id);
+      if (S.view === id) S.view = null;
       if (sc.mapId) for (let i = 0; i < (sc.chunks || 0); i++) W.del('mapchunks/' + sc.mapId + '_' + i);
       await W.del('scenes/' + id);
       if (S.game.scene === id) {
@@ -1881,12 +1944,42 @@ const Store = (() => {
     patchToken: (id, patch) => W.upd('tokens/' + id, patch),
     removeToken(id) {
       W.del('tokens/' + id);
+      if (S.dm && S.dmdocs.has('t-' + id)) W.del('dm/t-' + id);
       for (const e of S.init.values()) if (e.tok === id) W.del('init/' + e.id);
     },
     addTemplate(doc) {
       const id = uid('a');
       W.set('templates/' + id, doc);
       return id;
+    },
+    // things on the map that aren't tokens
+    addObj(doc) {
+      const id = uid('o');
+      W.set('objs/' + id, Object.assign({ by: S.me.pk, ts: Date.now() }, doc));
+      return id;
+    },
+    patchObj: (id, patch) => W.upd('objs/' + id, patch),
+    removeObj(id) {
+      W.del('objs/' + id);
+      if (S.dm && S.dmdocs.has('o-' + id)) W.del('dm/o-' + id);
+    },
+    // hiding or showing a token takes its place in the turn order along
+    hideToken(id, on) {
+      W.upd('tokens/' + id, { hidden: on ? 1 : 0 });
+      for (const e of S.init.values()) if (e.tok === id && !!e.hidden !== !!on) W.upd('init/' + e.id, { hidden: on ? 1 : 0 });
+    },
+    // one document in one of the newer collections; id null makes a new one
+    put(col, id, doc) {
+      const did = id || uid(col[0]);
+      W.set(col + '/' + did, Object.assign({ by: S.me.pk, ts: Date.now() }, doc, { updated: Date.now() }));
+      return did;
+    },
+    patch: (col, id, patch) => W.upd(col + '/' + id, patch),
+    remove: (col, id) => W.del(col + '/' + id),
+    // the DM's note about something ('' removes it)
+    dmNote(key, patch) {
+      if (S.dmdocs.has(key)) return W.upd('dm/' + key, patch);
+      return W.set('dm/' + key, Object.assign({ by: S.me.pk }, patch));
     },
     patchTemplate: (id, patch) => W.upd('templates/' + id, patch),
     removeTemplate: (id) => W.del('templates/' + id),
@@ -2326,6 +2419,7 @@ const Store = (() => {
       S.dm = !!a.dm;
       LS.set('tt.role', S.dm ? 'dm' : 'player');
       changed = true;
+      if (S.accountsMode && S.loaded && S.conn && S.conn.resync) S.conn.resync();
     }
     const pl = a.playing && a.playing[S.camp];
     if (pl && pl !== S.myChar && S.chars.has(pl)) {
@@ -2343,7 +2437,7 @@ const Store = (() => {
 
   /* ------------------------------------------------- backup / restore */
   // One file with the whole table: every campaign's documents (map pieces too) plus accounts and homebrew.
-  const CAMP_COLS = ['game', 'scenes', 'tokens', 'templates', 'chars', 'init', 'encounters', 'log', 'party', 'mapchunks'];
+  const CAMP_COLS = ['game', 'scenes', 'tokens', 'templates', 'chars', 'init', 'encounters', 'log', 'party', 'mapchunks'].concat(EXTRA_COLS.map((x) => x[0]));
   function idbAll(name, write) {
     return new Promise((res) => {
       let rq;
@@ -2612,7 +2706,8 @@ const Store = (() => {
   }
 
   return {
-    S, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, boot, clone, deepMerge, colorFor, PALETTE,
+    S, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, setView, boot, clone, deepMerge, colorFor, PALETTE,
+    storeBlob, dropBlob, preparePicture, blobToBase64, canvasBlob, loadImage, sleep, sizeOf,
     derived, heroHp, featsFor, missingHb, hiddenClass,
     pushPresence,
     presence: () => myPresence,

@@ -614,7 +614,7 @@ const Board = (() => {
     if (t.scene !== sceneId) {
       // only the DM moves the whole table to another scene
       if (!S.dm) return false;
-      Store.Act.setGame({ scene: t.scene });
+      Store.setView(t.scene);
     } else if (!S.dm && !sceneTokens().some((x) => x.id === id)) return false;
     const rr = tokenRectPx(t);
     centerOn(rr.x + rr.s / 2, rr.y + rr.s / 2);

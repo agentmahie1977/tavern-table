@@ -343,6 +343,15 @@ async function accountsSuite() {
     await ok('DM writes ' + col, w(D, 'set', col + '/z1', { name: 'x' }));
     await no('player deletes ' + col, w(P, 'del', col + '/z1'));
   }
+  await require('./view_tests.js')({
+    w, ok, no, check, D, P, dana, pip,
+    read: async (c, p) => (await go('GET', '/api/doc?p=' + p, { cookie: c })).j.d,
+    snap: async (c) => {
+      const ev = await sse(port, c);
+      ev.req.destroy();
+      return ev.events.snap.docs;
+    },
+  });
   r = await go('POST', '/api/campaigns', { cookie: P, body: { name: 'Pip campaign' } });
   check('denied: player makes a campaign', r.status === 403, r.j);
   r = await go('POST', '/api/campaigns', { cookie: D, body: { name: 'Second' } });
