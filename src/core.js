@@ -709,13 +709,29 @@ const Core = (() => {
   // SRD choices players make: [feature id, action type, tracker, cost, note] for each option
   const META = { careful: 1, distant: 1, empowered: 1, extended: 1, heightened: 3, quickened: 2, subtle: 1, twinned: 0 };
   const INVOCATIONS = ['agonizing-blast', 'armor-of-shadows', 'beast-speech', 'beguiling-influence', 'book-of-ancient-secrets', 'devils-sight', 'eldritch-sight', 'eldritch-spear', 'eyes-of-the-rune-keeper', 'fiendish-vigor', 'gaze-of-two-minds', 'mask-of-many-faces', 'misty-visions', 'repelling-blast', 'thief-of-five-fates', 'voice-of-the-chain-master', 'mire-the-mind', 'one-with-shadows', 'sign-of-ill-omen', 'thirsting-blade', 'bewitching-whispers', 'dreadful-word', 'sculptor-of-flesh', 'ascendant-step', 'minions-of-chaos', 'otherworldly-leap', 'whispers-of-the-grave', 'lifedrinker', 'chains-of-carceri', 'master-of-myriad-forms', 'visions-of-distant-realms', 'witch-sight'];
+  // the level, spell or pact each one asks for
+  const INVOKE_NEEDS = (() => {
+    const o = {};
+    const need = (min, req, list) => list.forEach((k) => (o[k] = Object.assign({}, min ? { min } : {}, req ? { req } : {})));
+    need(0, 'the eldritch blast cantrip', ['agonizing-blast', 'eldritch-spear', 'repelling-blast']);
+    need(0, 'Pact of the Tome', ['book-of-ancient-secrets']);
+    need(0, 'Pact of the Chain', ['voice-of-the-chain-master']);
+    need(5, '', ['mire-the-mind', 'one-with-shadows', 'sign-of-ill-omen']);
+    need(5, 'Pact of the Blade', ['thirsting-blade']);
+    need(7, '', ['bewitching-whispers', 'dreadful-word', 'sculptor-of-flesh']);
+    need(9, '', ['ascendant-step', 'minions-of-chaos', 'otherworldly-leap', 'whispers-of-the-grave']);
+    need(12, 'Pact of the Blade', ['lifedrinker']);
+    need(15, 'Pact of the Chain', ['chains-of-carceri']);
+    need(15, '', ['master-of-myriad-forms', 'visions-of-distant-realms', 'witch-sight']);
+    return o;
+  })();
   const DRAGONS = ['black---acid', 'blue---lightning', 'brass---fire', 'bronze---lightning', 'copper---acid', 'gold---fire', 'green---poison', 'red---fire', 'silver---cold', 'white---cold'];
   function srdOptionSources(c, level, cs, sub) {
     const out = [];
     const group = (id, label, n, more, opts) => out.push({ id, name: label, builtin: true, effects: [{ t: 'options', label, n, more, options: opts.map((o) => Object.assign({ srd: true }, o)) }] });
     if (c.cls === 'sorcerer' && level >= 3) group('b-metamagic', 'Metamagic', 2, '10:1, 17:1', Object.keys(META).map((k) => ({ id: 'metamagic-' + k + '-spell', act: 'other', costRes: 'sorcery', costN: META[k], note: META[k] ? 'When you cast a spell' : 'Costs sorcery points equal to the spell’s level' })));
     if (sub && sub.i === 'draconic') group('b-dragon', 'Dragon ancestor', 1, '', DRAGONS.map((k) => ({ id: 'dragon-ancestor-' + k + '-damage' })));
-    if (c.cls === 'warlock' && cs.invocations_known) group('b-invocations', 'Eldritch Invocations', cs.invocations_known, '', INVOCATIONS.map((k) => ({ id: 'eldritch-invocation-' + k })));
+    if (c.cls === 'warlock' && cs.invocations_known) group('b-invocations', 'Eldritch Invocations', cs.invocations_known, '', INVOCATIONS.map((k) => Object.assign({ id: 'eldritch-invocation-' + k }, own(INVOKE_NEEDS, k))));
     if (c.cls === 'warlock' && level >= 3) group('b-pact', 'Pact Boon', 1, '', ['chain', 'blade', 'tome'].map((k) => ({ id: 'pact-of-the-' + k })));
     if (sub && sub.i === 'hunter') {
       group('b-prey', 'Hunter’s Prey', 1, '', ['colossus-slayer', 'giant-killer', 'horde-breaker'].map((k) => ({ id: 'hunters-prey-' + k, act: k === 'giant-killer' ? 'reaction' : '' })));
@@ -1022,8 +1038,8 @@ const Core = (() => {
     /* what is worn and carried ready: from the builder, the inventory and magic items */
     const items = (feats || []).filter((f) => f && f.kind === 'item');
     const inv = (Array.isArray(c.inv) ? c.inv : []).filter((it) => it && it.eq && !it.hb && !it.fx);
-    const armorOf = (f) => (f.armorDef && typeof f.armorDef === 'object' ? { n: txt(f.name, 60), cat: ['Light', 'Medium', 'Heavy'].includes(f.armorDef.cat) ? f.armorDef.cat : 'Medium', base: int(f.armorDef.base, 5, 30), dex: f.armorDef.dex !== false, max: f.armorDef.max === '' || f.armorDef.max == null ? null : int(f.armorDef.max, 0, 10), str: int(f.armorDef.str, 0, 30) || undefined, stealth: !!f.armorDef.stealth } : own(R.armor, f.armor) || null);
-    const wornItem = items.find((f) => (f.armorDef || (f.armor && f.armor !== 'shield')) && armorOf(f));
+    const armorOf = (f) => (f.armorDef && typeof f.armorDef === 'object' && Number(f.armorDef.base) > 0 ? { n: txt(f.name, 60), cat: ['Light', 'Medium', 'Heavy'].includes(f.armorDef.cat) ? f.armorDef.cat : 'Medium', base: int(f.armorDef.base, 5, 30), dex: f.armorDef.dex !== false, max: f.armorDef.max === '' || f.armorDef.max == null ? null : int(f.armorDef.max, 0, 10), str: int(f.armorDef.str, 0, 30) || undefined, stealth: !!f.armorDef.stealth } : own(R.armor, f.armor) || null);
+    const wornItem = items.find((f) => ((f.armorDef && Number(f.armorDef.base) > 0) || (f.armor && f.armor !== 'shield')) && armorOf(f));
     const wornInv = inv.find((it) => it.g !== 'shield' && own(R.armor, it.g));
     const armor = wornItem ? Object.assign({}, armorOf(wornItem), { n: txt(wornItem.name, 60) }) : wornInv ? own(R.armor, wornInv.g) : c.armor && c.armor !== ARMORLESS ? own(R.armor, c.armor) || null : null;
     const shield = !!c.shield || inv.some((it) => it.g === 'shield') || items.some((f) => f.armor === 'shield');

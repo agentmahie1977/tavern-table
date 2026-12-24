@@ -182,11 +182,17 @@ const Builder = (() => {
     const left = x.n - have.length;
     const chip = (v, label, off) => html`<button type="button" class="chip" data-act="pick" data-k="${x.key}" data-v="${v}" data-n="${x.n}" aria-pressed="${have.includes(v)}" ${have.includes(v) || (!full && !off) ? '' : 'disabled'}>${label}</button>`;
     let body;
+    // "costs 1 superiority die", and the die itself in a roll once the hero has one
+    const cost = (o) => (o.costN ? `costs ${o.costN} ${o.costN === 1 ? { sorcery: 'sorcery point', ki: 'ki point' }[o.res] || o.res.toLowerCase().replace(/ dice$/, ' die').replace(/s$/, '') : { sorcery: 'sorcery points', ki: 'ki points' }[o.res] || o.res.toLowerCase()}` : '');
+    const rollText = (o) => {
+      const r = o.res && d.resources.find((y) => y.die && y.n.toLowerCase() === o.res.toLowerCase());
+      return o.roll.replace(/DIE/g, r ? '1' + r.die : 'the die');
+    };
     if (x.kind === 'options') {
       const lvl = x.cl ? (d.classes.find((p) => p.key === x.cl) || { level: d.level }).level : d.level;
       body = html`<div class="opts">${x.options.map((o) => {
         const low = o.min > lvl;
-        const bits = [o.min > 1 ? 'from level ' + o.min : '', o.req ? 'needs ' + o.req : '', o.costN ? `costs ${o.costN} ${/^(sorcery|ki)$/.test(o.res) ? o.res + (o.costN === 1 ? ' point' : ' points') : o.res}` : '', { action: 'action', bonus: 'bonus action', reaction: 'reaction' }[o.act], o.roll ? 'roll ' + o.roll : ''].filter(Boolean);
+        const bits = [o.min > 1 ? 'from level ' + o.min : '', o.req ? 'needs ' + o.req : '', cost(o), { action: 'action', bonus: 'bonus action', reaction: 'reaction' }[o.act], o.roll ? 'roll ' + rollText(o) : ''].filter(Boolean);
         return row({ id: x.key + '|' + o.id, act: 'pick', k: x.key, v: o.id, n: x.n, on: have.includes(o.id), off: !have.includes(o.id) && (full || low), name: Hero.optName(o), sub: bits.join(' · '), text: () => html`${md(Hero.optText(o) || 'No explanation came with this one.')}${o.effects.length ? html`<ul class="ul small">${o.effects.map((e) => html`<li>${e}</li>`)}</ul>` : ''}` });
       })}</div>${x.next ? html`<p class="hint">${plural(x.next.n - x.n, 'more', 'more')} at level ${x.next.lvl}.</p>` : ''}${x.swap ? html`<p class="hint">${x.swap}</p>` : ''}`;
     } else if (x.kind === 'skills') body = html`<div class="chips">${x.from.map((k) => chip(k, skillName(k), d.skills[k] && d.skills[k].prof && !have.includes(k)))}</div>`;

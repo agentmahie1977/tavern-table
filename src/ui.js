@@ -2135,8 +2135,8 @@ const UI = (() => {
   // The table's own feats, magic items, spells, monsters, subclasses and classes. Every field is
   // bound to a path in the draft (data-path="features.2.name"), so nested lists share one editor.
   const HB_KINDS = [
-    ['feat', 'Feats', 'feat'], ['item', 'Magic items', 'magic item'], ['spell', 'Spells', 'spell'],
-    ['monster', 'Monsters', 'monster'], ['subclass', 'Subclasses', 'subclass'], ['class', 'Classes', 'class'],
+    ['feat', 'Feats', 'feat'], ['item', 'Items', 'item'], ['spell', 'Spells', 'spell'],
+    ['monster', 'Monsters', 'monster'], ['subclass', 'Subclasses', 'subclass'], ['class', 'Classes', 'class'], ['race', 'Races', 'race'], ['background', 'Backgrounds', 'background'],
   ];
   const HB = { view: 'list', kind: 'feat', id: null, draft: null };
   const FX_LABEL = {
@@ -2145,7 +2145,9 @@ const UI = (() => {
     saveProf: 'Saving throw proficiency', skillProf: 'Skill proficiency', resource: 'Limited uses (tracker)', crit: 'Wider critical range',
     spells: 'Spells (grant or choose)', skillChoice: 'Choose skill proficiencies', expertise: 'Extra Expertise picks', extraAttack: 'Extra Attack',
     unarmored: 'Unarmored Defense', armorProf: 'Armor training', checkHalf: 'Half proficiency on ability checks',
-    options: 'Choose from options (maneuvers, totems, techniques…)',
+    options: 'Choose from options (maneuvers, totems, techniques…)', abilityChoice: 'Ability score increase of the player’s choice', abilitySet: 'Ability score becomes a set number', hp: 'Maximum hit points bonus',
+    speedType: 'Another way to move (fly, swim, climb…)', sense: 'Sense (darkvision…)', resist: 'Resistance, immunity or vulnerability', adv: 'Advantage or disadvantage', weaponProf: 'Weapon training', tool: 'Tool proficiency', toolChoice: 'Choose tool proficiencies',
+    lang: 'Language', langChoice: 'Choose languages', spellDc: 'Spell save DC bonus', skill: 'Skill check bonus', carry: 'Carries more', note: 'A reminder in words',
   };
   const FX_DEFAULT = {
     attack: { when: 'toggle', filter: 'any', hit: 0, dmg: '' }, ability: { ab: 'str', n: 1 }, ac: { n: 1 }, speed: { n: 5 }, init: { n: 1 },
@@ -2153,12 +2155,15 @@ const UI = (() => {
     resource: { name: '', max: 'pb', reset: 'long' }, crit: { min: 19 },
     spells: { mode: 'choose', count: 2, from: 'any', maxLvl: '1', ab: '', free: false, list: [] }, skillChoice: { n: 2, from: [] }, expertise: { n: 2 },
     extraAttack: { n: 1 }, unarmored: { ab: 'con' }, armorProf: { cat: 'Medium' }, checkHalf: { abs: ['str', 'dex', 'con'] },
-    options: { label: '', n: 1, more: '', options: [] },
+    options: { label: '', n: 1, more: '', res: '', options: [] }, abilityChoice: { n: 1, count: 1, from: [] }, abilitySet: { ab: 'str', n: 19 }, hp: { n: 5 },
+    speedType: { k: 'fly', n: 'walk' }, sense: { k: 'darkvision', n: 60 }, resist: { k: 'res', ty: 'fire', when: '' }, adv: { on: 'save:all', k: 'adv', when: '' }, weaponProf: { w: 'martial' }, tool: { name: '' }, toolChoice: { n: 1 },
+    lang: { name: '' }, langChoice: { n: 1 }, spellDc: { n: 1 }, skill: { sk: 'perception', n: 1 }, carry: { n: 2 }, note: { text: '' },
   };
   const ROW_DEFAULT = {
     features: () => ({ lvl: '1', name: '', desc: '', act: '', costRes: '', costN: '', roll: '', note: '', effects: [] }),
     options: () => ({ id: Store.uid('o'), name: '', desc: '', act: '', costRes: '', costN: '', roll: '', note: '', effects: [] }),
     traits: () => ({ n: '', d: '' }),
+    table: () => ({ n: '', v: '' }),
     legend: () => ({ n: '', d: '' }),
     react: () => ({ n: '', d: '' }),
     actions: () => ({ n: '', d: '', hit: '', dmg: '', dmgType: '', save: '', dc: '', saveOn: 'half', area: '', areaSize: '15' }),
@@ -2166,13 +2171,22 @@ const UI = (() => {
   function hbDefault(kind) {
     const base = { kind, name: '', desc: '' };
     switch (kind) {
-      case 'item': return Object.assign(base, { rarity: 'uncommon', attune: false, weapon: '', effects: [] });
+      case 'item': return Object.assign(base, { rarity: 'uncommon', itype: '', attune: false, attuneBy: '', weapon: '', armor: '', wt: '', cp: '', weaponDef: { dmg: '', ty: 'slashing', cat: 'Martial', rng: 'Melee', props: '', range: '', vers: '' }, armorDef: { base: '', cat: 'Medium', dex: true, max: '', str: '', stealth: false }, effects: [] });
+      case 'race': return Object.assign(base, { parent: '', speed: '30', size: 'Medium', bonus: {}, langs: 'Common', features: [] });
+      case 'background': return Object.assign(base, { skills: [], tools: '', langs: '0', gear: '', gp: '0', features: [], traits: '', ideals: '', bonds: '', flaws: '' });
       case 'spell': return Object.assign(base, { lvl: '1', school: 'Evocation', cls: [], time: '1 action', range: '60 feet', comp: 'V, S', dur: 'Instantaneous', conc: false, ritual: false, atk: '', save: '', saveOn: 'half', dmg: '', dmgType: '', dmgUp: '', grow: true, heal: '', healUp: '', area: '', areaSize: '20', areaWidth: '5', areaSelf: false, higher: '' });
       case 'monster': return Object.assign(base, { size: 'Medium', type: 'monstrosity', align: 'unaligned', ac: '12', acn: '', hp: '11', hd: '2d8+2', speed: '30 ft.', abil: ['10', '10', '10', '10', '10', '10'], cr: '1', saves: {}, senses: 'passive Perception 10', lang: '—', vul: '', res: '', imm: '', cimm: '', traits: [], actions: [], legend: [], react: [] });
-      case 'subclass': return Object.assign(base, { cls: 'fighter', features: [] });
-      case 'class': return Object.assign(base, { hd: '8', saves: ['str', 'con'], armor: ['Light'], weapons: 'simple', skillsChoose: '2', skills: [], cast: 'none', castAb: 'int', spellList: 'wizard', cantrips: '0', subLevel: '3', subLevels: '3, 7, 10, 15, 18', subName: 'Path', features: [] });
-      default: return Object.assign(base, { effects: [] });
+      case 'subclass': return Object.assign(base, { cls: 'fighter', features: [], casting: { type: '', ab: 'int', list: 'wizard', cantrips: '', known: '' }, table: [] });
+      case 'class': return Object.assign(base, { hd: '8', saves: ['str', 'con'], armor: ['Light'], weapons: 'simple', skillsChoose: '2', skills: [], cast: 'none', castAb: 'int', spellList: 'wizard', cantrips: '0', subLevel: '3', subLevels: '3, 7, 10, 15, 18', subName: 'Path', known: '', tools: '', gear: '', table: [], features: [] });
+      default: return Object.assign(base, { req: '', effects: [] });
     }
+  }
+  // an item with no weapon or armor of its own, or a subclass without spells, doesn't keep the empty form for it
+  function trimHb(doc) {
+    if (doc.weaponDef && !Core.parseDice(String(doc.weaponDef.dmg || '').replace(/\s+/g, ''))) delete doc.weaponDef;
+    if (doc.armorDef && !(Number(doc.armorDef.base) > 0)) delete doc.armorDef;
+    if (doc.casting && !doc.casting.type) delete doc.casting;
+    return doc;
   }
   // Optional starting points for classes: the usual shape of each kind of class.
   const CLASS_FRAMEWORKS = {
@@ -2208,10 +2222,14 @@ const UI = (() => {
   function fxLines(f) {
     return (f.effects || []).map(Core.describeEffect).filter(Boolean);
   }
+  // how many options (maneuvers, techniques…) an entry brings along
+  const optionTotal = (f) => [f].concat(f.features || []).reduce((n, x) => n + (Array.isArray(x.effects) ? x.effects : []).filter((e) => e && e.t === 'options').reduce((m, e) => m + (Array.isArray(e.options) ? e.options.length : 0), 0), 0);
   // one-line summary of any homebrew entry, for lists
   function hbSummary(f) {
     switch (f.kind) {
-      case 'item': return [titleCase(f.rarity || 'uncommon'), f.attune ? 'requires attunement' : '', f.weapon && D.rules && D.rules.weapons[f.weapon] ? D.rules.weapons[f.weapon].n : '', ...fxLines(f)].filter(Boolean).join(' · ');
+      case 'race': return [f.parent && D.rules && D.rules.races[f.parent] ? 'A kind of ' + D.rules.races[f.parent].n.toLowerCase() : '', Core.ABILS.filter((a) => Number((f.bonus || {})[a])).map((a) => Core.ABIL_SHORT[a] + ' ' + fmtMod(Number(f.bonus[a]))).join(', '), plural((f.features || []).length, 'trait')].filter(Boolean).join(' · ');
+      case 'background': return [(f.skills || []).map((k) => (D.rules && D.rules.skills[k] ? D.rules.skills[k].n : k)).join(', '), (f.features || [])[0] ? f.features[0].name : ''].filter(Boolean).join(' · ') || 'No skills yet';
+      case 'item': return [f.rarity === 'mundane' ? 'Ordinary' : titleCase(f.rarity || 'uncommon'), f.itype || '', f.attune ? 'requires attunement' : '', f.weapon && D.rules && D.rules.weapons[f.weapon] ? D.rules.weapons[f.weapon].n : '', ...fxLines(f)].filter(Boolean).join(' · ');
       case 'spell': {
         const sp = D.spellsById && D.spellsById.get('hb-' + f.id);
         return sp ? `${sp.lvl ? ord(sp.lvl) + '-level ' + sp.school.toLowerCase() : sp.school + ' cantrip'}${sp.dmg ? ' · ' + Object.values(sp.dmg.slot || sp.dmg.char)[0] + ' ' + sp.dmg.type.toLowerCase() : ''}${sp.area ? ` · ${sp.area.size}-ft ${sp.area.shape}` : ''}` : '';
@@ -2222,11 +2240,26 @@ const UI = (() => {
       }
       case 'subclass': {
         const C = D.rules && D.rules.classes[f.cls];
-        return `${C ? C.n : 'Class'} · ${plural((f.features || []).length, 'feature')}`;
+        return `${C ? C.n : 'Class'} · ${plural((f.features || []).length, 'feature')}${optionTotal(f) ? ' · ' + plural(optionTotal(f), 'option') + ' to choose from' : ''}`;
       }
       case 'class': return `d${f.hd || 8} hit die · ${f.cast && f.cast !== 'none' ? f.cast + ' caster' : 'no spellcasting'} · ${plural((f.features || []).length, 'feature')}`;
       default: return fxLines(f).join(' · ') || 'Description only';
     }
+  }
+  // the whole of a homebrew entry, as the sheet and builder would explain it
+  function lookHb(f) {
+    const fx = (list) => {
+      const l = (list || []).map(Core.describeEffect).filter(Boolean);
+      return l.length ? html`<ul class="ul small">${l.map((x) => html`<li>${x}</li>`)}</ul>` : '';
+    };
+    const opts = (list) => (list || []).filter((e) => e.t === 'options').map((e) => html`<div class="label">${e.label || 'Options'}</div>${(e.options || []).map((o) => html`<div class="chosen"><b>${o.name}</b>${o.min || o.req ? html` <span class="small muted">${[o.min ? 'from level ' + o.min : '', o.req ? 'needs ' + o.req : ''].filter(Boolean).join(', ')}</span>` : ''}<div class="prose md small">${md(o.desc || 'No explanation given.')}</div>${fx(o.effects)}</div>`)}`);
+    if (f.kind === 'item') return Sheet.open({ title: f.name, wide: true, render: () => Hero.itemText(f) });
+    Sheet.open({
+      title: f.name || 'Homebrew',
+      wide: true,
+      render: () => html`<p class="small muted">${bookSummary(f)}</p>${f.req ? html`<p class="small muted">Requires ${f.req}</p>` : ''}${f.desc ? html`<div class="prose md">${md(f.desc)}</div>` : ''}${fx(f.effects)}${opts(f.effects)}
+        ${(f.features || []).map((x) => html`<div class="feature"><b>${x.lvl && f.kind !== 'race' && f.kind !== 'background' ? 'Level ' + x.lvl + ': ' : ''}${x.name}</b><div class="prose md">${md(x.desc || 'No explanation given.')}</div>${fx(x.effects)}${opts(x.effects)}</div>`)}`,
+    });
   }
   function openFeat(f) {
     const lines = fxLines(f);
@@ -2255,13 +2288,26 @@ const UI = (() => {
         return html`<div class="grid2">${fSel(p('when'), 'When', [['toggle', 'Switch on the sheet'], ['always', 'Always on']])}${fSel(p('filter'), 'Applies to', Core.ATTACK_FILTERS.map((f) => [f, f === 'any' ? 'All weapon attacks' : f === 'item' ? 'This item’s own weapon' : titleCase(f) + ' attacks']))}</div>
           <div class="grid3">${fNum(p('hit'), 'To hit')}${fText(p('dmg'), 'Extra damage', '3 or 1d6', 20)}${fSel(p('dmgType'), 'Damage type', dmgOpts('Weapon’s type'))}</div>`;
       case 'ability': return html`<div class="grid2">${fSel(p('ab'), 'Ability', abOpts())}${fNum(p('n'), 'Increase')}</div>`;
-      case 'ac': case 'speed': case 'init': case 'hpPerLevel': case 'passive': return fNum(p('n'), 'Amount', e.t === 'speed' ? 5 : 1);
+      case 'ac': case 'speed': case 'init': case 'hpPerLevel': case 'passive': case 'hp': case 'spellDc': return fNum(p('n'), 'Amount', e.t === 'speed' ? 5 : 1);
       case 'save': return html`<div class="grid2">${fSel(p('ab'), 'Saving throw', [['all', 'All saves'], ...abOpts()])}${fNum(p('n'), 'Bonus')}</div>`;
       case 'saveProf': return fSel(p('ab'), 'Saving throw', abOpts());
       case 'skillProf': return fSel(p('sk'), 'Skill', Object.keys(R.skills).map((k) => [k, R.skills[k].n]));
       case 'resource':
-        return html`<div class="grid3">${fText(p('name'), 'Name', 'Uses', 40)}${fSel(p('max'), 'How many', [['pb', 'Proficiency bonus'], ...Core.ABILS.map((a) => [a, Core.ABIL_SHORT[a] + ' modifier']), ...[1, 2, 3, 4, 5].map((n) => [String(n), String(n)])])}${fSel(p('reset'), 'Comes back', RESET_OPTS)}</div>
+        return html`<div class="grid3">${fText(p('name'), 'Name', 'Uses', 40)}${fText(p('max'), 'How many', '4, or 3:4, 7:5, 15:6', 80)}${fSel(p('reset'), 'Comes back', RESET_OPTS)}</div>
+          <div class="grid2">${fText(p('die'), 'They’re dice (optional)', 'd8, or 3:d8, 10:d10', 40)}<div class="field"><span>If the hero already has this tracker</span><div class="chips">${fTog(p('join'), 'Add these to it')}</div></div></div>
+          <p class="hint">“How many” can be a number, pb (proficiency bonus), an ability like cha, a sum like level + 2, or steps by level: “3:4, 7:5” means 4 from level 3 and 5 from level 7.</p>
           ${e.reset === 'none' || e.reset === 'never' ? '' : fText(p('regain'), 'How many come back each time', 'empty = all; 1; or dice like 1d6+1', 20)}`;
+      case 'abilityChoice': return html`<div class="grid2">${fNum(p('n'), 'Increase by')}${fNum(p('count'), 'How many abilities')}</div>${fChips(p('from'), 'Only from these (none picked = any)', abOpts())}`;
+      case 'abilitySet': return html`<div class="grid2">${fSel(p('ab'), 'Ability', abOpts())}${fNum(p('n'), 'Becomes at least')}</div>`;
+      case 'speedType': return html`<div class="grid2">${fSel(p('k'), 'Moves by', Core.MOVES.map((k) => [k, { fly: 'Flying', swim: 'Swimming', climb: 'Climbing', burrow: 'Burrowing' }[k]]))}${fText(p('n'), 'Speed in feet, or “walk” for walking speed', 'walk', 10)}</div>`;
+      case 'sense': return html`<div class="grid2">${fSel(p('k'), 'Sense', Core.SENSES.map((k) => [k, titleCase(k)]))}${fNum(p('n'), 'Range (ft)', 5)}</div>`;
+      case 'resist': return html`<div class="grid3">${fSel(p('k'), 'Kind', [['res', 'Resistance to'], ['imm', 'Immunity to'], ['vul', 'Vulnerability to'], ['cond', 'Can’t get the condition']])}${fText(p('ty'), 'Damage type or condition', 'fire', 60)}${fText(p('when'), 'When (optional)', 'while raging', 80)}</div>`;
+      case 'adv': return html`<div class="grid3">${fSel(p('k'), 'Kind', [['adv', 'Advantage'], ['dis', 'Disadvantage']])}${fSel(p('on'), 'On', [['save:all', 'All saves'], ...Core.ABILS.map((a) => ['save:' + a, Core.ABIL_NAME[a] + ' saves']), ['check:all', 'All checks'], ...Core.ABILS.map((a) => ['check:' + a, Core.ABIL_NAME[a] + ' checks']), ...Object.keys(R.skills).map((k) => ['skill:' + k, R.skills[k].n]), ['init', 'Initiative'], ['attack', 'Attack rolls'], ['death', 'Death saves'], ['conc', 'Keeping concentration']])}${fText(p('when'), 'Only when (empty: always)', 'against poison', 120)}</div>`;
+      case 'weaponProf': return fSel(p('w'), 'Training with', [['simple', 'Simple weapons'], ['martial', 'Martial weapons'], ...Object.keys(R.weapons).map((k) => [k, R.weapons[k].n])]);
+      case 'tool': case 'lang': return fText(p('name'), e.t === 'tool' ? 'Tool' : 'Language', e.t === 'tool' ? 'Herbalism kit' : 'Sylvan', 60);
+      case 'toolChoice': case 'langChoice': case 'carry': return fNum(p('n'), e.t === 'carry' ? 'Times as much' : 'How many');
+      case 'skill': return html`<div class="grid2">${fSel(p('sk'), 'Skill', [['all', 'All ability checks'], ...Object.keys(R.skills).map((k) => [k, R.skills[k].n])])}${fNum(p('n'), 'Bonus')}</div>`;
+      case 'note': return fText(p('text'), 'What to remember', 'You can breathe under water', 300);
       case 'crit': return fSel(p('min'), 'Critical hit on', [['19', '19–20'], ['18', '18–20']]);
       case 'spells': {
         const lists = [['any', 'Any class’s list'], ...Object.keys(R.classes).filter((k) => R.classes[k].cast).map((k) => [k, R.classes[k].n + ' list'])];
@@ -2285,9 +2331,10 @@ const UI = (() => {
       case 'armorProf': return fSel(p('cat'), 'Training with', [['Light', 'Light armor'], ['Medium', 'Medium armor'], ['Heavy', 'Heavy armor'], ['Shield', 'Shields']]);
       case 'checkHalf': return fChips(p('abs'), 'On checks with', abOpts());
       case 'options':
-        return html`<div class="grid3">${fText(p('label'), 'What the player chooses', 'Maneuvers, Totem animal…', 60)}${fNum(p('n'), 'How many at first')}${fText(p('more'), 'More at higher levels', '7:2, 10:2, 15:2', 60)}</div>
-          <p class="hint">“7:2, 10:2” means 2 more at level 7 and 2 more at level 10. Each option can have its own effects, cost and action type.</p>
-          ${rowsEditor(p('options'), 'Options', 'Option', (q) => html`${fText(q + '.name', 'Name', '', 60)}${fArea(q + '.desc', 'Description', 'In your own words', 2000)}${useFields(q)}${fxEditor(q + '.effects')}`)}`;
+        return html`<div class="grid3">${fText(p('label'), 'What the player chooses', 'Maneuvers, Totem animal…', 60)}${fText(p('n'), 'How many, in all', '3, or 3:3, 7:5, 10:7', 80)}${fText(p('res'), 'They cost (tracker name)', 'Superiority dice', 40)}</div>
+          <div class="grid2">${fText(p('more'), 'Or: how many more, by level', '7:2, 10:2', 60)}${fText(p('swap'), 'Swapping (a note)', 'Swap one at each new level', 200)}</div>
+          <p class="hint">“3:3, 7:5” means 3 options at level 3 and 5 in all from level 7. Each option can have its own effects, cost, save and action type. In a roll, DIE means the tracker’s die.</p>
+          ${rowsEditor(p('options'), 'Options', 'Option', (q) => html`${fText(q + '.name', 'Name', '', 60)}${fArea(q + '.desc', 'Its whole explanation', 'In your own words', 6000)}<div class="grid2">${fNum(q + '.min', 'From level (empty: any)')}${fText(q + '.req', 'Needs (optional)', 'Another option, a spell…', 200)}</div>${useFields(q)}${fxEditor(q + '.effects')}`)}`;
     }
     return '';
   }
@@ -2308,24 +2355,36 @@ const UI = (() => {
   // how an ability is used: action type, cost from a tracker, a roll, a short note
   const RESET_OPTS = [['short', 'Short rest (all back on a long rest)'], ['long', 'Long rest'], ['dawn', 'At dawn'], ['never', 'Never (DM refills)'], ['none', 'No limit']];
   const USE_ACTS = [['', 'Always on (not an action)'], ['action', 'Action'], ['bonus', 'Bonus action'], ['reaction', 'Reaction'], ['other', 'Other / special']];
-  const COST_NAMES = ['Ki points', 'Sorcery points', 'Rage', 'Channel Divinity', 'Bardic Inspiration', 'Superiority dice', 'Wild Shape', 'Lay on Hands', 'Action Surge'];
+  const COST_NAMES = ['Charges', 'Ki points', 'Sorcery points', 'Rage', 'Channel Divinity', 'Bardic Inspiration', 'Superiority dice', 'Wild Shape', 'Lay on Hands', 'Action Surge'];
   const at = (p, k) => (p ? p + '.' + k : k);
   const useFields = (p) => html`<div class="use-box"><div class="label">How it’s used (optional)</div>
     <div class="grid3">${fSel(at(p, 'act'), 'Used as', USE_ACTS)}${fText(at(p, 'costRes'), 'Costs (tracker name)', 'Ki points', 40)}${fNum(at(p, 'costN'), 'How many')}</div>
-    <div class="grid2">${fText(at(p, 'roll'), 'Roll', '1d8+WIS or 2d6+LVL', 30)}${fText(at(p, 'note'), 'Short note shown under it', 'Range 60 ft, Wis save', 120)}</div>
+    <div class="grid2">${fText(at(p, 'roll'), 'Roll', '1d8+WIS or 2d6+LVL', 30)}${fText(at(p, 'note'), 'Short note shown under it', 'Range 60 ft', 120)}</div>
+    <div class="grid3">${fSel(at(p, 'save'), 'Target’s saving throw', [['', 'No save'], ...abOpts()])}${fText(at(p, 'dcAb'), 'DC uses (8 + PB + …)', 'str or dex; empty: spellcasting', 20)}${fNum(at(p, 'dc'), 'Or a fixed DC')}</div>
+    <div class="chips">${fTog(at(p, 'heal'), 'The roll heals')}</div>
     <p class="hint">The cost uses a tracker with that name: a class one (Ki points, Sorcery points, Rage…) or one you add with a “Limited uses” effect. In rolls, STR…CHA mean the ability modifier, PB proficiency bonus, LVL the hero’s level.</p></div>
     <datalist id="costNames">${COST_NAMES.map((n) => html`<option value="${n}"></option>`)}</datalist>`;
+  // a column of the class table that grows with level, shown on the sheet
+  const tableRows = () => rowsEditor('table', 'Numbers that grow with level', 'Number', (p) => html`<div class="grid2">${fText(p + '.n', 'Name', 'Sneak dice', 40)}${fText(p + '.v', 'By level', '1:1d6, 3:2d6, 5:3d6', 200)}</div>`);
   const nameDesc = (p) => html`${fText(p + '.n', 'Name', '', 60)}${fArea(p + '.d', 'Description', 'In your own words', 2000)}`;
-  const featureRow = (p) => html`<div class="grid2">${fNum(p + '.lvl', 'Level')}${fText(p + '.name', 'Name', '', 60)}</div>${fArea(p + '.desc', 'Description', 'What it does, in your own words', 3000)}${useFields(p)}${fxEditor(p + '.effects', 'Effects switch on when the hero reaches this level.')}`;
+  const featureRow = (p) => html`<div class="grid2">${fNum(p + '.lvl', 'Level')}${fText(p + '.name', 'Name', '', 60)}</div>${fArea(p + '.desc', 'Its whole explanation', 'What it does, in your own words', 8000)}${useFields(p)}${fxEditor(p + '.effects', 'Effects switch on when the hero reaches this level.')}`;
 
   function hbFormHtml() {
     const f = HB.draft;
     const R = D.rules;
-    const head = html`<div class="card">${fText('name', 'Name', `Your ${kindName(f.kind)}’s name`, 60)}${fArea('desc', 'Description (shown in the app)', 'In your own words', f.kind === 'spell' ? 6000 : 3000)}</div>`;
+    const head = html`<div class="card">${fText('name', 'Name', `Your ${kindName(f.kind)}’s name`, 60)}${f.kind === 'feat' ? fText('req', 'Requires (optional)', 'Strength 13', 200) : ''}${fArea('desc', 'Its whole explanation (shown in the app)', 'In your own words', 12000)}</div>`;
     switch (f.kind) {
       case 'item':
-        return html`${head}<div class="card"><div class="grid2">${fSel('rarity', 'Rarity', ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'].map((r) => [r, titleCase(r)]))}${fSel('weapon', 'It’s a weapon', [['', 'Not a weapon'], ...Object.keys(R.weapons).map((k) => [k, R.weapons[k].n])])}</div>
-          <div class="chips">${fTog('attune', 'Requires attunement')}</div>
+        return html`${head}<div class="card"><div class="grid2">${fSel('rarity', 'Rarity', [['mundane', 'Ordinary, not magic'], ...['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'].map((r) => [r, titleCase(r)])])}${fText('itype', 'Type', 'Wondrous item, ring, potion…', 40)}</div>
+          <div class="grid2">${fNum('wt', 'Weight (lb)', 0.1)}${fNum('cp', 'Price in copper (1 gp = 100)')}</div>
+          <div class="grid2">${fSel('weapon', 'It’s a weapon', [['', 'Not a weapon'], ...Object.keys(R.weapons).map((k) => [k, R.weapons[k].n])])}${fSel('armor', 'It’s armor', [['', 'Not armor'], ['shield', 'Shield'], ...Object.keys(R.armor).filter((k) => k !== 'shield').map((k) => [k, R.armor[k].n])])}</div>
+          <div class="chips">${fTog('attune', 'Requires attunement')}</div>${f.attune ? fText('attuneBy', 'Only by (optional)', 'by a wizard', 80) : ''}
+          <details class="fold" data-fold="hb-wd"><summary>A weapon or armor that isn’t in the list</summary><div class="fold-in">
+            <div class="grid3">${fText('weaponDef.dmg', 'Weapon damage', '1d10', 20)}${fSel('weaponDef.ty', 'Damage type', Core.DAMAGE_TYPES.map((t) => [t, titleCase(t)]))}${fText('weaponDef.vers', 'With two hands', '1d12', 20)}</div>
+            <div class="grid3">${fSel('weaponDef.cat', 'Training', [['Simple', 'Simple'], ['Martial', 'Martial']])}${fSel('weaponDef.rng', 'Kind', [['Melee', 'Melee'], ['Ranged', 'Ranged']])}${fText('weaponDef.range', 'Range (ft)', '30/120', 20)}</div>
+            ${fText('weaponDef.props', 'Properties', 'finesse, light, thrown, heavy, reach, two-handed', 120)}
+            <div class="grid3">${fNum('armorDef.base', 'Armor AC')}${fSel('armorDef.cat', 'Armor kind', [['Light', 'Light'], ['Medium', 'Medium'], ['Heavy', 'Heavy']])}${fNum('armorDef.max', 'Most Dex it adds')}</div>
+            <div class="chips">${fTog('armorDef.dex', 'Adds Dex')}${fTog('armorDef.stealth', 'Disadvantage on Stealth')}</div>${fNum('armorDef.str', 'Strength needed')}</div></details>
           <p class="hint">An item’s effects work while the hero has it equipped (and attuned, if it needs attunement). A weapon item gets its own attack row on the sheet; use “This item’s own weapon” for bonuses that only apply to it.</p></div>
           <div class="card">${useFields('')}</div>
           <div class="card"><div class="card-title"><h3>What it does in the app</h3></div>${fxEditor('effects')}</div>`;
@@ -2366,8 +2425,20 @@ const UI = (() => {
             <p class="hint">Heroes of that class can pick it in the hero builder at the class’s usual subclass level.</p>
             ${lv.length ? html`<div class="framework"><b>Framework (optional):</b> ${D.rules.classes[f.cls] ? D.rules.classes[f.cls].n : 'This class'} subclasses usually get features at levels ${lv.join(', ')}.
               ${missing.length ? html`<button type="button" class="btn btn-sm" data-act="hb-frame-sub">${icon('plus')} Add empty features at ${missing.join(', ')}</button>` : html`<span class="small muted"> Every usual level has a feature.</span>`}</div>` : ''}</div>
-            ${rowsEditor('features', 'Features', 'Feature', featureRow)}`;
+            <details class="fold" data-fold="hb-cast" ${f.casting && f.casting.type ? 'open' : ''}><summary>Spells of its own</summary><div class="fold-in"><p class="hint">For a class without spells whose subclass learns some.</p><div class="grid3">${fSel('casting.type', 'Spellcaster', [['', 'No'], ['third', 'One-third'], ['half', 'Half'], ['full', 'Full']])}${fSel('casting.ab', 'Ability', abOpts())}${fSel('casting.list', 'Spell list', Object.keys(R.classes).filter((k) => R.classes[k].cast).map((k) => [k, R.classes[k].n + ' spells']))}</div><div class="grid2">${fText('casting.cantrips', 'Cantrips, by level', '3:2, 10:3', 80)}${fText('casting.known', 'Spells known, by level', '3:3, 4:4, 7:5', 200)}</div></div></details>
+            ${rowsEditor('features', 'Features', 'Feature', featureRow)}
+            ${tableRows()}`;
         }
+      case 'race':
+        return html`${head}<div class="card">${fSel('parent', 'A kind of', [['', 'Nothing: it’s a race of its own'], ...Object.keys(R.races).filter((k) => k !== 'hb-' + HB.id).map((k) => [k, R.races[k].n])])}
+            ${f.parent ? '' : html`<div class="grid3">${fNum('speed', 'Speed (ft)', 5)}${fSel('size', 'Size', Core.SIZES.map((x) => [x, x]))}${fText('langs', 'Languages', 'Common, Elvish', 120)}</div>`}
+            <div class="label">Ability score increases</div><div class="abil-grid">${Core.ABILS.map((a) => fNum('bonus.' + a, Core.ABIL_SHORT[a]))}</div></div>
+          ${rowsEditor('features', 'Traits', 'Trait', featureRow)}`;
+      case 'background':
+        return html`${head}<div class="card">${fChips('skills', 'Skills (usually two)', Object.keys(R.skills).map((k) => [k, R.skills[k].n]))}
+            <div class="grid2">${fText('tools', 'Tools', 'Navigator’s tools', 200)}${fNum('langs', 'Languages to choose')}</div>${fArea('gear', 'Equipment', 'A shovel, 2 candles, a set of common clothes', 1000)}${fNum('gp', 'Gold pieces')}</div>
+          ${rowsEditor('features', 'Feature', 'Feature', featureRow)}
+          <div class="card"><div class="card-title"><h3>Ideas for the story</h3></div><p class="hint">One on each line.</p>${fArea('traits', 'Personality traits', '', 4000)}${fArea('ideals', 'Ideals', '', 4000)}${fArea('bonds', 'Bonds', '', 4000)}${fArea('flaws', 'Flaws', '', 4000)}</div>`;
       case 'class':
         return html`${head}<div class="card framework"><b>Start from a framework (optional)</b><p class="hint" style="margin:4px 0 8px">Fills in the usual hit die, saves, training, spellcasting, subclass levels and key features for that kind of class. You can change everything afterwards.</p>
           <div class="chips">${Object.keys(CLASS_FRAMEWORKS).map((k) => html`<button type="button" class="chip" data-act="hb-frame-class" data-k="${k}">${CLASS_FRAMEWORKS[k].label}</button>`)}</div></div>
@@ -2375,13 +2446,16 @@ const UI = (() => {
           ${fChips('armor', 'Armor training', [['Light', 'Light'], ['Medium', 'Medium'], ['Heavy', 'Heavy'], ['Shield', 'Shields']])}
           <div class="grid2">${fSel('weapons', 'Weapons', [['simple', 'Simple weapons'], ['martial', 'Simple and martial'], ['none', 'None']])}${fNum('skillsChoose', 'Skills to choose')}</div>
           ${fChips('skills', 'Skills to choose from', Object.keys(R.skills).map((k) => [k, R.skills[k].n]))}</div>
-          <div class="card"><div class="card-title"><h3>Spellcasting</h3></div><div class="grid3">${fSel('cast', 'Spellcaster', [['none', 'None'], ['full', 'Full (like a wizard)'], ['half', 'Half (like a paladin)'], ['third', 'One-third'], ['pact', 'Pact (like a warlock)']])}${fSel('castAb', 'Ability', abOpts())}${fNum('cantrips', 'Cantrips known')}</div>
+          <div class="card"><div class="card-title"><h3>Spellcasting</h3></div><div class="grid3">${fSel('cast', 'Spellcaster', [['none', 'None'], ['full', 'Full (like a wizard)'], ['half', 'Half (like a paladin)'], ['third', 'One-third'], ['pact', 'Pact (like a warlock)']])}${fSel('castAb', 'Ability', abOpts())}${fText('cantrips', 'Cantrips known', '2, or 1:2, 4:3, 10:4', 80)}</div>
+          ${fText('known', 'Spells known, by level (empty: they prepare spells)', '1:2, 2:3, 3:4', 200)}
           ${fSel('spellList', 'Spell list', [...Object.keys(R.classes).filter((k) => !/^hb-/.test(k) && R.classes[k].cast).map((k) => [k, R.classes[k].n + ' spells']), ['own', 'Only spells tagged with this class']])}</div>
           <div class="card"><div class="card-title"><h3>Subclass</h3></div><div class="grid3">${fNum('subLevel', 'Chosen at level')}${fText('subName', 'Called', 'Path, Oath, Circle…', 40)}${fText('subLevels', 'Subclass features at levels', '3, 7, 10, 15, 18', 60)}</div>
             <p class="hint">Heroes choose their ${f.subName || 'subclass'} in the hero builder at level ${f.subLevel || 3}. The feature levels give new subclasses for this class their framework.</p>
             ${HB.id ? html`<div class="list">${[...S.hb.values()].filter((x) => x.kind === 'subclass' && x.cls === 'hb-' + HB.id).map((x) => html`<div class="row"><span class="main"><span class="title">${x.name}</span></span>${canEditHb(x) ? html`<button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${x.id}">${icon('edit')} Edit</button>` : ''}</div>`)}</div>
               <button type="button" class="btn btn-sm" data-act="hb-new-sub">${icon('plus')} New ${f.subName || 'subclass'} for this class</button>` : html`<p class="hint">Save the class first, then you can add its subclasses here.</p>`}</div>
+          <div class="card">${fText('tools', 'Tool proficiencies', 'Smith’s tools', 200)}${fArea('gear', 'Starting equipment', 'A mace, leather armor, 10 candles', 1000)}</div>
           ${rowsEditor('features', 'Class features', 'Feature', featureRow)}
+          ${tableRows()}
           <p class="hint">Proficiency bonus, Ability Score Improvements (levels 4, 8, 12, 16, 19) and spell slots follow the standard tables.</p>`;
       default:
         return html`${head}<div class="card">${useFields('')}</div><div class="card"><div class="card-title"><h3>What the app does</h3></div>${fxEditor('effects', 'Use “Switch on the sheet” for anything a player chooses to use on a turn: the hero sheet gets an on/off button and the rolls change while it’s on. Things the app can’t track, like reactions or cover, go in the description.')}</div>`;
@@ -2396,32 +2470,47 @@ const UI = (() => {
         <button type="button" class="btn btn-ghost" data-act="hb-back">Cancel</button><button type="button" class="btn btn-primary" data-act="hb-save">${icon('check')} Save</button></div>`;
   }
   /* ---- import from a book: the person asks any AI chat with a ready prompt, then pastes the answer */
-  const BOOK = { title: '', origin: 'homebrew', where: 'here', text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false };
+  const BOOK = { title: '', origin: 'homebrew', where: 'here', text: '', raws: [], ids: {}, off: new Set(), rep: new Set(), skipped: {}, cut: false };
   const bookKey = (kind, name) => kind + '|' + String(name || '').toLowerCase().trim();
-  // the entries found so far, ready to review; classes get their ids first so spells and subclasses can name them
+  const bookName = (r) => String(r.name || r.n || '').slice(0, 60);
+  // the entries found so far, ready to review. Every entry gets its id first, so entries can name each
+  // other: a subclass its class, a class feature its spells, a kind of race its race
   function bookRows() {
     const R = D.rules;
-    const classIds = {};
+    const here = [...S.hb.values()].filter((x) => Store.hbIn(x, S.camp));
+    const have = new Map(here.map((x) => [bookKey(x.kind || 'feat', x.name), x]));
+    const by = { class: {}, race: {}, spell: {} };
     BOOK.raws.forEach((r) => {
-      if (Core.bookKindOf(r.kind) !== 'class' || !(r.name || r.n)) return;
-      // the saved class keeps only the first 60 characters of its name, so key it the same way
-      const full = String(r.name || r.n);
-      const k = bookKey('class', full.slice(0, 60));
-      if (!BOOK.ids[k]) BOOK.ids[k] = Store.uid('h');
-      classIds[full.toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
-      classIds[full.slice(0, 60).toLowerCase().trim()] = 'hb-' + BOOK.ids[k];
+      const kind = Core.bookKindOf(r.kind);
+      if (!kind || kind === 'list' || !bookName(r)) return;
+      // the saved entry keeps only the first 60 characters of its name, so key it the same way
+      const k = bookKey(kind, bookName(r));
+      if (!BOOK.ids[k]) BOOK.ids[k] = have.has(k) ? have.get(k).id : Store.uid('h');
+      if (by[kind]) [String(r.name || r.n), bookName(r)].forEach((n) => (by[kind][n.toLowerCase().trim()] = 'hb-' + BOOK.ids[k]));
     });
-    const have = new Set([...S.hb.values()].filter((x) => Store.hbIn(x, S.camp)).map((x) => bookKey(x.kind || 'feat', x.name)));
+    const spellId = (name) => {
+      const n = String(name || '').toLowerCase().trim();
+      if (by.spell[n]) return by.spell[n];
+      const sp = (D.spells || []).find((x) => x.n.toLowerCase() === n || x.i === n);
+      return sp ? sp.i : '';
+    };
+    const lists = Core.bookLists(here.concat(BOOK.raws));
+    const pools = [];
+    const walk = (x) => x && typeof x === 'object' && (Array.isArray(x) ? x.forEach(walk) : (x.t === 'resource' && x.name && pools.push(String(x.name)), ['effects', 'features', 'options'].forEach((k) => walk(x[k]))));
+    walk(BOOK.raws);
+    walk(here);
     const seen = new Set();
     const rows = [];
     BOOK.raws.forEach((raw) => {
-      const e = Core.bookEntry(raw, R, { origin: BOOK.origin, book: BOOK.title, classIds });
-      if (!e.kind) return;
+      const e = Core.bookEntry(raw, R, { origin: BOOK.origin, book: BOOK.title, classIds: by.class, raceIds: by.race, spellId, lists, pools });
+      if (!e.kind || e.kind === 'list' || !HB_KINDS.some((k) => k[0] === e.kind)) return;
       const key = bookKey(e.kind, e.doc.name);
       if (seen.has(key)) return; // the same entry from a later answer: the first one counts
       seen.add(key);
-      const dup = have.has(key);
-      rows.push({ key, kind: e.kind, doc: Object.assign(hbDefault(e.kind), e.doc), notes: e.notes, dup, on: !dup && !BOOK.off.has(key) });
+      const old = have.get(key);
+      const mayReplace = !!old && canEditHb(old);
+      const rep = mayReplace && BOOK.rep.has(key);
+      rows.push({ key, kind: e.kind, id: BOOK.ids[key], doc: trimHb(Object.assign(hbDefault(e.kind), e.doc)), notes: e.notes, gaps: e.gaps || [], dup: !!old, mayReplace, rep, on: old ? rep : !BOOK.off.has(key) });
     });
     return rows;
   }
@@ -2467,7 +2556,7 @@ const UI = (() => {
     if (f.kind === 'subclass') {
       const C = D.rules.classes[f.cls];
       const cname = C ? C.n : clsName(f.cls, 'Class');
-      return `${cname} · ${plural((f.features || []).length, 'feature')}`;
+      return `${cname} · ${plural((f.features || []).length, 'feature')}${optionTotal(f) ? ' · ' + plural(optionTotal(f), 'option') + ' to choose from' : ''}`;
     }
     return hbSummary(f);
   }
@@ -2478,7 +2567,7 @@ const UI = (() => {
     const skipped = Object.keys(BOOK.skipped);
     const official = BOOK.origin === 'official';
     return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-back">${icon('back')} Homebrew</button><h2>Import from a book</h2></div>
-      <p class="hint">The app reads a file in one set format and puts each entry in the right section: feats, magic items, spells, monsters, subclasses and classes. The app itself sends your book nowhere. You can write the file yourself from the sample, or copy the instructions below into an AI chat of your choice to make it for you. You check everything before it’s added.</p>
+      <p class="hint">The app reads a file in one set format and puts each entry in the right section: classes, subclasses, races, backgrounds, feats, items, spells and monsters. An entry comes in whole: its explanation, its dice or points, and every option to choose from. The app itself sends your book nowhere. You can write the file yourself from the sample, or copy the instructions below into an AI chat of your choice to make it for you. You check everything before it’s added.</p>
       <div class="card"><div class="card-title"><h3>1. Make the file</h3></div>
         <div class="grid2"><label class="field"><span>Book title</span><input type="text" id="bk-title" value="${BOOK.title}" maxlength="80" placeholder="The book’s name" autocomplete="off"></label>
         <div class="field"><span>This book is</span><div class="chips"><button type="button" class="chip" data-act="bk-origin" data-v="homebrew" aria-pressed="${!official}">Homebrew</button><button type="button" class="chip" data-act="bk-origin" data-v="official" aria-pressed="${official}">An official book I own</button></div></div></div>
@@ -2496,12 +2585,15 @@ const UI = (() => {
         <p class="hint">Found ${HB_KINDS.map(([k, label]) => [rows.filter((r) => r.kind === k).length, label.toLowerCase()]).filter(([n]) => n).map(([n, l]) => n + ' ' + l).join(', ') || 'nothing the app can take'}.${skipped.length ? ` Not taken (the app has no section for them yet): ${skipped.map((k) => BOOK.skipped[k] + ' ' + k).join(', ')}.` : ''}</p>
         ${BOOK.cut ? html`<p class="hint warn-text">The last file looks cut off, so entries after the last complete one are missing. If an AI made it, ask it to “continue” and add the next part.</p>` : ''}
         <p class="hint">Check names and numbers against your copy of the book, above all if an AI made the file. A note under an entry says what was missing or left out. You can edit every entry later in Homebrew.</p>
-        ${rows.length ? html`<div class="chips"><button type="button" class="chip" data-act="bk-all" data-v="1">Select all</button><button type="button" class="chip" data-act="bk-all" data-v="0">Select none</button></div>` : ''}
+        ${rows.some((r) => r.gaps.length) ? html`<div class="notice">${plural(rows.filter((r) => r.gaps.length).length, 'entry is', 'entries are')} missing a part they mention. You can add them anyway, or ask for the missing part and add the new answer here.<button type="button" class="btn btn-sm" data-act="bk-ask">Copy what to ask for</button></div>` : ''}
+        ${rows.some((r) => r.dup) ? html`<p class="hint">Entries already in Homebrew stay as they are unless you tap Replace. Replacing keeps heroes who use them; use it to give older imports their dice, options and full text.</p>` : ''}
+        ${rows.length ? html`<div class="chips"><button type="button" class="chip" data-act="bk-all" data-v="1">Select all</button><button type="button" class="chip" data-act="bk-all" data-v="0">Select none</button>${rows.some((r) => r.mayReplace) ? html`<button type="button" class="chip" data-act="bk-rep" aria-pressed="${rows.every((r) => !r.mayReplace || r.rep)}">Replace all that are here already</button>` : ''}</div>` : ''}
         ${HB_KINDS.map(([k, label]) => {
           const list = rows.filter((r) => r.kind === k);
-          return list.length ? html`<div class="label">${label}</div><div class="list">${list.map((r) => html`<div class="row"><span class="main"><span class="title" style="display:block">${r.doc.name} <span class="badge ${r.doc.origin === 'official' ? 'brass' : ''}">${r.doc.origin === 'official' ? 'Official · only you' : 'Homebrew'}</span>${r.dup ? html` <span class="badge red">Already in Homebrew</span>` : ''}</span>
-              <span class="sub" style="display:block">${bookSummary(r.doc)}</span>${r.notes.length ? html`<span class="sub warn-text" style="display:block">${r.notes.join(' ')}</span>` : ''}</span>
-              <button type="button" class="chip" data-act="bk-tog" data-k="${r.key}" aria-pressed="${r.on}" ${r.dup ? 'disabled' : ''} aria-label="Add ${r.doc.name}">${r.dup ? 'Kept as is' : r.on ? 'Add' : 'Skip'}</button></div>`)}</div>` : '';
+          return list.length ? html`<div class="label">${label}</div><div class="list">${list.map((r) => html`<div class="row"><span class="main"><span class="title wrap" style="display:block">${r.doc.name} <span class="badge ${r.doc.origin === 'official' ? 'brass' : ''}">${r.doc.origin === 'official' ? 'Official · only you' : 'Homebrew'}</span>${r.dup ? html` <span class="badge red">Already in Homebrew</span>` : ''}</span>
+              <span class="sub" style="display:block;white-space:normal">${bookSummary(r.doc)}</span>${r.gaps.length ? html`<span class="sub" style="display:block;white-space:normal"><span class="badge red">Incomplete</span> ${r.gaps.join(' ')}</span>` : ''}${r.notes.length ? html`<span class="sub warn-text" style="display:block;white-space:normal">${r.notes.join(' ')}</span>` : ''}</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-act="bk-look" data-k="${r.key}">Read</button>
+              <button type="button" class="chip" data-act="bk-tog" data-k="${r.key}" aria-pressed="${r.on}" ${r.dup && !r.mayReplace ? 'disabled' : ''} aria-label="${r.dup ? 'Replace' : 'Add'} ${r.doc.name}">${r.dup ? (r.rep ? 'Replace' : 'Kept as is') : r.on ? 'Add' : 'Skip'}</button></div>`)}</div>` : '';
         })}
         <div class="save-bar"><button type="button" class="btn btn-ghost" data-act="bk-clear">Start over</button><span class="grow"></span><button type="button" class="btn btn-primary" data-act="bk-save" ${on.length ? '' : 'disabled'}>${icon('check')} Add ${plural(on.length, 'entry', 'entries')} to Homebrew</button></div></div>` : ''}`;
   }
@@ -2510,22 +2602,25 @@ const UI = (() => {
     let n = 0;
     let big = 0;
     // classes from this import that are being saved now, or were saved before
-    const savedCls = new Set(rows.filter((r) => r.kind === 'class').map((r) => 'hb-' + BOOK.ids[r.key]));
+    const savedCls = new Set(rows.filter((r) => r.kind === 'class').map((r) => 'hb-' + r.id));
     const missingCls = (id) => typeof id === 'string' && id.startsWith('hb-') && !savedCls.has(id) && !S.hb.has(id.slice(3));
     let orphan = 0;
     rows.forEach((r) => {
       const doc = Object.assign(Store.clone(r.doc), { by: S.me.pk, byName: S.me.nick || '' });
+      const old = r.rep && S.hb.get(r.id);
       if (BOOK.where !== 'all') doc.camps = [S.camp];
+      // a replaced entry stays its maker's, in the same campaigns, with its picture
+      if (old) ['by', 'byName', 'camps', 'img'].concat(old.origin === 'official' ? ['vis', 'origin'] : []).forEach((k) => (old[k] === undefined ? delete doc[k] : (doc[k] = Store.clone(old[k]))));
       // the person said this book is official: every entry stays private, whatever a single entry says
       if (BOOK.origin === 'official') doc.origin = 'official';
       if (doc.origin === 'official') doc.vis = 'me';
       if ((r.kind === 'subclass' && missingCls(doc.cls)) || (r.kind === 'spell' && Array.isArray(doc.cls) && doc.cls.some(missingCls))) orphan++;
       if (JSON.stringify(doc).length >= 250000) return big++;
-      Store.Act.saveHomebrew(r.kind === 'class' ? BOOK.ids[r.key] : null, doc);
+      Store.Act.saveHomebrew(r.id, doc);
       n++;
     });
     toast(`Added ${plural(n, 'entry', 'entries')} to Homebrew${big ? `; ${big} had too much text and were left out` : ''}${orphan ? `. ${plural(orphan, 'subclass or spell', 'subclasses or spells')} belong to a class you didn’t add, so they won’t show up in the builder until that class is imported` : ''}.`, big || orphan ? 'warn' : '');
-    Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false });
+    Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), rep: new Set(), skipped: {}, cut: false });
     HB.view = 'list';
     const first = rows[0];
     if (first) HB.kind = first.kind;
@@ -2683,11 +2778,11 @@ const UI = (() => {
     const list = here.filter((f) => (f.kind || 'feat') === kind).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const elsewhere = [...S.hb.values()].filter((f) => !Store.hbIn(f, S.camp) && (f.kind || 'feat') === kind).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const count = (k) => here.filter((f) => (f.kind || 'feat') === k).length;
-    const hbRow = (f) => html`<div class="row"><span class="main"><span class="title" style="display:block">${f.name || 'Untitled'}${f.vis === 'me' ? html` <span class="badge brass">Official · only you</span>` : ''}${S.lib.has(f.id) ? html` <span class="badge">In the library</span>` : ''}</span><span class="sub" style="display:block">${hbSummary(f)}${f.src ? ' · ' + f.src : ''}${f.byName || Store.accountName(f.by) ? ' · by ' + (f.byName || Store.accountName(f.by)) : ''}${Array.isArray(f.camps) ? ' · only in ' + f.camps.map(campLabel).join(', ') : ''}</span></span>
+    const hbRow = (f) => html`<div class="row"><span class="main"><button type="button" class="linkish" data-act="hb-look" data-id="${f.id}">${f.name || 'Untitled'}</button><span>${f.vis === 'me' ? html` <span class="badge brass">Official · only you</span>` : ''}${S.lib.has(f.id) ? html` <span class="badge">In the library</span>` : ''}</span><span class="sub" style="display:block">${hbSummary(f)}${f.src ? ' · ' + f.src : ''}${f.byName || Store.accountName(f.by) ? ' · by ' + (f.byName || Store.accountName(f.by)) : ''}${Array.isArray(f.camps) ? ' · only in ' + f.camps.map(campLabel).join(', ') : ''}</span></span>
           ${!S.readOnly && f.by === S.me.pk && Store.libShareable(f) && !S.lib.has(f.id) ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="lib-share" data-id="${f.id}">Share</button>` : ''}
           ${canEditHb(f) ? html`<button type="button" class="btn btn-sm" data-act="hb-edit" data-id="${f.id}">${icon('edit')} Edit</button>` : ''}</div>`;
     if (elsewhere.length || here.some((f) => Array.isArray(f.camps))) libCamps();
-    const where = { feat: 'Heroes take feats in the hero builder.', item: 'Add items to a hero’s inventory by name, then equip them on the sheet.', spell: 'Spells appear in the hero builder for the classes you tag, and on spell cards.', monster: 'Monsters appear in the Encounter tab’s bestiary.', subclass: 'Subclasses appear in the hero builder.', class: 'Classes appear in the hero builder.' }[kind];
+    const where = { feat: 'Heroes take feats in the hero builder.', item: 'Items are in the list when you add something to an inventory, with their whole explanation.', spell: 'Spells appear in the hero builder for the classes you tag, and on spell cards.', monster: 'Monsters appear in the Encounter tab’s bestiary.', subclass: 'Subclasses appear in the hero builder.', class: 'Classes appear in the hero builder.', race: 'Races appear in the hero builder.', background: 'Backgrounds appear in the hero builder.' }[kind];
     return html`<div class="panel-head"><h2>Homebrew</h2>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} New ${kindName(kind)}</button>`}</div>
       <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button><button type="button" class="btn btn-sm" data-act="hb-book">${icon('upload')} Import from a book</button>`}<button type="button" class="btn btn-sm" data-act="hb-lib">${icon('sparkle')} Homebrew library${S.lib.size ? ` · ${S.lib.size}` : ''}</button></div>
       <div class="chips">${HB_KINDS.map(([k, label]) => html`<button type="button" class="chip" data-act="hb-kind" data-k="${k}" aria-pressed="${k === kind}">${label}${count(k) ? ` · ${count(k)}` : ''}</button>`)}</div>
@@ -2739,7 +2834,13 @@ const UI = (() => {
           });
         });
         return;
+      case 'hb-look': {
+        const x = S.hb.get(b.dataset.id);
+        if (x && x.kind === 'monster') return openStatBlock('hb-' + x.id);
+        return x && lookHb(x);
+      }
       case 'hb-book':
+        if (!D.spells) Store.loadData('spells').catch(() => {});
         HB.view = 'book';
         break;
       case 'hb-lib':
@@ -2820,14 +2921,7 @@ const UI = (() => {
         return;
       }
       case 'bk-sample': {
-        const sample = { type: 'tavern-table-book', v: 1, book: 'Sample book', origin: 'homebrew', items: [
-          { kind: 'feat', name: 'Quick Reflexes', desc: 'You react faster than most.', effects: [{ t: 'init', n: 2 }] },
-          { kind: 'item', name: 'Ember Ring', desc: 'A warm ring that wards off cold.', rarity: 'uncommon', attune: true, effects: [{ t: 'ac', n: 1 }] },
-          { kind: 'spell', name: 'Spark Bolt', desc: 'A bolt of sparks streaks at a creature.', lvl: 1, school: 'Evocation', cls: ['wizard', 'sorcerer'], time: '1 action', range: '60 feet', comp: 'V, S', dur: 'Instantaneous', atk: 'ranged', dmg: '2d8', dmgType: 'lightning', dmgUp: '1d8' },
-          { kind: 'monster', name: 'Cinder Rat', desc: 'A rat with smouldering fur.', size: 'Tiny', type: 'beast', align: 'unaligned', ac: 12, hp: 7, hd: '2d4+2', speed: '30 ft.', abil: [4, 14, 12, 2, 10, 4], cr: '1/8', senses: 'darkvision 30 ft., passive Perception 10', lang: '—', traits: [{ n: 'Warm Fur', d: 'It takes no damage from mild heat.' }], actions: [{ n: 'Bite', d: 'Melee weapon attack.', hit: 4, dmg: '1d4+2', dmgType: 'fire' }] },
-          { kind: 'subclass', name: 'Path of Embers', desc: 'Barbarians whose rage smoulders.', cls: 'barbarian', features: [{ lvl: 3, name: 'Smoulder', desc: 'Your rage gives off heat.', act: 'bonus' }] },
-          { kind: 'class', name: 'Lamplighter', desc: 'A keeper of small, steady magic.', hd: 8, saves: ['int', 'wis'], armor: ['Light'], weapons: 'simple', skillsChoose: 2, skills: ['arcana', 'insight', 'perception'], cast: 'half', castAb: 'int', cantrips: 0, subLevel: 3, subName: 'Order', subLevels: '3, 7, 15', features: [{ lvl: 1, name: 'Steady Light', desc: 'You can light a lamp with a word.' }] },
-        ] };
+        const sample = Core.bookSample();
         saveFile('tavern-table-book-sample.json', JSON.stringify(sample, null, 2));
         return;
       }
@@ -2847,15 +2941,31 @@ const UI = (() => {
         }).catch(() => toast('That file couldn’t be read.', 'warn'));
         return;
       case 'bk-tog':
-        if (BOOK.off.has(b.dataset.k)) BOOK.off.delete(b.dataset.k);
-        else BOOK.off.add(b.dataset.k);
+        [BOOK.off, BOOK.rep].forEach((x) => (x.has(b.dataset.k) ? x.delete(b.dataset.k) : x.add(b.dataset.k)));
         break;
+      case 'bk-rep': {
+        const list = bookRows().filter((r) => r.mayReplace);
+        const all = list.every((r) => r.rep);
+        list.forEach((r) => (all ? BOOK.rep.delete(r.key) : BOOK.rep.add(r.key)));
+        break;
+      }
+      case 'bk-look': {
+        const r = bookRows().find((x) => x.key === b.dataset.k);
+        return r && lookHb(r.doc);
+      }
+      case 'bk-ask': {
+        const text = 'These entries are missing parts. Send them again as complete entries in the same file format, with everything they refer to:\n' + bookRows().filter((r) => r.gaps.length).map((r) => `- ${kindName(r.kind)} “${r.doc.name}”: ${r.gaps.join(' ')}`).join('\n');
+        const done = () => toast('Copied. Paste it into the AI chat, then add its answer here.');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => openText('What to ask for', text));
+        else openText('What to ask for', text);
+        return;
+      }
       case 'bk-all':
         if (b.dataset.v === '1') BOOK.off.clear();
         else bookRows().forEach((r) => BOOK.off.add(r.key));
         break;
       case 'bk-clear':
-        Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), skipped: {}, cut: false });
+        Object.assign(BOOK, { text: '', raws: [], ids: {}, off: new Set(), rep: new Set(), skipped: {}, cut: false });
         break;
       case 'bk-save':
         if (S.readOnly) return;
@@ -2963,8 +3073,8 @@ const UI = (() => {
         }
         const existing = HB.id && S.hb.get(HB.id);
         if (existing && !canEditHb(existing)) return toast('Only the DM or the person who made it can change this.', 'warn');
-        const doc = Object.assign(Store.clone(f), { name, desc: String(f.desc || '').slice(0, 6000), by: existing ? existing.by : S.me.pk, byName: existing ? existing.byName || Store.accountName(existing.by) : S.me.nick || '' });
-        if (sizeOk(doc)) {
+        const doc = Object.assign(Store.clone(f), { name, desc: String(f.desc || '').slice(0, 12000), by: existing ? existing.by : S.me.pk, byName: existing ? existing.byName || Store.accountName(existing.by) : S.me.nick || '' });
+        if (sizeOk(trimHb(doc))) {
           Store.Act.saveHomebrew(HB.id, doc);
           toast(`Saved “${name}”.`);
           HB.view = 'list';
@@ -3308,7 +3418,10 @@ const UI = (() => {
   function init(hot) {
     if (hot && hot.tab) tab = hot.tab;
     if (hot && hot.sideTab) sideTab = hot.sideTab;
-    panel('heroes', { render: heroesRender, act: (a, b, e) => (H.view === 'build' ? Builder.act(a, b, e) : heroAct(a, b, e)), input: heroInput, change: heroChange });
+    panel('heroes', { render: heroesRender, act: (a, b, e) => (H.view === 'build' ? Builder.act(a, b, e) : heroAct(a, b, e)), input: heroInput, change: heroChange, after: () => {
+      const st = panels.heroes.el.querySelector('.step[aria-current]');
+      if (st) st.parentElement.scrollLeft = st.offsetLeft - st.parentElement.clientWidth / 2 + st.offsetWidth / 2;
+    } });
     panel('encounter', { render: encRender, act: encAct, input: encInput, change: encChange });
     panel('combat', { render: combatRender, act: combatAct, change: combatChange });
     panel('homebrew', { render: hbRender, act: hbAct, input: hbInput, change: hbChange });

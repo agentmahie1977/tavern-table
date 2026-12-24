@@ -140,10 +140,10 @@ const Hero = (() => {
   const WEIGHTLESS = /bag of holding|handy haversack|portable hole/i;
   const BOX = /^(backpack|barrel|basket|bucket|chest|pouch|sack|saddlebags|quiver|case, |component pouch|bag of holding|handy haversack|portable hole|flask|jug|pot,? )/i;
   const isBox = (it) => !!it.box || BOX.test(it.n || '');
-  // everything the app knows about one inventory entry
-  function itemInfo(it) {
+  // everything the app knows about one inventory entry ("as": a homebrew item that isn't saved yet)
+  function itemInfo(it, as) {
     const R = D.rules;
-    const f = hbItem(it);
+    const f = as || hbItem(it);
     const g = it.g ? gearBy(it.g) : null;
     const m = it.m ? magicBy(it.m) : null;
     const wId = (f && f.weapon) || (it.g && own(R.weapons, it.g) ? it.g : '');
@@ -169,8 +169,9 @@ const Hero = (() => {
     return x ? x.d : '';
   };
   // the whole explanation of an item: numbers, text, properties, what the app does with it
-  function itemDetails(it) {
-    const o = itemInfo(it);
+  const itemText = (f) => itemDetails({ n: f.name, q: 1 }, f);
+  function itemDetails(it, as) {
+    const o = itemInfo(it, as);
     const facts = [];
     if (o.W) {
       facts.push(['Damage', `${o.W.dmg || '—'} ${String(o.W.ty || '').toLowerCase()}${o.W.vers ? ` (${o.W.vers} with two hands)` : ''}`], ['Weapon', `${o.W.cat} ${String(o.W.rng || '').toLowerCase()}`]);
@@ -1098,7 +1099,7 @@ const Hero = (() => {
     return html`<div class="card" id="sec-pets"><div class="card-title"><h3>Companions</h3>${edit ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="pet-add">${icon('plus')} Add</button>` : ''}</div>
       ${pets.length ? html`<div class="list">${pets.map((p, i) => {
         const m = D.monstersById && D.monstersById.get(p.m);
-        return html`<div class="row"><span class="main"><button type="button" class="linkish" data-act="pet-open" data-i="${i}">${p.n}</button><span class="sub" style="display:block">${[p.k, m ? `AC ${m.ac}, ${m.speed}` : ''].filter(Boolean).join(' · ')}</span>${hpBar(num(p.hp), num(p.max))}</span>
+        return html`<div class="row inv-row"><span class="main"><button type="button" class="linkish" data-act="pet-open" data-i="${i}">${p.n}</button><span class="sub" style="display:block">${[p.k, m ? `AC ${m.ac}, ${m.speed}` : ''].filter(Boolean).join(' · ')}</span>${hpBar(num(p.hp), num(p.max))}</span>
           <div class="stepper"><button type="button" data-act="pet-hp" data-i="${i}" data-d="-1" aria-label="One hit point fewer" ${edit ? '' : 'disabled'}>−</button><span class="val num">${num(p.hp)}/${num(p.max)}</span><button type="button" data-act="pet-hp" data-i="${i}" data-d="1" aria-label="One hit point more" ${edit ? '' : 'disabled'}>+</button></div>
           ${edit ? html`<button type="button" class="btn btn-sm" data-act="pet-tok" data-i="${i}">On the map</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="pet-del" data-i="${i}" aria-label="Remove ${p.n}">${icon('trash')}</button>` : ''}</div>`;
       })}</div>` : html`<p class="hint">Familiars, pets, mounts, summoned creatures, wild shapes and hired help.</p>`}</div>`;
@@ -1209,10 +1210,10 @@ const Hero = (() => {
         const over = ch.over || {};
         const R = D.rules;
         return html`<p class="hint">For anything the rules don’t cover: a blessing, a curse, a house rule. A bonus is added on top; “set to” replaces the number.</p>
-          <div class="stack">${FIELDS.map(([k, l]) => html`<div class="grid3"><span class="small" style="align-self:center">${l}</span><label class="field"><span>Bonus</span><input type="number" id="aj-${k}" data-adj="${k}" value="${adj[k] || ''}" placeholder="0"></label>${['ac', 'init', 'speed', 'hp'].includes(k) ? html`<label class="field"><span>Set to</span><input type="number" id="ov-${k}" data-over="${k}" value="${over[k] == null ? '' : over[k]}"></label>` : html`<span></span>`}</div>`)}</div>
+          <div class="stack">${FIELDS.map(([k, l]) => html`<div class="tune-row"><span class="small">${l}</span><label class="field"><span>Bonus</span><input type="number" id="aj-${k}" data-adj="${k}" value="${adj[k] || ''}" placeholder="0"></label>${['ac', 'init', 'speed', 'hp'].includes(k) ? html`<label class="field"><span>Set to</span><input type="number" id="ov-${k}" data-over="${k}" value="${over[k] == null ? '' : over[k]}"></label>` : html`<span></span>`}</div>`)}</div>
           <div class="label">Ability scores, set to</div><div class="abil-grid">${Core.ABILS.map((a) => html`<label class="field"><span>${Core.ABIL_SHORT[a]}</span><input type="number" id="ov-${a}" data-over="${a}" min="1" max="30" value="${over[a] || ''}" placeholder="${d.scores[a]}"></label>`)}</div>
           <div class="label">Saving throw bonus</div><div class="abil-grid">${Core.ABILS.map((a) => html`<label class="field"><span>${Core.ABIL_SHORT[a]}</span><input type="number" id="aj-save-${a}" data-adj="save-${a}" value="${adj['save-' + a] || ''}" placeholder="0"></label>`)}</div>
-          <details class="fold" data-fold="tune-sk"><summary>Skills</summary><div class="fold-in">${Object.keys(R.skills).map((sk) => html`<div class="grid3"><span class="small" style="align-self:center">${R.skills[sk].n}</span><select id="sa-${sk}" data-skas="${sk}" aria-label="${R.skills[sk].n} training">${[['', 'As built'], ['none', 'Untrained'], ['half', 'Half'], ['prof', 'Proficient'], ['exp', 'Expertise']].map(([v, l]) => html`<option value="${v}" ${((ch.skillAs || {})[sk] || '') === v ? 'selected' : ''}>${l}</option>`)}</select><input type="number" id="aj-skill-${sk}" data-adj="skill-${sk}" value="${adj['skill-' + sk] || ''}" placeholder="Bonus" aria-label="${R.skills[sk].n} bonus"></div>`)}</div></details>
+          <details class="fold" data-fold="tune-sk"><summary>Skills</summary><div class="fold-in">${Object.keys(R.skills).map((sk) => html`<div class="tune-row"><span class="small">${R.skills[sk].n}</span><select id="sa-${sk}" data-skas="${sk}" aria-label="${R.skills[sk].n} training">${[['', 'As built'], ['none', 'Untrained'], ['half', 'Half'], ['prof', 'Proficient'], ['exp', 'Expertise']].map(([v, l]) => html`<option value="${v}" ${((ch.skillAs || {})[sk] || '') === v ? 'selected' : ''}>${l}</option>`)}</select><input type="number" id="aj-skill-${sk}" data-adj="skill-${sk}" value="${adj['skill-' + sk] || ''}" placeholder="Bonus" aria-label="${R.skills[sk].n} bonus"></div>`)}</div></details>
           <label class="field"><span>More languages</span><input type="text" id="tu-moreLangs" data-hero="moreLangs" maxlength="300" value="${ch.moreLangs || ''}" placeholder="Giant, Sylvan"></label>
           <label class="field"><span>More tools or training</span><input type="text" id="tu-moreTools" data-hero="moreTools" maxlength="300" value="${ch.moreTools || ''}"></label>
           <label class="field"><span>More defenses or senses</span><input type="text" id="tu-moreDef" data-hero="moreDef" maxlength="300" value="${ch.moreDef || ''}" placeholder="Resistant to cold until dawn"></label>`;
@@ -1617,7 +1618,7 @@ const Hero = (() => {
   }
 
   return {
-    sheet, act, input, change, partyCard: partyCardHtml, partyAct, importHero, exportHero, printHero, openSpell, openHeroItem, openItem, browseItems, newItem, findItem, basesFor, askBase, itemInfo, itemDetails, itemRow, unpack, gearBy, magicBy, coinsHtml, cleanQty, COINS, priceText,
+    sheet, act, input, change, partyCard: partyCardHtml, partyAct, importHero, exportHero, printHero, openSpell, openHeroItem, openItem, browseItems, newItem, findItem, basesFor, askBase, itemInfo, itemDetails, itemText, itemRow, unpack, gearBy, magicBy, coinsHtml, cleanQty, COINS, priceText,
     costText, abilityName, useAbility, castFor, concSave, choiceBits, optName, optText, spellName, featText, storyFields, STORY, STORY_LONG, LEVEL_XP, levelForXp, itemSuggestions, isBox, setItem, addToHero, rollMode, KEYS, saveText, burden,
   };
 })();
