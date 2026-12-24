@@ -345,3 +345,137 @@ conditions = {c["index"]: {"n": c["name"], "d": join(c.get("desc"))} for c in lo
 rules = {"classes": classes, "races": races, "subraces": subraces, "traits": traits, "backgrounds": backgrounds,
          "skills": skills, "conditions": conditions, "weapons": weapons, "armor": armor}
 dump("rules.json", rules)
+
+# ---------------------------------------------------------------- gear.json: everything the hero builder and
+# inventories need beyond rules.json (kept in its own file, so an older rules.json keeps working)
+CAT = {"weapon": "weapon", "armor": "armor", "adventuring-gear": "gear", "tools": "tool", "mounts-and-vehicles": "mount"}
+IN_CP = {"cp": 1, "sp": 10, "ep": 50, "gp": 100, "pp": 1000}
+eqcats = {c["index"]: [e["index"] for e in c["equipment"]] for c in load("Equipment-Categories")}
+wprops = {p["index"]: {"n": p["name"], "d": join(p.get("desc"))} for p in load("Weapon-Properties")}
+gear = []
+for e in equipment:
+    o = {"i": e["index"], "n": e["name"], "k": CAT[e["equipment_category"]["index"]]}
+    c = e.get("cost")
+    if c: o["cp"] = c["quantity"] * IN_CP[c["unit"]]
+    if e.get("weight"): o["wt"] = e["weight"]
+    sub = e.get("tool_category") or e.get("vehicle_category") or (e.get("gear_category") or {}).get("name")
+    if sub: o["sub"] = sub
+    if e.get("desc"): o["d"] = join(e["desc"])
+    if e.get("speed"): o["sp"] = f"{e['speed']['quantity']} {e['speed']['unit']}"
+    if e.get("capacity"): o["cap"] = e["capacity"]
+    if e.get("quantity"): o["per"] = e["quantity"]
+    if e.get("contents"): o["has"] = [[x["item"]["index"], x["quantity"]] for x in e["contents"]]
+    gear.append(o)
+known_gear = {g["i"] for g in gear}
+
+
+def parts(o):
+    """one side of an (a)/(b) starting-equipment choice, as a list of [item, how many] or {cat, n}"""
+    t = o["option_type"]
+    if t == "counted_reference": return [[o["of"]["index"], o["count"]]]
+    if t == "multiple": return [p for x in o["items"] for p in parts(x)]
+    if t == "choice": return [{"cat": o["choice"]["from"]["equipment_category"]["index"], "n": o["choice"]["choose"]}]
+    raise SystemExit("starting equipment: " + t)
+
+
+def prof_kind(i):
+    t = profs[i]["type"]
+    return None if t in ("Skills", "Saving Throws", "Weapons", "Armor") else profs[i]["name"]
+
+
+def prof_choices(lst):
+    out = []
+    for pc in lst or []:
+        opts = pc["from"].get("options", [])
+        flat = []
+        for x in opts:
+            if x.get("item"): flat.append(x["item"]["index"])
+            elif x.get("choice"): flat += [y["item"]["index"] for y in x["choice"]["from"].get("options", []) if y.get("item")]
+        tools = [profs[i]["name"] for i in flat if prof_kind(i)]
+        skl = [i[len("skill-"):] for i in flat if i.startswith("skill-")]
+        if tools: out.append({"n": pc["choose"], "tools": tools})
+        elif skl: out.append({"n": pc["choose"], "skills": skl})
+    return out
+
+
+cls_more = {}
+for c in load("Classes"):
+    mc = c.get("multi_classing") or {}
+    pre = [[p["ability_score"]["index"], p["minimum_score"]] for p in mc.get("prerequisites", [])]
+    po = mc.get("prerequisite_options")
+    either = [[p["ability_score"]["index"], p["minimum_score"]] for p in po["from"]["options"]] if po else []
+    mw, ma = set(), set()
+    for p in mc.get("proficiencies", []):
+        mw.update(prof_to_weapons(p["index"]) or [])
+        ma.update(prof_to_armor(p["index"]) or [])
+    start = []
+    for o in c.get("starting_equipment_options", []):
+        f = o["from"]
+        if f["option_set_type"] == "options_array": start.append({"d": o["desc"], "o": [parts(x) for x in f["options"]]})
+        else: start.append({"d": o["desc"], "o": [[{"cat": f["equipment_category"]["index"], "n": o["choose"]}]]})
+    cls_more[c["index"]] = {
+        "tools": [profs[p["index"]]["name"] for p in c["proficiencies"] if prof_kind(p["index"])],
+        "pick": [x for x in prof_choices(c["proficiency_choices"]) if x.get("tools")],
+        "multi": {"all": pre, "any": either, "weapons": sorted(mw), "armor": sorted(ma),
+                  "tools": [profs[p["index"]]["name"] for p in mc.get("proficiencies", []) if prof_kind(p["index"])],
+                  "pick": prof_choices(mc.get("proficiency_choices"))},
+        "gear": [[x["equipment"]["index"], x["quantity"]] for x in c.get("starting_equipment", [])], "start": start,
+        "spells": [[x["name"], join(x["desc"])] for x in (c.get("spellcasting") or {}).get("info", [])],
+    }
+
+bg_more = {}
+for b in load("Backgrounds"):
+    strs = lambda k: [o.get("string") or o.get("desc") for o in b[k]["from"]["options"]]
+    bg_more[b["index"]] = {
+        "langs": (b.get("language_options") or {}).get("choose", 0),
+        "gear": [[x["equipment"]["index"], x["quantity"]] for x in b.get("starting_equipment", [])],
+        "start": [{"d": "", "o": [[{"cat": o["from"]["equipment_category"]["index"], "n": o["choose"]}]]} for o in b.get("starting_equipment_options", [])],
+        "gp": (b.get("starting_gold") or {}).get("quantity", 0),
+        "traits": strs("personality_traits"), "ideals": strs("ideals"), "bonds": strs("bonds"), "flaws": strs("flaws"),
+    }
+
+race_more = {}
+for r in load("Races"):
+    race_more[r["index"]] = {"age": r["age"], "align": r["alignment"], "size": r["size_description"], "lang": r["language_desc"],
+                             "langs": (r.get("language_options") or {}).get("choose", 0)}
+trait_more = {}
+for t in load("Traits"):
+    o = {}
+    if (t.get("trait_specific") or {}).get("spell_options"):
+        so = t["trait_specific"]["spell_options"]
+        o["spells"] = {"n": so["choose"], "from": [x["item"]["index"] for x in so["from"]["options"]]}
+    if t.get("language_options"): o["langs"] = t["language_options"]["choose"]
+    pc = t.get("proficiency_choices")
+    if pc and prof_choices([pc]) and prof_choices([pc])[0].get("tools"): o["pick"] = prof_choices([pc])[0]
+    tl = [profs[p["index"]]["name"] for p in t.get("proficiencies", []) if prof_kind(p["index"])]
+    if tl: o["tools"] = tl
+    if o: trait_more[t["index"]] = o
+
+for lst in [x for c in cls_more.values() for x in c["gear"]] + [x for b in bg_more.values() for x in b["gear"]]:
+    assert lst[0] in known_gear, lst
+langs = [{"n": l["name"], "k": l["type"], "who": ", ".join(l.get("typical_speakers", [])), "sc": l.get("script") or ""} for l in load("Languages")]
+used = {p["cat"] for c in list(cls_more.values()) + list(bg_more.values()) for s in c["start"] for side in s["o"] for p in side if isinstance(p, dict)}
+dump("gear.json", {
+    "gear": gear, "props": wprops, "cats": {k: eqcats[k] for k in sorted(used)}, "classes": cls_more, "backgrounds": bg_more, "races": race_more,
+    "traits": trait_more, "langs": langs,
+    "tools": [p["name"] for p in profs.values() if prof_kind(p["index"])],
+    "feats": [{"i": f["index"], "n": f["name"], "d": join(f["desc"]), "req": [[p["ability_score"]["index"], p["minimum_score"]] for p in f.get("prerequisites", [])]} for f in load("Feats")],
+    "aligns": [{"n": a["name"], "d": a["desc"]} for a in load("Alignments")],
+})
+
+# ---------------------------------------------------------------- compendium.json: magic items and the rules chapters
+magic = []
+for m in load("Magic-Items"):
+    if m.get("variants"):  # the entry that only lists its versions; each version is an entry of its own
+        continue
+    d = [x for x in m["desc"]]
+    head = d[0] if d else ""
+    o = {"i": m["index"], "n": m["name"], "k": m["equipment_category"]["name"], "r": m["rarity"]["name"], "t": head, "d": join(d[1:])}
+    if "requires attunement" in head.lower(): o["at"] = 1
+    magic.append(o)
+sections = {s["index"]: s for s in load("Rule-Sections")}
+chapters = []
+for r in load("Rules"):
+    chapters.append({"n": r["name"], "s": [{"i": s["index"], "n": sections[s["index"]]["name"], "d": sections[s["index"]]["desc"]} for s in r["subsections"]]})
+dump("compendium.json", {"magic": magic, "rules": chapters, "schools": {s["name"]: s["desc"] for s in load("Magic-Schools")},
+                         "damage": {s["name"]: join(s["desc"]) for s in load("Damage-Types")}, "skills": {s["name"]: join(s["desc"]) for s in load("Skills")}})

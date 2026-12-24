@@ -359,7 +359,7 @@ eq(d.resources.filter((x) => x.custom || x.feat).map((x) => [x.reset, x.regain])
     '{"kind":"Magic Item","name":"Cinder Blade","rarity":"Rare","attune":"yes","weapon":"Longsword","effects":[{"t":"attack","filter":"item","hit":1,"dmg":"1"},{"t":"teleport"}]},' +
     '{"kind":"monster","name":"Ash Hound","size":"medium","ac":13,"hp":22,"hd":"4d8 + 4","abil":{"str":14,"dex":12,"con":12,"int":3,"wis":12,"cha":6},"cr":"1/2","saves":{"Dex":3},' +
     '"actions":[{"n":"Bite","hit":"+4","dmg":"1d8+2","dmgType":"piercing"},{"n":"Ash Breath","dmg":"2d6 fire","save":"con","dc":11,"area":"cone","areaSize":15}]},' +
-    '{"kind":"race","name":"Ashling"},' +
+    '{"kind":"vehicle","name":"Ash Barge"},' +
     '],}\n```\nLet me know!';
   const r = Core.parseBookAnswer(whole);
   eq([r.book, r.origin, r.cut, r.entries.length], ['Ash Tome', 'official', false, 4], 'whole answer with trailing commas');
@@ -374,7 +374,7 @@ eq(d.resources.filter((x) => x.custom || x.feat).map((x) => [x.reset, x.regain])
   ok(mon.notes.some((x) => /Ash Breath/.test(x)), 'damage that is not one roll is noted');
   const m2 = Core.monsterFromHomebrew(Object.assign({ id: 'y' }, mon.doc));
   eq([m2.cr, m2.xp, m2.hp, m2.actions[0].hit], [0.5, 100, 22, 4]);
-  eq([race.kind, race.skip], [null, 'race'], 'kinds the app has no section for are skipped');
+  eq([race.kind, race.skip], [null, 'vehicle'], 'kinds the app has no section for are skipped');
   // an answer cut off part way keeps every complete entry
   const cut = Core.parseBookAnswer('```json\n{"type":"tavern-table-book","origin":"homebrew","items":[{"kind":"feat","name":"Tough Hide","effects":[{"t":"ac","n":1}]},{"kind":"subclass","name":"Path of Ash","cls":"Barbarian","features":[{"lvl":3,"name":"Cinders","effects":[{"t":"resource","name":"Cinders","max":"pb","reset":"long"}]},{"name":"Ashwalk"}]},{"kind":"item","name":"Half');
   eq([cut.cut, cut.origin, cut.entries.map((e) => e.name)], [true, 'homebrew', ['Tough Hide', 'Path of Ash']]);

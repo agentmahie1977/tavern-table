@@ -1590,6 +1590,7 @@ const Store = (() => {
         return r.json();
       }).then((d) => {
         Data.srd[name] = d;
+        if (name === 'gear' || name === 'compendium') Data[name] = d;
         mergeHomebrew();
         emit('data', name);
         return d;
@@ -1638,16 +1639,23 @@ const Store = (() => {
     }
     return v;
   }
-  const Data = { rules: null, spells: null, monsters: null, features: null, spellsById: null, monstersById: null, srd: {} };
+  const Data = { gear: null, compendium: null, rules: null, spells: null, monsters: null, features: null, spellsById: null, monstersById: null, srd: {} };
   // The rules, spell list, bestiary and feature texts everyone sees: the SRD plus this table's homebrew.
   function mergeHomebrew() {
     // entries kept for some campaigns only (camps) count in those campaigns
     const hb = [...S.hb.values()].filter((f) => hbIn(f, S.camp));
     const srd = Data.srd;
     const of = (k) => hb.filter((f) => f && f.kind === k && f.id);
+    const traits = {};
+    [...of('race'), ...of('background')].forEach((f) => (Array.isArray(f.features) ? f.features : []).slice(0, 60).forEach((ft, k) => {
+      traits['hb-' + f.id + '-' + k] = { n: String((ft && ft.name) || 'Trait').slice(0, 60), d: String((ft && ft.desc) || '').slice(0, 8000), hb: true };
+    }));
     if (srd.rules) {
-      const R = Object.assign({}, srd.rules, { classes: {} });
+      const R = Object.assign({}, srd.rules, { classes: {}, races: {}, subraces: Object.assign({}, srd.rules.subraces), backgrounds: Object.assign({}, srd.rules.backgrounds), traits: Object.assign({}, srd.rules.traits, traits) });
       for (const k in srd.rules.classes) R.classes[k] = Object.assign({}, srd.rules.classes[k], { subs: srd.rules.classes[k].subs.slice() });
+      for (const k in srd.rules.races) R.races[k] = Object.assign({}, srd.rules.races[k], { subs: srd.rules.races[k].subs.slice() });
+      // what gear.json adds: tools, languages, starting equipment, what a second class brings
+      if (srd.gear) R.extra = Object.assign({}, srd.gear, { backgrounds: Object.assign({}, srd.gear.backgrounds) });
       of('class').forEach((f) => {
         const C = Core.homebrewClass(f, srd.rules);
         if (C) R.classes['hb-' + f.id] = C;
@@ -1656,14 +1664,26 @@ const Store = (() => {
         const C = R.classes[f.cls];
         if (!C) return;
         const start = C.hb ? C.subStart : (C.subs[0] && C.subs[0].start) || 3;
-        C.subs.push({ i: 'hb-' + f.id, n: String(f.name || 'Homebrew subclass').slice(0, 60), flavor: C.hb ? C.subFlavor : (C.subs[0] && C.subs[0].flavor) || 'Subclass', start, levels: Core.featureLevels(f.features, 'hb-' + f.id), d: String(f.desc || '').slice(0, 3000), hb: true });
+        C.subs.push({ i: 'hb-' + f.id, n: String(f.name || 'Homebrew subclass').slice(0, 60), flavor: C.hb ? C.subFlavor : (C.subs[0] && C.subs[0].flavor) || 'Subclass', start, levels: Core.featureLevels(f.features, 'hb-' + f.id), d: String(f.desc || '').slice(0, 12000), hb: true, casting: Core.subCasting(f), table: Core.cleanTable(f.table) });
+      });
+      of('race').filter((f) => !f.parent).forEach((f) => (R.races['hb-' + f.id] = Core.raceFromHomebrew(f)));
+      of('race').filter((f) => f.parent).forEach((f) => {
+        const top = R.races[f.parent];
+        if (!top) return;
+        R.subraces['hb-' + f.id] = Core.raceFromHomebrew(f);
+        top.subs.push('hb-' + f.id);
+      });
+      of('background').forEach((f) => {
+        const b = Core.backgroundFromHomebrew(f, srd.rules);
+        R.backgrounds['hb-' + f.id] = b.base;
+        if (R.extra) R.extra.backgrounds['hb-' + f.id] = b.more;
       });
       Data.rules = R;
     }
     if (srd.features || S.hb.size) {
       const F = Object.assign({}, srd.features || {});
-      [...of('class'), ...of('subclass')].forEach((f) => (Array.isArray(f.features) ? f.features : []).slice(0, 40).forEach((ft, k) => {
-        F['hb-' + f.id + '-' + k] = { n: String((ft && ft.name) || 'Feature').slice(0, 60), lvl: Core.clamp(Number(ft && ft.lvl) || 1, 1, 20), d: String((ft && ft.desc) || '').slice(0, 3000) };
+      [...of('class'), ...of('subclass')].forEach((f) => (Array.isArray(f.features) ? f.features : []).slice(0, 60).forEach((ft, k) => {
+        F['hb-' + f.id + '-' + k] = { n: String((ft && ft.name) || 'Feature').slice(0, 60), lvl: Core.clamp(Number(ft && ft.lvl) || 1, 1, 20), d: String((ft && ft.desc) || '').slice(0, 8000), hb: true, fx: (Array.isArray(ft && ft.effects) ? ft.effects : []).map(Core.describeEffect).filter(Boolean) };
       }));
       Data.features = F;
     }
@@ -2577,6 +2597,13 @@ const Store = (() => {
   /* --------------------------------------------- derived hero stats */
   // cached per hero object; a change to any homebrew feat starts a new cache
   let derivedCache = new WeakMap();
+  // a feat by id: homebrew, or one from the SRD ("srd-grappler")
+  function featDoc(id) {
+    if (S.hb.has(id)) return S.hb.get(id);
+    const f = /^srd-/.test(id) && Data.gear && Data.gear.feats.find((x) => 'srd-' + x.i === id);
+    return f ? { id, kind: 'feat', name: f.n, desc: f.d, req: f.req.map(([a, n]) => Core.ABIL_NAME[a] + ' ' + n).join(', '), needs: f.req, effects: [], srd: true } : null;
+  }
+  const allFeats = () => (Data.gear ? Data.gear.feats.map((f) => featDoc('srd-' + f.i)) : []).concat([...S.hb.values()].filter((f) => (f.kind || 'feat') === 'feat')).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   function featsFor(ch) {
     if (!ch) return [];
     const out = [];
@@ -2588,35 +2615,49 @@ const Store = (() => {
       }
     };
     (Array.isArray(ch.feats) ? ch.feats : []).forEach((id) => {
-      const f = S.hb.get(id);
+      const f = featDoc(id);
       if (f && (f.kind || 'feat') === 'feat') add(f);
     });
     // a magic item counts while it's equipped, and attuned if it needs attunement
     (Array.isArray(ch.inv) ? ch.inv : []).forEach((it) => {
       const f = it && it.hb && S.hb.get(it.hb);
       if (f && f.kind === 'item' && it.eq && (!f.attune || it.at)) add(f);
+      // a magic item from the SRD carries what it does with it
+      if (it && !it.hb && Array.isArray(it.fx) && it.id && it.eq && (!it.ma || it.at)) {
+        const g = Data.rules && it.g;
+        add({ id: 'v' + it.id, kind: 'item', name: it.n || 'Item', effects: it.fx, weapon: g && Data.rules.weapons[g] ? g : '', armor: g && Data.rules.armor[g] ? g : '' });
+      }
     });
     const level = Core.clamp(parseInt(ch.level, 10) || 1, 1, 20);
-    const fromSource = (f, kind) => {
+    const fromSource = (f, kind, lvl, cl) => {
       if (!f || f.kind !== kind) return;
-      (Array.isArray(f.features) ? f.features : []).slice(0, 40).forEach((ft, k) => {
+      (Array.isArray(f.features) ? f.features : []).slice(0, 60).forEach((ft, k) => {
         // a feature counts when it does something: effects, or a way to use it (action, cost, roll)
-        if (ft && Core.clamp(Number(ft.lvl) || 1, 1, 20) <= level && ((Array.isArray(ft.effects) && ft.effects.length) || ft.act)) {
-          add({ id: f.id + 'f' + k, kind: 'feature', name: ft.name || 'Feature', desc: ft.desc || '', act: ft.act, costRes: ft.costRes, costN: ft.costN, roll: ft.roll, note: ft.note, effects: Array.isArray(ft.effects) ? ft.effects : [] });
-        }
+        if (!ft || Core.clamp(Number(ft.lvl) || 1, 1, 20) > lvl || !((Array.isArray(ft.effects) && ft.effects.length) || ft.act)) return;
+        const o = { id: f.id + 'f' + k, kind: 'feature', name: ft.name || 'Feature', desc: ft.desc || '', act: ft.act, costRes: ft.costRes, costN: ft.costN, roll: ft.roll, heal: ft.heal, save: ft.save, saveOn: ft.saveOn, dc: ft.dc, dcAb: ft.dcAb, note: ft.note, effects: Array.isArray(ft.effects) ? ft.effects : [] };
+        if (cl) o.cl = cl;
+        add(o);
       });
     };
-    if (/^hb-/.test(ch.cls || '')) fromSource(S.hb.get(ch.cls.slice(3)), 'class');
-    if (/^hb-/.test(ch.subclass || '')) fromSource(S.hb.get(ch.subclass.slice(3)), 'subclass');
+    const hbOf = (ref) => (/^hb-/.test(ref || '') ? S.hb.get(String(ref).slice(3)) : null);
+    const parts = Data.rules ? Core.classParts(ch, Data.rules) : [{ key: ch.cls, level, subclass: ch.subclass }];
+    parts.forEach((p) => {
+      fromSource(hbOf(p.key), 'class', p.level, p.key);
+      fromSource(hbOf(p.subclass), 'subclass', p.level, p.key);
+    });
+    fromSource(hbOf(ch.race), 'race', level);
+    fromSource(hbOf(ch.subrace), 'race', level);
+    fromSource(hbOf(ch.background), 'background', level);
     return out;
   }
   // Heroes that use someone's private entries (vis "me"): the device that can see the entries saves the
   // finished numbers in the hero (ch.snap); devices that can't see them show those numbers.
-  const SNAP_V = 1;
+  const SNAP_V = 2;
   // every homebrew entry a hero's numbers depend on, as "hb-<id>"
   function hbRefs(ch) {
-    const out = [ch.cls, ch.subclass].filter((x) => typeof x === 'string' && /^hb-/.test(x));
-    (Array.isArray(ch.feats) ? ch.feats : []).forEach((id) => out.push('hb-' + id));
+    const multi = (Array.isArray(ch.multi) ? ch.multi : []).filter(Boolean);
+    const out = [ch.cls, ch.subclass, ch.race, ch.subrace, ch.background].concat(...multi.map((m) => [m.cls, m.subclass])).filter((x) => typeof x === 'string' && /^hb-/.test(x));
+    (Array.isArray(ch.feats) ? ch.feats : []).forEach((id) => /^srd-/.test(id) || out.push('hb-' + id));
     (Array.isArray(ch.inv) ? ch.inv : []).forEach((it) => it && it.hb && it.eq && out.push('hb-' + it.hb));
     return [...new Set(out)];
   }
@@ -2635,12 +2676,14 @@ const Store = (() => {
     if (!s || s.by === S.me.pk || !gone.some((r) => s.priv.includes(r))) return null;
     // without the class nothing here could be right, so even older numbers are better; for a feat or an item,
     // numbers from before the hero last changed are not
-    return gone.includes(ch.cls) || gone.includes(ch.subclass) || s.k === Core.buildKey(ch) ? s : null;
+    return gone.some(isClassRef(ch)) || s.k === Core.buildKey(ch) ? s : null;
   }
   // can this device open the hero in the builder? A class it can't see would be replaced by another one.
   // null = yes; { known } = no, and known says whether it's certain that the class is someone's private entry
+  // is this reference one of the hero's classes or subclasses?
+  const isClassRef = (ch) => (r) => r === ch.cls || r === ch.subclass || (Array.isArray(ch.multi) ? ch.multi : []).some((m) => m && (m.cls === r || m.subclass === r));
   function hiddenClass(ch) {
-    const gone = missingHb(ch).filter((r) => r === ch.cls || r === ch.subclass);
+    const gone = missingHb(ch).filter(isClassRef(ch));
     if (!gone.length) return null;
     const s = readSnap(ch);
     const known = !!s && s.by !== S.me.pk && gone.some((r) => s.priv.includes(r));
@@ -2659,7 +2702,7 @@ const Store = (() => {
       const priv = refs.filter((r) => (S.hb.get(r.slice(3)) || {}).vis === 'me');
       const old = readSnap(ch);
       const own = !!old && old.by === S.me.pk;
-      const clsGone = [ch.cls, ch.subclass].some((r) => refs.includes(r) && !S.hb.has(r.slice(3)));
+      const clsGone = refs.filter(isClassRef(ch)).some((r) => !S.hb.has(r.slice(3)));
       // nothing private any more (or the entry was deleted): drop the numbers this person saved
       if (!priv.length || clsGone) {
         if (own) W.upd('chars/' + ch.id, { snap: '' });
@@ -2669,7 +2712,7 @@ const Store = (() => {
       const k = Core.buildKey(ch);
       const h = Core.hashText(SNAP_V + Core.stableJson(refs.map((r) => {
         const f = S.hb.get(r.slice(3));
-        return f ? [r, f.updated, f.kind, f.vis, f.name, f.effects, f.features] : [r];
+        return f ? [r, f.updated, f.kind, f.vis, f.name, f.effects, f.features, f.casting, f.table, f.weaponDef, f.armorDef] : [r];
       })));
       if (own && old.k === k && old.h === h) return;
       const d = derived(ch);
@@ -2708,7 +2751,7 @@ const Store = (() => {
   return {
     S, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, setView, boot, clone, deepMerge, colorFor, PALETTE,
     storeBlob, dropBlob, preparePicture, blobToBase64, canvasBlob, loadImage, sleep, sizeOf,
-    derived, heroHp, featsFor, missingHb, hiddenClass,
+    derived, heroHp, featsFor, featDoc, allFeats, missingHb, hiddenClass,
     pushPresence,
     presence: () => myPresence,
     relayPending: () => relay.ops.length + relay.wait.length,

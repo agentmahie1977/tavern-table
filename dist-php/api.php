@@ -353,6 +353,15 @@ function apply_write($cid, $op, $user) {
 function same($a, $b) {
   return enc($a) === enc($b);
 }
+// every part of a document except these is the same before and after
+function same_but($cur, $next, $keys) {
+  if (!is_obj($cur) || !is_obj($next)) return false;
+  foreach (array_keys(get_object_vars($cur) + get_object_vars($next)) as $k) {
+    $k = (string) $k;
+    if (!in_array($k, $keys, true) && !same(prop($cur, $k), prop($next, $k))) return false;
+  }
+  return true;
+}
 function allowed($cid, $p, $op, $cur, $next, $user) {
   $i = strpos($p, '/');
   $col = substr($p, 0, $i);
@@ -374,8 +383,8 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
     if ($dm) return true;
     // players end their turn and share party coins; the scene, combat and campaign name are the DM's
     if ($p !== 'game/state' || !$next) return false;
-    foreach (array('scene', 'combat', 'cname', 'diag') as $k) if (!same(prop($cur, $k), prop($next, $k))) return false;
-    return true;
+    // the parts players change; everything else is the DM's
+    return same_but(is_obj($cur) ? $cur : new stdClass(), $next, array('turn', 'round', 'coins'));
   }
   if ($col === 'library') return library_allowed($cid, $id, $cur, $next, $user);
   if ($dm) return true;
@@ -387,11 +396,14 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
     $doc = get_doc($cid, 'chars/' . $ch);
     return is_obj($doc) && prop($doc, 'owner') === $me;
   };
+  // a hero the DM left for someone to take
+  if ($col === 'chars' && $cur && $next && prop($cur, 'claim') && !prop($cur, 'owner') && prop($next, 'owner') === $me) return true;
   if ($col === 'chars' || $col === 'templates') return (!$cur || $owns($cur)) && (!$next || $owns($next));
   if ($col === 'tokens') {
-    $mine = function ($x) use ($owns, $ownsHero) {
-      return $owns($x) || $ownsHero(prop($x, 'char'));
+    $mine = function ($x) use ($owns, $ownsHero, $me) {
+      return $owns($x) || in_list(prop($x, 'ctl'), $me) || $ownsHero(prop($x, 'char'));
     };
+    if ($cur && $next && (!same(prop($cur, 'c'), prop($next, 'c')) || !same(prop($cur, 'r'), prop($next, 'r'))) && prop(get_doc($cid, 'game/state'), 'pause')) return false;
     return (!$cur || $mine($cur)) && (!$next || $mine($next));
   }
   if ($col === 'log') {
@@ -399,7 +411,44 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
     return (!$cur || prop($cur, 'by') === $me) && prop($next, 'by') === $me;
   }
   if ($col === 'homebrew') return (!$cur || prop($cur, 'by') === $me) && (!$next || prop($next, 'by') === $me);
-  // scenes, mapchunks, encounters, art and anything else: the DM's
+  $by = function ($x) use ($me) {
+    return is_obj($x) && prop($x, 'by') === $me;
+  };
+  if ($col === 'macros') return (!$cur || $by($cur)) && (!$next || $by($next));
+  if ($col === 'journal') {
+    if (!$cur || $by($cur)) return !$next || $by($next);
+    // someone else's page they may edit: the words, not who sees it
+    $can = prop($cur, 'edit') === 'all' || in_list(prop($cur, 'edit'), $me);
+    $sees = prop($cur, 'see') === 'all' || in_list(prop($cur, 'see'), $me);
+    return $next && $can && $sees && same_but($cur, $next, array('title', 'body', 'updated'));
+  }
+  if ($col === 'objs') {
+    $opts = prop(get_doc($cid, 'game/state'), 'opts');
+    if ($next && is_obj($opts) && prop($opts, 'draw') === 0) return false;
+    if ($cur && !$by($cur)) return false;
+    return !$next || ($by($next) && in_array(prop($next, 'ly'), array('map', 'tok'), true) && in_array(prop($next, 'k'), array('draw', 'text', 'img', 'shape'), true));
+  }
+  if ($col === 'decks') return $cur && $next && prop($cur, 'vis') !== 'dm' && prop($cur, 'open') && same_but($cur, $next, array('left', 'disc'));
+  if ($col === 'hands') {
+    if ($id === $me) return !$next || $owns($next);
+    // handing a card to someone else: it can only be added
+    if (!$next || prop($next, 'owner') !== $id) return false;
+    if (!$cur) return same_but((object) array('owner' => $id), $next, array('cards'));
+    if (!same_but($cur, $next, array('cards')) || !is_obj(prop($next, 'cards'))) return false;
+    foreach (is_obj(prop($cur, 'cards')) ? get_object_vars($cur->cards) : array() as $k => $v) if (!same($v, prop($next->cards, $k))) return false;
+    return true;
+  }
+  if ($col === 'shops') return $cur && $next && prop($cur, 'vis') === 'all' && prop($cur, 'open') && same_but($cur, $next, array('items'));
+  if ($col === 'scenes') {
+    // players open and close ordinary doors, nothing else
+    if (!$cur || !$next || !same_but($cur, $next, array('open')) || !is_obj(prop($next, 'open'))) return false;
+    $doors = array();
+    foreach (is_array(prop($cur, 'walls')) ? $cur->walls : array() as $w) if (is_array($w) && isset($w[4]) && $w[4] === 'd') $doors[door_key($w)] = 1;
+    $was = is_obj(prop($cur, 'open')) ? $cur->open : new stdClass();
+    foreach (get_object_vars($next->open) as $k => $v) if (!same(prop($was, $k), $v) && !(isset($doors[$k]) && ($v === 0 || $v === 1))) return false;
+    return true;
+  }
+  // mapchunks, encounters, art, music, roll tables, DM notes and anything else: the DM's
   return false;
 }
 // The shared homebrew library (library/<id of the homebrew entry it came from>). Only the person who made the
@@ -614,17 +663,98 @@ function stream_backup() {
 /* --------------------------------------------------------------- poll */
 // What server.js pushes over its live stream, asked for instead:
 // changed documents since `since` (or everything), and who is here.
-// official book content someone imported (homebrew with vis "me") is theirs alone: in accounts mode
-// nobody else is sent it (others see it as missing)
-function hidden_text($p, $text, $user) {
-  if (!ACCOUNTS || !$user || $text === null || strpos($p, 'homebrew/') !== 0 || strpos($text, '"vis":"me"') === false) return false;
+// What one signed-in person may see of a document: its text, a cut-down copy, or null (they hear it as missing).
+// Without accounts everyone is trusted and sees everything. server.js has the same rules in viewFor().
+function in_list($l, $id) {
+  return is_array($l) && in_array($id, $l, true);
+}
+function view_text($cid, $p, $text, $user) {
+  if (!ACCOUNTS || !$user || $text === null) return $text;
+  $col = substr($p, 0, strpos($p, '/'));
+  $me = $user['id'];
+  $dm = !empty($user['dm']);
+  // most documents are for everyone: decide that without reading them
+  if ($col === 'homebrew') {
+    if (strpos($text, '"vis":"me"') === false) return $text;
+  } elseif ($col === 'log') {
+    if (strpos($text, '"to":[') === false && ($dm || strpos($text, '"priv":') === false)) return $text;
+  } elseif ($col !== 'macros') {
+    if ($dm) return $text;
+    if ($col === 'dm' || $col === 'encounters' || $col === 'files') return null;
+    if ($col === 'tokens' || $col === 'init') {
+      if (strpos($text, '"hidden":') === false) return $text;
+    } elseif ($col === 'scenes') {
+      if (strpos($text, '"s"]') === false) return $text;
+    } elseif (!in_array($col, array('journal', 'objs', 'rolltables', 'shops', 'decks', 'music', 'hands'), true)) return $text;
+  }
   $d = json_decode($text, false, 512);
-  return is_obj($d) && prop($d, 'vis') === 'me' && prop($d, 'by') !== $user['id'];
+  if (!is_obj($d)) return $text;
+  $mine = prop($d, 'by') === $me;
+  switch ($col) {
+    case 'homebrew':
+      return prop($d, 'vis') === 'me' && !$mine ? null : $text;
+    case 'macros':
+      return prop($d, 'vis') === 'all' || $mine ? $text : null;
+    case 'log':
+      $to = prop($d, 'to');
+      // whispers: the people in it. The DM hears only that there is one, so the log can still be cleared.
+      if (is_array($to) && !$mine && !in_list($to, $me) && !($dm && in_list($to, 'dm'))) {
+        return $dm ? enc(array('kind' => 'whisper', 'ts' => prop($d, 'ts'), 'by' => prop($d, 'by'))) : null;
+      }
+      return !$dm && prop($d, 'priv') && !$mine ? null : $text;
+    case 'tokens':
+      if (!prop($d, 'hidden') || prop($d, 'owner') === $me || in_list(prop($d, 'ctl'), $me)) return $text;
+      $ch = prop($d, 'kind') === 'pc' && is_string(prop($d, 'char')) ? get_doc($cid, 'chars/' . $d->char) : null;
+      return is_obj($ch) && prop($ch, 'owner') === $me ? $text : null;
+    case 'init':
+      if (!prop($d, 'hidden')) return $text;
+      $o = array('name' => 'Someone');
+      foreach (array('val', 'dex', 'ord', 'ts') as $k) if (has($d, $k)) $o[$k] = $d->$k;
+      $o['kind'] = 'monster';
+      $o['hidden'] = 1;
+      return enc($o);
+    case 'journal':
+      return prop($d, 'see') === 'all' || in_list(prop($d, 'see'), $me) || $mine ? $text : null;
+    case 'objs':
+      return $mine || !(prop($d, 'ly') === 'gm' || prop($d, 'hid')) ? $text : null;
+    case 'rolltables':
+    case 'shops':
+      return prop($d, 'vis') === 'all' ? $text : null;
+    case 'decks':
+      return prop($d, 'vis') === 'dm' ? null : $text;
+    case 'music':
+      return is_obj(prop($d, 'play')) && prop($d->play, 'on') ? $text : null;
+    case 'hands':
+      if (prop($d, 'owner') === $me) return $text;
+      $n = 0;
+      foreach (is_obj(prop($d, 'cards')) ? get_object_vars($d->cards) : array() as $c) if ($c) $n++;
+      return enc(array('owner' => prop($d, 'owner'), 'n' => $n));
+    case 'scenes':
+      // a secret door looks like any other wall until it's open
+      if (!is_array(prop($d, 'walls'))) return $text;
+      foreach ($d->walls as $i => $w) {
+        if (!is_array($w) || !isset($w[4]) || $w[4] !== 's') continue;
+        $k = door_key($w);
+        $d->walls[$i] = array_slice($w, 0, 4);
+        if (is_obj(prop($d, 'open')) && prop($d->open, $k)) $d->walls[$i][] = 'd';
+      }
+      return enc($d);
+  }
+  return $text;
+}
+// the name of a door in scene.open: its ends, written as the page writes numbers
+function door_key($w) {
+  return implode('_', array_map(function ($v) {
+    return is_string($v) ? $v : json_encode(is_float($v) && $v == floor($v) && abs($v) < 1e15 ? (int) $v : $v);
+  }, array_slice($w, 0, 4)));
 }
 function snapshot_json($cid, $user = null) {
   $parts = array();
   $st = q('SELECT p, d FROM docs WHERE d IS NOT NULL AND ((cid = ? AND g = 0) OR (cid = ? AND g = 1))', array($cid, 'main'));
-  while ($r = $st->fetch(PDO::FETCH_NUM)) if (!hidden_text($r[0], $r[1], $user)) $parts[] = enc($r[0]) . ':' . pub_text($r[0], $r[1]);
+  while ($r = $st->fetch(PDO::FETCH_NUM)) {
+    $v = view_text($cid, $r[0], $r[1], $user);
+    if ($v !== null) $parts[] = enc($r[0]) . ':' . pub_text($r[0], $v);
+  }
   return '{' . implode(',', $parts) . '}';
 }
 function peers_json($cid, $now) {
@@ -685,7 +815,10 @@ function poll($cid, $user, $sess) {
   } elseif ($since < $seq) {
     $parts = array();
     $st = q('SELECT p, d FROM docs WHERE seq > ? AND (cid = ? OR (cid = ? AND g = 1)) ORDER BY seq', array($since, $cid, 'main'));
-    while ($r = $st->fetch(PDO::FETCH_NUM)) $parts[] = '{"p":' . enc($r[0]) . ',"d":' . ($r[1] === null || hidden_text($r[0], $r[1], $user) ? 'null' : pub_text($r[0], $r[1])) . '}';
+    while ($r = $st->fetch(PDO::FETCH_NUM)) {
+      $v = view_text($cid, $r[0], $r[1], $user);
+      $parts[] = '{"p":' . enc($r[0]) . ',"d":' . ($v === null ? 'null' : pub_text($r[0], $v)) . '}';
+    }
     $out .= ',"docs":[' . implode(',', $parts) . ']';
   } else $out .= ',"docs":[]';
   // nothing new: the answer is just the two numbers (an idle poll costs next to nothing)
@@ -862,7 +995,7 @@ function route() {
       ? q1('SELECT d FROM chunks WHERE cid = ? AND p = ?', array(is_global($p) ? 'main' : $cid, $p))
       : q1('SELECT d FROM docs WHERE cid = ? AND p = ?', array(is_global($p) ? 'main' : $cid, $p));
     // a map piece never changes (a new upload gets a new id): the browser may keep it
-    if (hidden_text($p, $txt, $user)) $txt = null;
+    $txt = view_text($cid, $p, $txt, $user);
     json_out(200, '{"d":' . ($txt === null ? 'null' : pub_text($p, $txt)) . '}', $txt !== null && is_chunk($p) ? 'private, max-age=31536000, immutable' : 'no-store');
   }
   if ($method === 'POST' && $route === 'write') {

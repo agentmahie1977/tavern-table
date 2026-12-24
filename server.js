@@ -61,7 +61,7 @@ const PAGE_GZ = zlib.gzipSync(PAGE);
 const PAGE_TAG = '"' + crypto.createHash('sha1').update(PAGE).digest('hex').slice(0, 16) + '"';
 const dataGz = new Map();
 const wantsGzip = (req) => /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
-const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features', 'compendium']);
+const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features', 'gear', 'compendium']);
 
 /* ---------------------------------------------------------- documents */
 // paths look like "tokens/t123"; map pieces ("mapchunks/...") are kept as files

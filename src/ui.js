@@ -60,6 +60,68 @@ const UI = (() => {
     return r >= 1 ? 'Unhurt' : r > 0.5 ? 'Hurt' : 'Bloodied';
   }
 
+  /* ------------------------------------------------------- formatted text */
+  // a small, safe markdown: everything is escaped first, and only https links come through
+  function mdLine(t) {
+    const code = [];
+    let s = esc(t).replace(/`([^`]+)`/g, (m, c) => '\u0001' + (code.push(c) - 1) + '\u0001');
+    s = s.replace(/\[([^\]\n]{1,200})\]\((https:\/\/[^\s()<>]{1,600})\)/g, (m, l, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${l}</a>`);
+    s = s.replace(/\*\*\*(\S(?:[^*]*\S)?)\*\*\*/g, '<b><i>$1</i></b>').replace(/\*\*(\S(?:[^*]*\S)?)\*\*/g, '<b>$1</b>').replace(/(^|[^\w*])\*(\S(?:[^*]*\S)?)\*(?![\w*])/g, '$1<i>$2</i>').replace(/(^|[^\w_])_(\S(?:[^_]*\S)?)_(?!\w)/g, '$1<i>$2</i>').replace(/~~(\S(?:[^~]*\S)?)~~/g, '<s>$1</s>');
+    return s.replace(/\u0001(\d+)\u0001/g, (m, i) => `<code>${code[i]}</code>`);
+  }
+  function md(text) {
+    const lines = String(text == null ? '' : text).replace(/\r/g, '').split('\n');
+    const out = [];
+    let para = [];
+    let list = null;
+    const flush = () => {
+      if (para.length) out.push('<p>' + para.map(mdLine).join('<br>') + '</p>');
+      para = [];
+      if (list) out.push(`<${list.t}>${list.i.map((x) => '<li>' + mdLine(x) + '</li>').join('')}</${list.t}>`);
+      list = null;
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      let m;
+      if (!l.trim()) flush();
+      else if ((m = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*$/.exec(l))) {
+        flush();
+        out.push(`<h4 class="md-h${Math.min(3, m[1].length)}">${mdLine(m[2])}</h4>`);
+      } else if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1] || '') && /-/.test(lines[i + 1])) {
+        flush();
+        const cells = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((x) => mdLine(x.trim()));
+        const head = cells(l);
+        const rows = [];
+        for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) rows.push(cells(lines[i]));
+        i--;
+        out.push(`<div class="tbl"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) {
+        flush();
+        out.push('<hr>');
+      } else if ((m = /^\s*(?:[-*•]|(\d{1,3})[.)])\s+(.+)$/.exec(l))) {
+        const t = m[1] ? 'ol' : 'ul';
+        if (para.length || (list && list.t !== t)) flush();
+        (list = list || { t, i: [] }).i.push(m[2]);
+      } else if (/^\s*>\s?/.test(l)) {
+        flush();
+        out.push('<blockquote>' + mdLine(l.replace(/^\s*>\s?/, '')) + '</blockquote>');
+      } else if (list && /^\s+\S/.test(l)) list.i[list.i.length - 1] += ' ' + l.trim();
+      else {
+        if (list) flush();
+        para.push(l);
+      }
+    }
+    flush();
+    return raw(out.join(''));
+  }
+  // parts that fold open and shut keep the way the person left them when the page redraws
+  const folds = new Map();
+  document.addEventListener('toggle', (e) => {
+    const k = e.target && e.target.dataset && e.target.dataset.fold;
+    if (k) folds.set(k, e.target.open);
+  }, true);
+  const keepFolds = (el) => el.querySelectorAll('details[data-fold]').forEach((x) => folds.has(x.dataset.fold) && (x.open = folds.get(x.dataset.fold)));
+
   /* ------------------------------------------------------ file helpers */
   // claude.ai pages save through the downloads capability; elsewhere a normal download link
   async function saveFile(filename, text) {
@@ -172,6 +234,7 @@ const UI = (() => {
         const [fid, caret] = focusInfo(body);
         const st = body.scrollTop;
         body.innerHTML = s;
+        keepFolds(body);
         body.scrollTop = st;
         restoreFocus(body, fid, caret);
       };
@@ -325,6 +388,18 @@ const UI = (() => {
     $('#side').hidden = !p;
     for (const k in panels) panels[k].el.hidden = k !== p;
     if (p) renderPanel(p, true);
+    sizeSide();
+    Board.refresh();
+  }
+  // a wider side panel: for the builder, and whenever the person asks for one
+  let sideWide = !!Store.LS.get('tt.sideWide', false);
+  function sizeSide() {
+    const main = $('#main');
+    const wide = sideWide || (H.view === 'build' && currentPanel() === 'heroes');
+    if (!main || main.classList.contains('side-wide') === wide) return;
+    main.classList.toggle('side-wide', wide);
+    const b = $('#sideWide');
+    if (b) b.setAttribute('aria-pressed', String(sideWide));
     Board.refresh();
   }
   function renderPanel(id, force) {
@@ -345,9 +420,11 @@ const UI = (() => {
     const st = p.el.scrollTop;
     const [fid, caret] = focusInfo(p.el);
     p.el.innerHTML = s;
+    keepFolds(p.el);
     p.el.scrollTop = st;
     restoreFocus(p.el, fid, caret);
     if (p.after) p.after();
+    if (id === 'heroes') sizeSide();
   }
   const pending = new Set();
   let raf = 0;
@@ -430,8 +507,7 @@ const UI = (() => {
   }
 
   /* ================================================= HEROES PANEL */
-  const H = { view: 'list', id: null, draft: null, editId: null, mode: 'normal', spellQ: '', spellLvl: 0, wq: '' };
-  const DRAFT_KEY = 'tt.draft';
+  const H = { view: 'list', id: null, draft: null, editId: null, mode: 'normal', up: null, step: 'start', openRow: {}, q: {}, spellLvl: {}, browse: '' };
 
   function rulesReady() {
     return !!D.rules;
@@ -459,9 +535,9 @@ const UI = (() => {
 
   function heroesRender() {
     if (!rulesReady()) return html`<div class="empty"><h3>Opening the rulebook…</h3><p class="hint">Loading classes, races and gear.</p></div>`;
-    if (H.view === 'build') return builderHtml();
+    if (H.view === 'build') return Builder.html();
     if (H.view === 'sheet') {
-      if (S.chars.has(H.id)) return sheetHtml(S.chars.get(H.id));
+      if (S.chars.has(H.id)) return Hero.sheet(S.chars.get(H.id));
       // a brand-new hero can take a moment to come back from the store
       return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hero-back">${icon('back')} Heroes</button></div>
         <div class="empty"><h3>${S.loaded ? 'Opening this hero…' : 'Loading heroes…'}</h3><p class="hint">If it doesn’t appear, it may have been deleted. Go back to the list.</p></div>`;
@@ -485,340 +561,15 @@ const UI = (() => {
       ${all.length ? html`<div class="list">${rows}</div>` : html`<div class="empty"><h3>No heroes at this table yet</h3>
         <p class="hint">Build a 5e character from the SRD races and classes. Their token, hit points and spells come with them to the map.</p>
         <button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} Create a hero</button></div>`}
+      ${S.readOnly ? '' : html`<div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hero-import">${icon('upload')} Open a hero file</button></div>`}
       <p class="hint">Rolls from a hero’s sheet show up for everyone in the dice log.</p>
-      ${partyCardHtml()}`;
+      ${Hero.partyCard()}`;
   }
 
-  /* ---------------------------------------------------- inventory */
-  // Hero items live in the hero (ch.inv, ch.coins); party items are party/* docs, party coins in game/state.
-  const COINS = [['pp', 'Platinum'], ['gp', 'Gold'], ['ep', 'Electrum'], ['sp', 'Silver'], ['cp', 'Copper']];
-  const cleanQty = (v) => Math.max(0, Math.min(9999, Math.floor(Number(v) || 0)));
-  function coinsHtml(coins, prefix, edit) {
-    const c = coins || {};
-    return html`<div class="coins">${COINS.map(([k, n]) => html`<label class="coin"><span>${k}</span><input type="number" id="${prefix}-${k}" data-coin="${k}" value="${cleanQty(c[k])}" min="0" max="9999" inputmode="numeric" aria-label="${n} pieces" ${edit ? '' : 'readonly'}></label>`)}</div>`;
-  }
-  // Common adventuring gear from the SRD 5.1 equipment chapter (names only). Suggestions, not limits: any text can be added.
-  const GEAR_NAMES = ["Abacus", "Acid (vial)", "Alchemist's fire (flask)", "Antitoxin (vial)", "Arrows (20)", "Backpack", "Ball bearings (bag of 1,000)", "Barrel", "Basket", "Bedroll", "Bell", "Blanket", "Block and tackle", "Blowgun needles (50)", "Book", "Bottle (glass)", "Bucket", "Caltrops (bag of 20)", "Candle", "Case (crossbow bolt)", "Case (map or scroll)", "Chain (10 feet)", "Chalk (1 piece)", "Chest", "Climber's kit", "Clothes (common)", "Clothes (costume)", "Clothes (fine)", "Clothes (traveler's)", "Component pouch", "Crossbow bolts (20)", "Crowbar", "Dice set", "Disguise kit", "Dragonchess set", "Druidic focus", "Fishing tackle", "Flask", "Forgery kit", "Grappling hook", "Hammer", "Hammer (sledge)", "Healer's kit", "Herbalism kit", "Holy symbol", "Holy water (flask)", "Hourglass", "Hunting trap", "Ink (1 ounce bottle)", "Ink pen", "Jug", "Ladder (10-foot)", "Lamp", "Lantern (bullseye)", "Lantern (hooded)", "Lock", "Magnifying glass", "Manacles", "Mess kit", "Mirror (steel)", "Navigator's tools", "Oil (flask)", "Paper (one sheet)", "Parchment (one sheet)", "Perfume (vial)", "Pick (miner's)", "Piton", "Playing card set", "Poison (basic vial)", "Poisoner's kit", "Pole (10-foot)", "Pot (iron)", "Potion of healing", "Potion of greater healing", "Potion of superior healing", "Potion of supreme healing", "Pouch", "Quiver", "Ram (portable)", "Rations (1 day)", "Robes", "Rope (hempen, 50 feet)", "Rope (silk, 50 feet)", "Sack", "Scale (merchant's)", "Sealing wax", "Shovel", "Signal whistle", "Signet ring", "Sling bullets (20)", "Soap", "Spellbook", "Spike (iron)", "Spyglass", "Tent (two-person)", "Thieves' tools", "Tinderbox", "Torch", "Vial", "Waterskin", "Whetstone", "Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools", "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools", "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools", "Bagpipes", "Drum", "Dulcimer", "Flute", "Lute", "Lyre", "Horn", "Pan flute", "Shawm", "Viol", "Burglar's pack", "Diplomat's pack", "Dungeoneer's pack", "Entertainer's pack", "Explorer's pack", "Priest's pack", "Scholar's pack", "Camel", "Donkey", "Mule", "Draft horse", "Riding horse", "Warhorse", "Pony", "Mastiff", "Elephant", "Saddle (riding)", "Saddle (pack)", "Saddlebags", "Barding", "Carriage", "Cart", "Chariot", "Sled", "Wagon", "Rowboat", "Keelboat", "Sailing ship", "Galley", "Longship", "Warship", "Flour (1 pound)", "Wheat (1 pound)", "Salt (1 pound)", "Iron (1 pound)", "Copper (1 pound)", "Silver (1 pound)", "Gold (1 pound)", "Platinum (1 pound)", "Ginger (1 pound)", "Cinnamon (1 pound)", "Pepper (1 pound)", "Cloves (1 pound)", "Chicken", "Goat", "Pig", "Sheep", "Cow", "Ox", "Linen (1 square yard)", "Cotton cloth (1 square yard)", "Silk (1 square yard)", "Ale (gallon)", "Wine (common, pitcher)", "Wine (fine, bottle)", "Meat (chunk)", "Bread (loaf)", "Cheese (hunk)"];
-  // The item-name suggestions live in one <datalist> outside the panels, filled when the rules or the
-  // homebrew items change, instead of ~250 <option>s inside every redraw of a hero sheet or the party card.
-  const itemNamesFor = { rules: null, hb: null };
-  function itemSuggestions() {
-    const R = D.rules;
-    if (itemNamesFor.rules === R && itemNamesFor.hb === S.hb && document.getElementById('itemNames')) return '';
-    itemNamesFor.rules = R;
-    itemNamesFor.hb = S.hb;
-    const names = new Set(GEAR_NAMES);
-    if (R) {
-      Object.values(R.weapons).forEach((w) => names.add(w.n));
-      Object.values(R.armor).forEach((a) => names.add(a.n));
-    }
-    S.hb.forEach((f) => f.kind === 'item' && f.name && names.add(f.name));
-    let dl = document.getElementById('itemNames');
-    if (!dl) {
-      dl = document.createElement('datalist');
-      dl.id = 'itemNames';
-      document.body.appendChild(dl);
-    }
-    setHTML(dl, html`${[...names].sort().map((n) => html`<option value="${n}"></option>`)}`);
-    return '';
-  }
-  function itemRow(it, i, edit, scope, attunedCount) {
-    const magic = it.hb && S.hb.get(it.hb);
-    const isMagic = magic && magic.kind === 'item';
-    const nameBit = isMagic ? html`<button type="button" class="linkish" data-act="hb-read" data-id="${magic.id}">${it.n || magic.name}</button>` : it.n || 'Item';
-    const toggles = isMagic && scope === 'inv' ? html`<div class="chips" style="flex-basis:100%">${html`<button type="button" class="chip" data-act="inv-eq" data-i="${i}" aria-pressed="${!!it.eq}" ${edit ? '' : 'disabled'}>${it.eq ? 'Equipped' : 'Equip'}</button>`}
-      ${magic.attune ? html`<button type="button" class="chip" data-act="inv-at" data-i="${i}" aria-pressed="${!!it.at}" ${edit && (it.at || (attunedCount || 0) < 3) ? '' : 'disabled'}>${it.at ? 'Attuned' : 'Attune'}</button>` : ''}
-      <span class="small muted">${titleCase(magic.rarity || 'uncommon')}${it.eq && (!magic.attune || it.at) ? ' · working' : magic.attune && !it.at ? ' · needs attunement' : ''}</span></div>` : '';
-    return html`<div class="row inv-row"><span class="main"><span class="title" style="display:block">${nameBit}</span>${it.note ? html`<span class="sub" style="display:block">${it.note}</span>` : ''}</span>
-      <div class="stepper"><button type="button" data-act="${scope}-q" data-i="${i}" data-d="-1" aria-label="One fewer" ${edit && cleanQty(it.q) > 0 ? '' : 'disabled'}>−</button><span class="val num">${cleanQty(it.q)}</span><button type="button" data-act="${scope}-q" data-i="${i}" data-d="1" aria-label="One more" ${edit ? '' : 'disabled'}>+</button></div>
-      ${edit ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="${scope}-edit" data-i="${i}" aria-label="Edit ${it.n || 'item'}">Edit</button><button type="button" class="btn btn-ghost btn-sm" data-act="${scope}-move" data-i="${i}">${scope === 'inv' ? 'To party' : 'Take'}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="${scope}-del" data-i="${i}" aria-label="Remove ${it.n || 'item'}">${icon('trash')}</button>` : ''}${toggles}</div>`;
-  }
-  function addItemHtml(scope) {
-    return html`<div class="inv-add"><input type="text" id="${scope}Name" list="itemNames" maxlength="60" placeholder="Type any item name…" autocomplete="off" aria-label="Item name">
-      <input type="number" id="${scope}Qty" value="1" min="1" max="9999" inputmode="numeric" aria-label="How many" style="width:70px">
-      <input type="text" id="${scope}Note" maxlength="120" placeholder="Note (optional)" autocomplete="off" aria-label="Note">
-      <button type="button" class="btn" data-act="${scope}-add">${icon('plus')} Add</button>
-      <p class="hint inv-hint">Suggestions are optional: type anything.</p></div>`;
-  }
-  function invCardHtml(ch, edit) {
-    const inv = Array.isArray(ch.inv) ? ch.inv : [];
-    return html`<div class="card"><div class="card-title"><h3>Inventory</h3><span class="small muted">${inv.length ? plural(inv.length, 'item') : ''}</span></div>
-      ${coinsHtml(ch.coins, 'coin', edit)}
-      ${inv.length ? html`<div class="list">${inv.map((it, i) => itemRow(it, i, edit, 'inv', inv.filter((x) => x.at).length))}</div>` : html`<p class="hint">Nothing carried yet.</p>`}
-      ${inv.some((x) => x.at) ? html`<p class="hint">Attuned to ${inv.filter((x) => x.at).length} of 3 items.</p>` : ''}
-      ${edit ? addItemHtml('inv') : ''}</div>`;
-  }
-  function partyItems() {
-    return [...S.party.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0));
-  }
-  function partyCardHtml() {
-    const edit = !S.readOnly;
-    const items = partyItems();
-    return html`<div class="card"><div class="card-title"><h3>Party inventory</h3><span class="small muted">Shared by everyone</span></div>
-      ${coinsHtml(S.game.coins, 'pcoin', edit)}
-      ${items.length ? html`<div class="list">${items.map((it, i) => itemRow(it, i, edit, 'party'))}</div>` : html`<p class="hint">The party’s shared loot goes here.</p>`}
-      ${edit ? addItemHtml('party') : ''}</div>${itemSuggestions()}`;
-  }
-  // reads the add-item fields of a scope ("inv" or "party")
-  function readNewItem(scope) {
-    const name = String(($('#' + scope + 'Name') || {}).value || '').trim().slice(0, 60);
-    if (!name) {
-      toast('Type the item’s name first.', 'warn');
-      const n = $('#' + scope + 'Name');
-      if (n) n.focus();
-      return null;
-    }
-    const hbItem = [...S.hb.values()].find((f) => f.kind === 'item' && f.name === name);
-    const it = { id: Store.uid('v'), n: name, q: Math.max(1, cleanQty(($('#' + scope + 'Qty') || {}).value) || 1), note: String(($('#' + scope + 'Note') || {}).value || '').trim().slice(0, 120) };
-    if (hbItem) it.hb = hbItem.id;
-    // empty the fields so the next item starts fresh
-    ['Name', 'Note'].forEach((f) => {
-      const el = $('#' + scope + f);
-      if (el) el.value = '';
-    });
-    const qty = $('#' + scope + 'Qty');
-    if (qty) qty.value = '1';
-    return it;
-  }
-  // small sheet to rename an item and change its note; onSave(name, note)
-  function openItemEdit(it, onSave) {
-    Sheet.open({
-      title: 'Edit item',
-      render: () => html`<form class="form" autocomplete="off"><label class="field"><span>Name</span><input type="text" id="itemEditName" maxlength="60" value="${it.n || ''}"></label>
-        <label class="field"><span>Note</span><input type="text" id="itemEditNote" maxlength="120" value="${it.note || ''}" placeholder="Note (optional)"></label>
-        <div class="btn-row end"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button type="submit" class="btn btn-primary" data-act="item-save">Save</button></div></form>`,
-      submit: () => {
-        const name = String(($('#itemEditName') || {}).value || '').trim().slice(0, 60);
-        if (!name) return toast('An item needs a name.', 'warn');
-        const note = String(($('#itemEditNote') || {}).value || '').trim().slice(0, 120);
-        Sheet.close(true);
-        onSave(name, note);
-      },
-    });
-  }
-  // party actions (Heroes list); returns true when handled
-  function partyAct(a, b) {
-    const items = partyItems();
-    const it = b && b.dataset.i !== undefined ? items[Number(b.dataset.i)] : null;
-    if (a === 'party-add') {
-      const n = readNewItem('party');
-      if (!n) return true;
-      Store.Act.partyAdd({ n: n.n, q: n.q, note: n.note, hb: n.hb || null, by: S.me.pk });
-      renderPanel('heroes', true);
-      return true;
-    }
-    if (!it && /^party-/.test(a)) return true;
-    if (a === 'party-edit') {
-      openItemEdit(it, (n, note) => Store.Act.partyPatch(it.id, { n, note }));
-      return true;
-    }
-    if (a === 'party-q') {
-      const q = cleanQty(it.q) + Number(b.dataset.d);
-      if (q <= 0) Store.Act.partyDel(it.id);
-      else Store.Act.partyPatch(it.id, { q });
-      return true;
-    }
-    if (a === 'party-del') {
-      confirmSheet(`Remove ${it.n}?`, 'It’s removed from the party inventory for everyone.', 'Remove', () => Store.Act.partyDel(it.id));
-      return true;
-    }
-    if (a === 'party-move') {
-      const hero = myHero();
-      if (!hero || !canEditChar(hero)) {
-        toast('Make or pick your hero first (People and settings → Playing as).', 'warn');
-        return true;
-      }
-      const inv = (Array.isArray(hero.inv) ? hero.inv : []).concat([{ id: Store.uid('v'), n: it.n, q: cleanQty(it.q) || 1, note: it.note || '', hb: it.hb || null }]);
-      Store.Act.patchChar(hero.id, { inv });
-      Store.Act.partyDel(it.id);
-      toast(`${hero.name || 'Your hero'} takes ${it.n}.`);
-      return true;
-    }
-    return false;
-  }
-
-  /* --------------------------------------------------- hero sheet */
-  function sheetHtml(ch) {
-    const R = D.rules;
-    const d = Store.derived(ch);
-    if (!d) return html`<p class="err">This hero’s data couldn’t be read.</p>`;
-    const edit = canEditChar(ch);
-    const hp = Store.heroHp(ch);
-    const conds = ch.conds || [];
-    const tok = tokenForChar(ch.id);
-    const cls = d.noClass ? { n: 'unknown class' } : d.cls;
-    const sub = d.sub;
-    const snapNote = d.snapBy ? html`<p class="hint">This hero uses book content that only ${Store.accountName(d.snapBy) || 'the person who imported it'} can see. The numbers are right; the text of those entries isn’t shown.</p>`
-      : d.noClass ? html`<p class="hint warn-text">This device can’t see this hero’s class, so the numbers may be wrong. If it’s someone’s private book content, they need to open the table once; otherwise the class was deleted.</p>` : '';
-    const raceName = ch.subrace && R.subraces[ch.subrace] ? R.subraces[ch.subrace].n : d.race ? d.race.n : '';
-    const bg = ch.background === 'custom' ? 'Custom background' : R.backgrounds[ch.background] ? R.backgrounds[ch.background].n : '';
-    const mode = H.mode;
-    const abil = Core.ABILS.map((ab) => html`<div class="abil"><button type="button" class="stat" data-act="roll-check" data-ab="${ab}" ${edit ? '' : 'disabled'}>
-        <span class="k">${Core.ABIL_SHORT[ab]}</span><span class="v">${fmtMod(d.mods[ab])}</span><span class="score">${d.scores[ab]}</span></button>
-        <button type="button" class="save-btn ${d.saves[ab].prof ? 'prof' : ''}" data-act="roll-save" data-ab="${ab}" ${edit ? '' : 'disabled'}>Save ${fmtMod(d.saves[ab].bonus)}</button></div>`);
-    const skills = Object.keys(R.skills).map((sk) => {
-      const s = d.skills[sk];
-      return html`<button type="button" class="skill" data-act="roll-skill" data-sk="${sk}" ${edit ? '' : 'disabled'}><span class="pip ${s.exp ? 'exp' : s.prof ? 'on' : ''}"></span><span class="nm">${R.skills[sk].n}</span><span class="ab">${Core.ABIL_SHORT[s.ab]}</span><span class="bn">${fmtMod(s.bonus)}</span></button>`;
-    });
-    const attacks = d.attacks.map((a, i) => html`<div class="atk-row"><div style="min-width:0"><div class="title" style="font-weight:700">${a.n}${a.prof ? '' : html` <span class="badge red">not proficient</span>`}</div>
-        <div class="sub small muted">${a.dmg} ${a.ty.toLowerCase()}${(a.extra || []).map((x) => ` + ${x[0]} ${x[1]}`).join('')}${a.vers ? ` · two hands ${a.vers}` : ''} · ${a.range}${a.using && a.using.length ? html` · <span style="color:var(--brass-hi)">${a.using.join(', ')}</span>` : ''}</div></div>
-        <span class="bonus">${fmtMod(a.hit)}</span>
-        <button type="button" class="btn btn-sm" data-act="roll-atk" data-i="${i}" ${edit ? '' : 'disabled'}>Attack</button></div>`);
-    if (d.breath) {
-      const b = d.breath;
-      attacks.push(html`<div class="atk-row"><div style="min-width:0"><div class="title" style="font-weight:700">Breath Weapon</div>
-        <div class="sub small muted">${b.dmg} ${b.ty.toLowerCase()} · DC ${b.dc} ${Core.ABIL_SHORT[b.save]} save, half on success · ${b.area.size}-ft ${b.area.shape}</div></div>
-        <span class="bonus">DC ${b.dc}</span><button type="button" class="btn btn-sm" data-act="breath" ${edit ? '' : 'disabled'}>Use</button></div>`);
-    }
-    // spells
-    let spells = '';
-    const grantedBy = new Map(d.granted.map((g) => [g.id, g]));
-    // casting numbers for spells a feat or feature grants with its own ability
-    const grantCast = !d.cast && d.granted.length ? (() => {
-      const ab = (d.granted.find((g) => g.ab) || {}).ab || 'cha';
-      return { ab, dc: 8 + d.pb + d.mods[ab], atk: d.pb + d.mods[ab], mod: d.mods[ab], slots: [0, 0, 0, 0, 0, 0, 0, 0, 0], maxLvl: 0, granted: true };
-    })() : null;
-    if (d.cast || grantCast) {
-      const castInfo = d.cast || grantCast;
-      const known = [...new Set([...(ch.spells || []), ...d.granted.map((g) => g.id)])].map((i) => D.spellsById && D.spellsById.get(i)).filter(Boolean);
-      const byLvl = {};
-      known.forEach((sp) => (byLvl[sp.lvl] = byLvl[sp.lvl] || []).push(sp));
-      const used = ch.slots || {};
-      const lvls = [];
-      for (let l = 0; l <= 9; l++) {
-        const total = l ? castInfo.slots[l - 1] || 0 : 0;
-        if (!byLvl[l] && !total) continue;
-        const pips = [];
-        for (let k = 0; k < total; k++) pips.push(html`<button type="button" class="slot-pip ${k < (used[l] || 0) ? 'used' : ''}" data-act="slot" data-l="${l}" data-k="${k}" aria-label="${ord(l)} level slot ${k + 1}" ${edit ? '' : 'disabled'}></button>`);
-        lvls.push(html`<div class="spell-lvl"><div class="spell-lvl-head"><h4>${l === 0 ? 'Cantrips' : ord(l) + ' level'}${total ? ` · ${total - (used[l] || 0)} of ${total} slots` : ''}</h4>${total ? html`<div class="slot-pips">${pips}</div>` : ''}</div>
-          ${byLvl[l] ? html`<div class="chips">${byLvl[l].sort((a, b) => a.n.localeCompare(b.n)).map((sp) => {
-            const g = grantedBy.get(sp.i);
-            return html`<button type="button" class="chip" data-act="spell" data-i="${sp.i}" title="${g ? 'From ' + g.src : ''}">${sp.n}${sp.conc ? ' ©' : ''}${sp.area ? html` ${icon('area')}` : ''}${g ? html` <span class="muted">${g.always ? '★' : '✦'}</span>` : ''}</button>`;
-          })}</div>` : html`<p class="hint">No ${l ? ord(l) + '-level spells' : 'cantrips'} chosen.</p>`}</div>`);
-      }
-      spells = html`<div class="card"><div class="card-title"><h3>Spellcasting</h3><span class="small muted">${Core.ABIL_NAME[castInfo.ab]}</span></div>
-        <div class="statline"><div class="stat"><span class="k">Save DC</span><span class="v">${castInfo.dc}</span></div><button type="button" class="stat" data-act="roll-spellatk" ${edit ? '' : 'disabled'}><span class="k">Spell attack</span><span class="v">${fmtMod(castInfo.atk)}</span></button>${castInfo.pact ? html`<div class="stat"><span class="k">Pact slots</span><span class="v">${ord(castInfo.maxLvl)}</span></div>` : ''}</div>
-        ${D.spells ? lvls : html`<p class="hint">Loading spells…</p>`}
-        ${!known.length ? html`<p class="hint">No spells chosen yet. ${edit ? 'Edit the hero to pick spells.' : ''}</p>` : ''}
-        <p class="hint">© marks concentration${d.granted.length ? ', ★ always prepared (from a feature), ✦ chosen through a feature or feat' : ''}. Tap a spell to cast it, roll it, or place its area on the map.</p></div>`;
-    }
-    // resources
-    const resUsed = ch.res || {};
-    const res = d.resources.map((r) => {
-      const when = Core.RESET_LABEL[r.reset] || Core.RESET_LABEL.long;
-      const part = r.regain && r.reset !== 'none' ? ` (${r.regain} back each time${r.reset === 'short' ? ', all on a long rest' : ''})` : '';
-      if (r.reset === 'none') return html`<div class="row"><span class="main"><span class="title" style="display:block">${r.n}</span><span class="sub" style="display:block">Unlimited</span></span></div>`;
-      const usedN = Math.min(r.max, resUsed[r.key] || 0);
-      const adjust = html`<div class="stepper"><button type="button" data-act="res-step" data-k="${r.key}" data-d="1" aria-label="Use one" ${edit && usedN < r.max ? '' : 'disabled'}>−</button><span class="val num">${r.max - usedN}</span><button type="button" data-act="res-step" data-k="${r.key}" data-d="-1" aria-label="Get one back" ${edit && usedN > 0 ? '' : 'disabled'}>+</button></div>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="res-fill" data-k="${r.key}" ${edit && usedN > 0 ? '' : 'disabled'}>Refill</button>`;
-      const pips = [];
-      if (r.max <= 10) for (let k = 0; k < r.max; k++) pips.push(html`<button type="button" class="slot-pip ${k < usedN ? 'used' : ''}" data-act="res" data-k="${r.key}" data-n="${k}" aria-label="${r.n} ${k + 1}" ${edit ? '' : 'disabled'}></button>`);
-      return html`<div class="row res-row"><span class="main"><span class="title" style="display:block">${r.n}</span><span class="sub" style="display:block;white-space:normal">${r.max - usedN} of ${r.max} left · ${when}${part}</span></span>${pips.length ? html`<div class="slot-pips res-pips">${pips}</div>` : ''}${adjust}</div>`;
-    });
-    const condList = Object.keys(R.conditions);
-    const death = ch.death || { s: 0, f: 0 };
-    const deathHtml = hp.hp === 0 ? html`<div class="card"><div class="card-title"><h3>Death saves</h3><button type="button" class="btn btn-sm" data-act="roll-death" ${edit ? '' : 'disabled'}>Roll death save</button></div>
-      <div class="death"><span class="small">Successes</span><div class="slot-pips ok">${[0, 1, 2].map((k) => html`<button type="button" class="slot-pip ${k < death.s ? 'used' : ''}" data-act="death" data-k="s" data-n="${k}" ${edit ? '' : 'disabled'}></button>`)}</div>
-      <span class="small">Failures</span><div class="slot-pips bad">${[0, 1, 2].map((k) => html`<button type="button" class="slot-pip ${k < death.f ? 'used' : ''}" data-act="death" data-k="f" data-n="${k}" ${edit ? '' : 'disabled'}></button>`)}</div></div></div>` : '';
-    const feats = d.features.map((f) => html`<button type="button" class="chip" data-act="feat" data-f="${f.id}">${(D.features && D.features[f.id] && D.features[f.id].n) || f.n || titleCase(f.id.replace(/-/g, ' '))} <span class="muted">${f.lvl}</span></button>`);
-    const traits = d.traits.map((t) => html`<button type="button" class="chip" data-act="trait" data-t="${t}">${R.traits[t] ? R.traits[t].n : t}</button>`);
-    const bgFeat = ch.background && R.backgrounds[ch.background] ? R.backgrounds[ch.background].feature : null;
-    return html`
-      <div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hero-back">${icon('back')} Heroes</button>
-        <div class="btn-row">${edit ? html`<button type="button" class="btn btn-sm" data-act="place-token">${icon('target')} ${tok ? 'Find token' : 'Place token'}</button><button type="button" class="btn btn-sm" data-act="edit-hero">${icon('edit')} Edit</button>` : ''}</div></div>
-      <div class="hero-head">${disc(ch.name, ch.color, ch.portrait, 'lg')}<div class="main"><div class="hero-name">${ch.name || 'Unnamed hero'}</div>
-        <div class="hero-sub">Level ${d.level} ${raceName} ${cls.n}${sub ? ` (${sub.n})` : ''}${bg ? ` · ${bg}` : ''}</div>
-        ${S.myChar !== ch.id && ch.owner === S.me.pk ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="play-as" style="margin-top:6px">Play as this hero</button>` : ''}
-        ${ch.owner !== S.me.pk && !S.dm ? html`<div class="small muted">Read only: another player’s hero.</div>` : ''}</div></div>
-      ${snapNote}
-      <div class="card"><div class="hp-box"><div><div class="label">Hit points</div><div class="hp-big">${hp.hp}<small> / ${hp.max}${hp.tmp ? ` · +${hp.tmp} temp` : ''}</small></div></div>
-        <div>${hpBar(hp.hp, hp.max)}</div></div>
-        ${edit ? html`<div class="hp-ctrl"><input type="number" id="hpAmt" inputmode="numeric" min="0" placeholder="0" aria-label="Amount">
-          <button type="button" class="btn btn-danger btn-sm" data-act="hp-dmg">Damage</button><button type="button" class="btn btn-heal btn-sm" data-act="hp-heal">Heal</button><button type="button" class="btn btn-sm" data-act="hp-temp">Temp HP</button></div>
-          <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="rest-short">Short rest</button><button type="button" class="btn btn-ghost btn-sm" data-act="rest-long">Long rest</button><button type="button" class="btn btn-ghost btn-sm" data-act="rest-dawn">Dawn</button><span class="small muted">Hit dice ${d.hitDice}</span></div>` : ''}</div>
-      ${deathHtml}
-      <div class="statline">
-        <div class="stat"><span class="k">Armor class</span><span class="v">${d.ac}</span></div>
-        <button type="button" class="stat" data-act="roll-init" ${edit ? '' : 'disabled'}><span class="k">Initiative</span><span class="v">${fmtMod(d.init)}</span></button>
-        <div class="stat"><span class="k">Speed</span><span class="v">${d.speed}<small class="muted"> ft</small></span></div>
-        <div class="stat"><span class="k">Proficiency</span><span class="v">${fmtMod(d.pb)}</span></div>
-        <div class="stat"><span class="k">Passive Perc.</span><span class="v">${d.passive}</span></div></div>
-      ${edit ? html`<div class="btn-row"><span class="small muted">Next roll:</span><div class="seg">${['normal', 'adv', 'dis'].map((m) => html`<button type="button" data-act="mode" data-m="${m}" aria-pressed="${mode === m}">${m === 'normal' ? 'Normal' : m === 'adv' ? 'Advantage' : 'Disadvantage'}</button>`)}</div></div>` : ''}
-      <div class="card"><div class="card-title"><h3>Abilities</h3><span class="small muted">Tap to roll a check or save</span></div><div class="abil-grid">${abil}</div></div>
-      <div class="card"><div class="card-title"><h3>Skills</h3></div><div class="skill-list">${skills}</div></div>
-      ${actionsCardHtml(ch, d, attacks, edit)}
-      ${d.feats.some((f) => (f.kind || 'feat') === 'feat') ? html`<div class="card"><div class="card-title"><h3>Feats</h3></div><div class="list">${d.feats.filter((f) => (f.kind || 'feat') === 'feat').map((f) => html`<button type="button" class="row tap" data-act="hbfeat" data-id="${f.id}"><span class="main"><span class="title" style="display:block">${f.name}</span><span class="sub" style="display:block">${(f.effects || []).map(Core.describeEffect).filter(Boolean).join(' · ') || (d.snapBy && !S.hb.has(f.id) ? 'Private book content' : 'Description only')}</span></span></button>`)}</div></div>` : ''}
-      ${spells}
-      ${res.length ? html`<div class="card"><div class="card-title"><h3>Resources</h3></div><div class="list">${res}</div></div>` : ''}
-      ${invCardHtml(ch, edit)}${itemSuggestions()}
-      ${d.classSpecific.length ? html`<div class="card"><div class="card-title"><h3>${cls.n} table</h3></div><dl class="kv">${d.classSpecific.map(([k, v]) => html`<dt>${k}</dt><dd class="num">${v}</dd>`)}</dl></div>` : ''}
-      <div class="card"><div class="card-title"><h3>Conditions</h3></div><div class="chips">${condList.map((c) => html`<button type="button" class="chip cond" data-act="cond" data-c="${c}" aria-pressed="${conds.includes(c)}" ${edit ? '' : 'disabled'}>${R.conditions[c].n}</button>`)}</div></div>
-      <details class="fold"><summary>Features and traits</summary><div class="fold-in">
-        <div class="label">${cls.n} features</div><div class="chips">${feats}</div>
-        <div class="label">Racial traits</div><div class="chips">${traits.length ? traits : html`<span class="muted small">None</span>`}</div>
-        ${bgFeat && bgFeat.n ? html`<div class="label">Background</div><div class="chips"><button type="button" class="chip" data-act="bgfeat">${bgFeat.n}</button></div>` : ''}</div></details>
-      <div class="card"><div class="card-title"><h3>Notes</h3></div><textarea id="heroNotes" placeholder="Gear, gold, allies, secrets…" ${edit ? '' : 'readonly'}>${ch.notes || ''}</textarea></div>
-      ${edit ? html`<div class="btn-row end"><button type="button" class="btn btn-danger btn-sm" data-act="delete-hero">${icon('trash')} Delete hero</button></div>` : ''}`;
-  }
-
-  /* ------------------------------------------------ actions card */
-  // Everything a hero can do, split by how it's used: action, bonus action, reaction, other.
-  const ACT_TABS = [['action', 'Action'], ['bonus', 'Bonus action'], ['reaction', 'Reaction'], ['other', 'Other']];
-  function spellAct(sp) {
-    const t = String(sp.time || '').toLowerCase();
-    if (/bonus/.test(t)) return 'bonus';
-    if (/reaction/.test(t)) return 'reaction';
-    if (/^1 action/.test(t)) return 'action';
-    return null;
-  }
-  function abilityName(a) {
-    return a.name || (a.featId && D.features && D.features[a.featId] ? D.features[a.featId].n : titleCase(String(a.featId || a.key).replace(/^srd-/, '').replace(/-/g, ' ')));
-  }
-  // "2 Ki points · 3 of 5 left", or "2 superiority dice" when the hero has no tracker by that name
-  function costText(ch, d, res, n, resName) {
-    if (!n && !res) return '';
-    const r = res && d.resources.find((x) => x.key === res);
-    // "1 Ki point", "2 Ki points", "1 superiority die"
-    const unit = (name, k) => (k === 1 ? String(name).replace(/ points$/i, ' point').replace(/ dice$/i, ' die') : name);
-    if (r && r.reset === 'none') return 'No limit';
-    if (r) {
-      const left = r.max - Math.min(r.max, (ch.res || {})[r.key] || 0);
-      return `${n ? 'Costs ' + n + ' ' + unit(r.n.replace(/\s*\(.*\)$/, ''), n) : 'Uses ' + r.n.replace(/\s*\(.*\)$/, '')} · ${left} of ${r.max} left`;
-    }
-    return resName ? `Costs ${n || 1} ${unit(resName, n || 1)}` : '';
-  }
-  function actionsCardHtml(ch, d, attacks, edit) {
-    const tab = ACT_TABS.some(([k]) => k === H.actTab) ? H.actTab : 'action';
-    const known = [...new Set([...(ch.spells || []), ...d.granted.map((g) => g.id)])].map((i) => D.spellsById && D.spellsById.get(i)).filter(Boolean);
-    const costOf = new Map(d.grantedCost.filter((g) => g.costN || g.costRes).map((g) => [g.id, g]));
-    const rows = {};
-    ACT_TABS.forEach(([k]) => (rows[k] = []));
-    d.abilities.forEach((a, i) => {
-      const cost = costText(ch, d, a.res, a.n, a.resName);
-      const r = a.res && d.resources.find((x) => x.key === a.res);
-      const left = r ? r.max - Math.min(r.max, (ch.res || {})[r.key] || 0) : null;
-      const unlimited = r && r.reset === 'none';
-      rows[a.act].push(html`<div class="row act-row"><span class="main"><button type="button" class="linkish" data-act="ab-read" data-i="${i}">${abilityName(a)}</button>
-        <span class="sub" style="display:block;white-space:normal">${[cost, a.note, a.roll ? 'Roll ' + a.roll : ''].filter(Boolean).join(' · ')}</span></span>
-        <button type="button" class="btn btn-sm" data-act="ab-use" data-i="${i}" ${edit && (unlimited || left == null || left >= Math.max(1, a.n || 0)) ? '' : 'disabled'}>${a.roll ? 'Roll' : 'Use'}</button></div>`);
-    });
-    known.forEach((sp) => {
-      const k = spellAct(sp);
-      if (!k) return;
-      const g = costOf.get(sp.i);
-      const cost = g ? costText(ch, d, g.res, g.costN, g.costRes) : sp.lvl ? ord(sp.lvl) + '-level slot' : 'Cantrip';
-      rows[k].push(html`<div class="row act-row"><span class="main"><span class="title" style="display:block">${sp.n}</span><span class="sub" style="display:block;white-space:normal">Spell · ${cost}${sp.conc ? ' · concentration' : ''}</span></span>
-        <button type="button" class="btn btn-sm" data-act="spell" data-i="${sp.i}">Cast</button></div>`);
-    });
-    const count = (k) => rows[k].length + (k === 'action' ? attacks.length : 0);
-    return html`<div class="card"><div class="card-title"><h3>Actions</h3><span class="small muted">${d.acNote}${d.critMin < 20 ? ` · crits on ${d.critMin}–20` : ''}${d.extraAttacks ? ` · ${1 + d.extraAttacks} attacks per Attack action` : ''}</span></div>
-      ${d.toggles.length ? html`<div class="chips">${d.toggles.map((t) => html`<button type="button" class="chip fx-toggle" data-act="fx" data-k="${t.key}" aria-pressed="${t.on}" ${edit ? '' : 'disabled'}><b>${t.feat}</b> ${t.on ? 'on' : 'off'}${t.text.replace(/, when switched on$/, '').replace(/^no change on .*/, '') ? ' · ' + t.text.replace(/, when switched on$/, '') : ''}</button>`)}</div>` : ''}
-      <div class="seg full act-tabs" role="tablist">${ACT_TABS.map(([k, label]) => html`<button type="button" role="tab" data-act="act-tab" data-t="${k}" aria-pressed="${tab === k}" aria-selected="${tab === k}">${label}${count(k) ? ` · ${count(k)}` : ''}</button>`)}</div>
-      <div class="list">${tab === 'action' ? attacks : ''}${rows[tab]}${!count(tab) ? html`<p class="hint">${{ action: 'Nothing here yet.', bonus: 'No bonus actions yet.', reaction: 'No reactions yet.', other: 'Nothing here: this is for things like Action Surge, Metamagic or Divine Smite that happen on top of an action.' }[tab]}</p>` : ''}</div></div>`;
-  }
+  /* the sheet, the inventory and the actions list live in hero.js; the builder in builder.js */
   // replace LVL, PB and ability names in a roll, e.g. "1d6+WIS" or "2d8+LVL"
   function rollExprFor(d, ex) {
-    return String(ex || '').replace(/\bLVL\b/g, d.level).replace(/\bPB\b/g, d.pb).replace(/\b(STR|DEX|CON|INT|WIS|CHA)\b/g, (m) => '(' + d.mods[m.toLowerCase()] + ')').replace(/\+\(-/g, '-').replace(/[()]/g, '');
+    return String(ex || '').replace(/\b(LVL|LEVEL)\b/g, d.level).replace(/\bPB\b/g, d.pb).replace(/\b(?:MOD|CAST)\b/g, d.cast ? '(' + d.cast.mod + ')' : '0').replace(/\b(STR|DEX|CON|INT|WIS|CHA)(?:MOD)?\b/g, (m, a) => '(' + d.mods[a.toLowerCase()] + ')').replace(/\+\(-/g, '-').replace(/[()]/g, '');
   }
 
   function damageHero(ch, n) {
@@ -828,6 +579,14 @@ const UI = (() => {
     const left = n - fromTmp;
     const nh = Math.max(0, hp.hp - left);
     const patch = { hp: nh, tmp: tmp - fromTmp };
+    // concentration: a save against the bigger of 10 and half the damage, and it ends at 0 hit points
+    if (ch.conc && ch.conc.n) {
+      if (nh === 0) patch.conc = 0;
+      else {
+        patch.concDc = Math.max(10, Math.floor(n / 2));
+        toast(`${ch.name || 'This hero'} is concentrating on ${ch.conc.n}: DC ${patch.concDc} Constitution save to keep it.`);
+      }
+    }
     if (nh === 0 && hp.hp > 0) patch.death = { s: 0, f: 0 };
     // already down: any damage is a failed death save (rules: 'Damage at 0 Hit Points')
     else if (hp.hp <= 0 && left > 0) {
@@ -851,8 +610,9 @@ const UI = (() => {
 
   function heroAct(a, b) {
     const R = D.rules;
-    if (/^party-/.test(a)) return partyAct(a, b);
-    if (a === 'new-hero') return openBuilder(null);
+    if (/^party-/.test(a)) return Hero.partyAct(a, b);
+    if (a === 'new-hero') return Builder.start();
+    if (a === 'hero-import') return Hero.importHero();
     if (a === 'open-hero') {
       H.view = 'sheet';
       H.id = b.dataset.id;
@@ -869,12 +629,13 @@ const UI = (() => {
     if (!ch) return;
     const d = Store.derived(ch);
     const who = ch.name || 'Hero';
+    if (Hero.act(a, b, ch, d, who)) return;
     switch (a) {
       case 'edit-hero': {
         const hid = Store.hiddenClass(ch);
-        if (!hid) return openBuilder(ch);
+        if (!hid) return Builder.open(ch);
         if (hid.known) return toast(`${who} uses a class only ${Store.accountName(hid.by) || 'the person who imported it'} can see, so only they can edit the build. Hit points, slots, items and notes work here as usual.`, 'warn');
-        return confirmSheet('This hero’s class isn’t here', 'It was deleted, or it’s someone’s private book content. If you edit the hero now you have to pick another class or subclass, and saving replaces the old one.', 'Edit anyway', () => openBuilder(ch));
+        return confirmSheet('This hero’s class isn’t here', 'It was deleted, or it’s someone’s private book content. If you edit the hero now you have to pick another class or subclass, and saving replaces the old one.', 'Edit anyway', () => Builder.open(ch));
       }
       case 'play-as':
         Store.setMyChar(ch.id);
@@ -883,29 +644,6 @@ const UI = (() => {
       case 'mode':
         H.mode = b.dataset.m;
         return renderPanel('heroes', true);
-      case 'roll-check':
-        rollD20(who, Core.ABIL_NAME[b.dataset.ab] + ' check', d.mods[b.dataset.ab] + Math.max(d.joat || 0, (d.halfOn || {})[b.dataset.ab] || 0), takeMode());
-        break;
-      case 'roll-save':
-        rollD20(who, Core.ABIL_NAME[b.dataset.ab] + ' save', d.saves[b.dataset.ab].bonus, takeMode());
-        break;
-      case 'roll-skill':
-        rollD20(who, R.skills[b.dataset.sk].n, d.skills[b.dataset.sk].bonus, takeMode());
-        break;
-      case 'roll-init': {
-        const r = rollD20(who, 'Initiative', d.init, takeMode());
-        if (r) addHeroInit(ch, r.t, d);
-        break;
-      }
-      case 'roll-spellatk':
-        if (d.cast || d.granted.length) rollD20(who, 'Spell attack', d.cast ? d.cast.atk : d.pb + d.mods[(d.granted.find((g) => g.ab) || {}).ab || 'cha'], takeMode());
-        break;
-      case 'roll-atk': {
-        const at = d.attacks[Number(b.dataset.i)];
-        // feats switched on are already in at.hit / at.dmg; typed extra damage rolls separately
-        if (at) rollAttack(who, at.n + (at.using && at.using.length ? ` (${at.using.join(', ')})` : ''), at.hit, [[at.dmg, at.ty], ...(at.extra || [])], null, takeMode(), null, d.critMin, { adv: at.adv, gwf: at.gwf, brutal: at.brutal });
-        break;
-      }
       case 'breath': {
         const br = d.breath;
         if (!br) return;
@@ -933,59 +671,6 @@ const UI = (() => {
         } else if (a === 'hp-heal') healHero(ch, n);
         else Store.Act.patchChar(ch.id, { tmp: Math.max(ch.tmp || 0, n) });
         if (inp) inp.value = '';
-        break;
-      }
-      case 'rest-short':
-      case 'rest-long':
-      case 'rest-dawn': {
-        const kind = a.slice(5);
-        const rec = Core.restRecovery(d.resources, ch.res || {}, kind);
-        const patch = {};
-        if (Object.keys(rec.res).length) patch.res = rec.res;
-        const lines = rec.lines.slice();
-        if (kind === 'short' && ch.cls === 'warlock' && Object.values(ch.slots || {}).some((v) => v > 0)) {
-          patch.slots = zeroKeys(ch.slots);
-          lines.push('Pact Magic slots → all back');
-        }
-        if (kind === 'long') {
-          Object.assign(patch, { hp: null, tmp: 0, slots: zeroKeys(ch.slots), death: { s: 0, f: 0 } });
-          lines.unshift('Hit points → full' + (Object.values(ch.slots || {}).some((v) => v > 0) ? ', spell slots → all back' : ''));
-        }
-        if (Object.keys(patch).length) Store.Act.patchChar(ch.id, patch);
-        const title = { short: 'takes a short rest', long: 'finishes a long rest', dawn: 'greets the dawn' }[kind];
-        Store.Act.log({ kind: 'sys', who, label: `${who} ${title}. ${lines.length ? 'Back: ' + lines.join('; ') + '.' : 'Nothing to refill.'}` });
-        if (kind === 'short') {
-          postRoll({ who, label: 'Short rest', rolls: [mk(Core.roll('1d' + d.hd + Core.exprMod(d.mods.con)), 'Hit die (spend if needed)')] });
-          if (d.songOfRest) postRoll({ who, label: `Song of Rest: each ally who spends a Hit Die regains this much extra`, rolls: [mk(Core.roll('1' + d.songOfRest), 'Extra healing')] });
-        }
-        toast(lines.length ? `${title[0].toUpperCase() + title.slice(1)}: ${lines.length} thing${lines.length === 1 ? '' : 's'} back.` : 'Nothing to refill.');
-        break;
-      }
-      case 'res-fill': {
-        Store.Act.patchChar(ch.id, { res: { [b.dataset.k]: 0 } });
-        break;
-      }
-      case 'slot': {
-        const l = b.dataset.l;
-        const k = Number(b.dataset.k);
-        const used = Object.assign({}, ch.slots || {});
-        used[l] = k < (used[l] || 0) ? k : k + 1;
-        Store.Act.patchChar(ch.id, { slots: used });
-        break;
-      }
-      case 'res': {
-        const k = b.dataset.k;
-        const n = Number(b.dataset.n);
-        const used = Object.assign({}, ch.res || {});
-        used[k] = n < (used[k] || 0) ? n : n + 1;
-        Store.Act.patchChar(ch.id, { res: used });
-        break;
-      }
-      case 'res-step': {
-        const k = b.dataset.k;
-        const used = Object.assign({}, ch.res || {});
-        used[k] = Math.max(0, (used[k] || 0) + Number(b.dataset.d));
-        Store.Act.patchChar(ch.id, { res: used });
         break;
       }
       case 'cond': {
@@ -1025,102 +710,8 @@ const UI = (() => {
       }
       case 'spell':
         return openSpell(b.dataset.i, ch);
-      case 'feat':
-        if (d.snapBy && D.features && !D.features[b.dataset.f]) return toast(PRIVATE_TEXT);
-        return openText(D.features && D.features[b.dataset.f] ? D.features[b.dataset.f].n : 'Feature', D.features && D.features[b.dataset.f] ? D.features[b.dataset.f].d : 'Loading…');
-      case 'trait':
-        return openText(R.traits[b.dataset.t].n, R.traits[b.dataset.t].d);
-      case 'bgfeat': {
-        const f = R.backgrounds[ch.background].feature;
-        return openText(f.n, f.d);
-      }
       case 'place-token':
         return placeHeroToken(ch);
-      case 'inv-add': {
-        const it = readNewItem('inv');
-        if (!it) return;
-        Store.Act.patchChar(ch.id, { inv: (Array.isArray(ch.inv) ? ch.inv : []).concat([it]) });
-        return;
-      }
-      case 'inv-edit': {
-        const i = Number(b.dataset.i);
-        const it = (Array.isArray(ch.inv) ? ch.inv : [])[i];
-        if (!it) return;
-        return openItemEdit(it, (n, note) => {
-          const cur = S.chars.get(ch.id) || ch;
-          const inv = (Array.isArray(cur.inv) ? cur.inv : []).slice();
-          const j = inv.findIndex((x) => x.id === it.id);
-          if (j < 0) return;
-          inv[j] = Object.assign({}, inv[j], { n, note });
-          Store.Act.patchChar(ch.id, { inv });
-        });
-      }
-      case 'inv-eq':
-      case 'inv-at': {
-        const inv = (Array.isArray(ch.inv) ? ch.inv : []).slice();
-        const i = Number(b.dataset.i);
-        if (!inv[i]) return;
-        const k = a === 'inv-eq' ? 'eq' : 'at';
-        if (k === 'at' && !inv[i].at && inv.filter((x) => x.at).length >= 3) return toast('A hero can be attuned to 3 items at most.', 'warn');
-        inv[i] = Object.assign({}, inv[i], { [k]: inv[i][k] ? 0 : 1 });
-        Store.Act.patchChar(ch.id, { inv });
-        return;
-      }
-      case 'act-tab':
-        H.actTab = b.dataset.t;
-        return renderPanel('heroes', true);
-      case 'ab-read': {
-        const x = d.abilities[Number(b.dataset.i)];
-        if (!x) return;
-        const text = x.featId && D.features && D.features[x.featId] ? D.features[x.featId].d : x.desc || (d.snapBy ? PRIVATE_TEXT : '');
-        return openText(abilityName(x), [text, [costText(ch, d, x.res, x.n, x.resName), x.note].filter(Boolean).join(' · ')].filter(Boolean).join('\n\n'));
-      }
-      case 'ab-use': {
-        const x = d.abilities[Number(b.dataset.i)];
-        if (!x) return;
-        const name = abilityName(x);
-        const unl = x.res && (d.resources.find((rr) => rr.key === x.res) || {}).reset === 'none';
-        if (x.res && x.n !== 0 && !unl) {
-          const r = d.resources.find((rr) => rr.key === x.res);
-          const used = Object.assign({}, ch.res || {});
-          const left = r ? r.max - Math.min(r.max, used[x.res] || 0) : 0;
-          const n = Math.max(1, x.n || 1);
-          if (left < n) return toast(`Not enough ${r ? r.n.toLowerCase() : x.resName} left.`, 'warn');
-          used[x.res] = (used[x.res] || 0) + n;
-          Store.Act.patchChar(ch.id, { res: used });
-        }
-        const ex = rollExprFor(d, x.roll);
-        if (ex && Core.parseDice(ex)) {
-          const r = Core.roll(ex);
-          postRoll({ who, label: name + (x.heal ? ' · healing' : ''), rolls: [mk(r, x.heal ? 'Healing' : '')] });
-          if (x.heal && r) healHero(ch, r.t);
-        } else Store.Act.log({ kind: 'sys', who, label: `${who} uses ${name}${x.note ? ': ' + x.note : ''}.` });
-        return;
-      }
-      case 'hb-read': {
-        const f = S.hb.get(b.dataset.id);
-        if (f) openFeat(f);
-        return;
-      }
-      case 'inv-q':
-      case 'inv-del':
-      case 'inv-move': {
-        const inv = (Array.isArray(ch.inv) ? ch.inv : []).slice();
-        const i = Number(b.dataset.i);
-        const it = inv[i];
-        if (!it) return;
-        if (a === 'inv-q') {
-          const q = cleanQty(it.q) + Number(b.dataset.d);
-          if (q <= 0) inv.splice(i, 1);
-          else inv[i] = Object.assign({}, it, { q });
-        } else if (a === 'inv-move') {
-          Store.Act.partyAdd({ n: it.n, q: cleanQty(it.q) || 1, note: it.note || '', hb: it.hb || null, by: S.me.pk });
-          inv.splice(i, 1);
-          toast(`${it.n} goes to the party inventory.`);
-        } else inv.splice(i, 1);
-        Store.Act.patchChar(ch.id, { inv });
-        return;
-      }
       case 'fx': {
         const k = b.dataset.k;
         Store.Act.patchChar(ch.id, { fx: { [k]: (ch.fx || {})[k] ? 0 : 1 } });
@@ -1140,10 +731,17 @@ const UI = (() => {
         });
     }
   }
-  function zeroKeys(o) {
-    const out = {};
-    Object.keys(o || {}).forEach((k) => (out[k] = 0));
-    return out;
+  function toggleIn(arr, v, max) {
+    const a = (arr || []).slice();
+    const i = a.indexOf(v);
+    if (i >= 0) a.splice(i, 1);
+    else if (max === undefined || a.length < max) a.push(v);
+    return a;
+  }
+  // re-render while a search box keeps focus
+  function refreshPick(id) {
+    panels[id].typing = false;
+    renderPanel(id, true);
   }
   function takeMode() {
     const m = H.mode;
@@ -1182,17 +780,19 @@ const UI = (() => {
   }
 
   function heroInput(t) {
-    if (H.view === 'build') return builderInput(t);
+    if (H.view === 'build') return Builder.input(t);
+    Hero.input(t);
   }
   function heroChange(t) {
-    if (H.view === 'build') return builderChange(t);
+    if (H.view === 'build') return Builder.change(t);
+    if (Hero.change(t)) return;
     if (t.dataset.coin && /^pcoin-/.test(t.id)) {
-      if (!S.readOnly) Store.Act.setGame({ coins: { [t.dataset.coin]: cleanQty(t.value) } });
+      if (!S.readOnly) Store.Act.setGame({ coins: { [t.dataset.coin]: Hero.cleanQty(t.value) } });
       return;
     }
     if (t.dataset.coin && /^coin-/.test(t.id)) {
       const ch = S.chars.get(H.id);
-      if (ch && canEditChar(ch)) Store.Act.patchChar(ch.id, { coins: { [t.dataset.coin]: cleanQty(t.value) } });
+      if (ch && canEditChar(ch)) Store.Act.patchChar(ch.id, { coins: { [t.dataset.coin]: Hero.cleanQty(t.value) } });
       return;
     }
     if (t.id === 'heroNotes') {
@@ -1205,462 +805,6 @@ const UI = (() => {
     if (!D.spells) Store.loadData('spells').catch(() => toast('Couldn’t load the spell list. Check your connection.', 'warn'));
   }
 
-  /* ------------------------------------------------------ builder */
-  const DEFAULT_DRAFT = () => ({
-    name: '', race: 'human', subrace: '', cls: 'fighter', subclass: '', level: 1, background: 'acolyte', bgSkills: [], method: 'array',
-    base: { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }, raceChoice: [], raceSkills: [], asi: {}, skills: [], expertise: [], armor: 'none', shield: false,
-    weapons: [], spells: [], feats: [], freeFeats: 0, styles: [], picks: {}, hpMode: 'avg', hpManual: '', color: S.me.color, portrait: '', ancestry: '', align: '', acBonus: 0, speedBonus: 0, customRes: [], notes: '',
-  });
-  function openBuilder(ch) {
-    loadSpells();
-    H.view = 'build';
-    H.editId = ch ? ch.id : null;
-    if (ch) {
-      H.draft = Object.assign(DEFAULT_DRAFT(), Store.clone(ch));
-      delete H.draft.id;
-    } else {
-      const saved = Store.LS.get(DRAFT_KEY, null);
-      H.draft = saved && typeof saved === 'object' ? Object.assign(DEFAULT_DRAFT(), saved) : DEFAULT_DRAFT();
-    }
-    H.spellQ = '';
-    H.spellLvl = 0;
-    show('heroes');
-    renderPanel('heroes', true);
-    panels.heroes.el.scrollTop = 0;
-  }
-  let draftT = 0;
-  function saveDraft() {
-    if (H.editId) return;
-    clearTimeout(draftT);
-    draftT = setTimeout(() => Store.LS.set(DRAFT_KEY, H.draft), 400);
-  }
-  const PB_BUDGET = 27;
-  function builderHtml() {
-    const R = D.rules;
-    const c = H.draft;
-    // a homebrew class that was deleted (or a saved draft from older data) would leave the
-    // builder with no class at all: fall back to the first class and say so
-    if (!(typeof c.cls === 'string' && Object.prototype.hasOwnProperty.call(R.classes, c.cls))) {
-      const was = c.cls;
-      c.cls = Object.keys(R.classes)[0];
-      c.subclass = '';
-      if (was) setTimeout(() => toast('This hero’s class isn’t on this table any more, so the builder switched to ' + R.classes[c.cls].n + '. Pick the class you want.', 'warn'), 0);
-    }
-    const cls = R.classes[c.cls];
-    const race = R.races[c.race];
-    const d = Core.derive(c, R, Store.featsFor(c));
-    const lvl = d.level;
-    const opt = (v, label, cur) => html`<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
-    const raceOpts = Object.keys(R.races).map((k) => opt(k, R.races[k].n, c.race));
-    const subs = race ? race.subs : [];
-    const clsOpts = Object.keys(R.classes).map((k) => opt(k, R.classes[k].n, c.cls));
-    const subcls = cls.subs.filter((s) => lvl >= s.start);
-    const ancestors = Object.keys(R.traits).filter((k) => k.startsWith('draconic-ancestry-'));
-    // ability rows
-    const rb = d.racial;
-    const pbCost = c.method === 'buy' ? Core.pointBuyCost(c.base) : null;
-    const asiUsed = Core.ABILS.reduce((s, ab) => s + (Number(c.asi[ab]) || 0), 0);
-    const featIds = (c.feats || []).filter((id) => S.hb.has(id) && (S.hb.get(id).kind || 'feat') === 'feat');
-    const freeFeats = Math.max(0, Math.min(4, Number(c.freeFeats) || 0));
-    const featCost = Math.max(0, featIds.length - freeFeats) * 2; // a feat takes the place of one Ability Score Improvement
-    const asiLeft = d.asiPoints - asiUsed - featCost;
-    const canAddFeat = featIds.length < freeFeats || asiLeft >= 2;
-    const abRows = Core.ABILS.map((ab) => {
-      let input;
-      if (c.method === 'array') {
-        input = html`<select id="b-${ab}" data-base="${ab}" aria-label="${Core.ABIL_NAME[ab]} score">${Core.STANDARD_ARRAY.map((v) => opt(v, v, c.base[ab]))}</select>`;
-      } else if (c.method === 'buy') {
-        const v = c.base[ab];
-        const up = v < 15 && pbCost != null && pbCost + (Core.POINT_COST[v + 1] - Core.POINT_COST[v]) <= PB_BUDGET;
-        input = html`<div class="stepper"><button type="button" data-act="pb" data-ab="${ab}" data-d="-1" ${v > 8 ? '' : 'disabled'} aria-label="Lower">−</button><span class="val num">${v}</span><button type="button" data-act="pb" data-ab="${ab}" data-d="1" ${up ? '' : 'disabled'} aria-label="Raise">+</button></div>`;
-      } else {
-        input = html`<input type="number" id="b-${ab}" data-base="${ab}" min="1" max="30" value="${c.base[ab]}" inputmode="numeric" aria-label="${Core.ABIL_NAME[ab]} score">`;
-      }
-      const asi = Number(c.asi[ab]) || 0;
-      return html`<div class="ab-row"><b>${Core.ABIL_SHORT[ab]}</b>${input}<span class="rc">${rb[ab] ? '+' + rb[ab] : '—'}</span>
-        ${d.asiPoints ? html`<div class="stepper"><button type="button" data-act="asi" data-ab="${ab}" data-d="-1" ${asi > 0 ? '' : 'disabled'} aria-label="Remove improvement">−</button><span class="val num">${asi ? '+' + asi : '0'}</span><button type="button" data-act="asi" data-ab="${ab}" data-d="1" ${asiLeft > 0 && d.scores[ab] < 20 ? '' : 'disabled'} aria-label="Add improvement">+</button></div>` : html`<span class="rc">—</span>`}
-        <span><span class="tot" style="display:block">${d.scores[ab]}</span><span class="md" style="display:block">${fmtMod(d.mods[ab])}</span></span></div>`;
-    });
-    // skills
-    const bgSk = Core.backgroundSkills(c, R);
-    const raceSk = Core.racialSkills(c, R);
-    const choice = cls.skills || { choose: 0, from: [] };
-    const picked = (c.skills || []).filter((s) => choice.from.includes(s));
-    const skillChips = choice.from.map((sk) => {
-      const granted = bgSk.has(sk) || raceSk.has(sk);
-      const on = picked.includes(sk);
-      return html`<button type="button" class="chip" data-act="skill" data-sk="${sk}" aria-pressed="${on}" ${!on && (granted || picked.length >= choice.choose) ? 'disabled' : ''}>${R.skills[sk].n}</button>`;
-    });
-    const granted = [...bgSk, ...raceSk].map((sk) => R.skills[sk] && html`<span class="chip locked">${R.skills[sk].n}</span>`);
-    const profAll = new Set([...picked, ...bgSk, ...raceSk]);
-    const expChips = d.expertiseSlots ? [...profAll, ...d.choices.filter((x) => x.kind === 'skills').flatMap((x) => (c.picks || {})[x.key] || [])].filter((v, i, a) => a.indexOf(v) === i).sort().map((sk) => {
-      const on = (c.expertise || []).includes(sk);
-      return html`<button type="button" class="chip" data-act="exp" data-sk="${sk}" aria-pressed="${on}" ${!on && (c.expertise || []).filter((x) => profAll.has(x)).length >= d.expertiseSlots ? 'disabled' : ''}>${R.skills[sk].n}</button>`;
-    }) : null;
-    // gear
-    const armorGroups = ['Light', 'Medium', 'Heavy'].map((cat) => html`<optgroup label="${cat} armor${cls.armor.includes(cat) ? '' : ' (not proficient)'}">${Object.keys(R.armor).filter((k) => R.armor[k].cat === cat).map((k) => opt(k, `${R.armor[k].n} · AC ${R.armor[k].base}${R.armor[k].dex ? (R.armor[k].max != null ? ' + Dex (max ' + R.armor[k].max + ')' : ' + Dex') : ''}`, c.armor))}</optgroup>`);
-    const wq = (H.wq || '').toLowerCase();
-    const weaponChips = ['Simple', 'Martial'].map((cat) => html`<div class="label">${cat} weapons</div><div class="chips">${Object.keys(R.weapons).filter((k) => R.weapons[k].cat === cat && (!wq || R.weapons[k].n.toLowerCase().includes(wq))).map((k) => html`<button type="button" class="chip" data-act="weapon" data-w="${k}" aria-pressed="${(c.weapons || []).includes(k)}">${R.weapons[k].n}${Core.weaponProficient(k, c, R) ? '' : ' ·'}</button>`)}</div>`);
-    // spells
-    let spellSec = '';
-    if (d.cast) {
-      const maxL = d.cast.maxLvl;
-      const list = D.spells || [];
-      const chosen = new Set(c.spells || []);
-      const nCantrip = list.filter((s) => chosen.has(s.i) && s.lvl === 0).length;
-      const nLeveled = list.filter((s) => chosen.has(s.i) && s.lvl > 0).length;
-      const lvTabs = [];
-      for (let l = 0; l <= Math.max(maxL, 0); l++) lvTabs.push(html`<button type="button" data-act="spell-lvl" data-l="${l}" aria-pressed="${H.spellLvl === l}">${l === 0 ? 'Cantrips' : ord(l)}</button>`);
-      const q = H.spellQ.toLowerCase();
-      const listCls = cls.spellList || c.cls; // a homebrew class can borrow another class's list
-      const avail = list.filter((s) => (s.cls.includes(listCls) || s.cls.includes(c.cls)) && s.lvl === H.spellLvl && (!q || s.n.toLowerCase().includes(q))).sort((a, b) => a.n.localeCompare(b.n));
-      const guide = [];
-      if (d.cast.cantrips) guide.push(`${d.cast.cantrips} cantrips`);
-      if (d.cast.known) guide.push(`${d.cast.known} spells known`);
-      if (d.cast.prepared) guide.push(`${d.cast.prepared} spells prepared each day (${Core.ABIL_SHORT[d.cast.ab]} mod + ${c.cls === 'paladin' || (cls.hb && cls.castType !== 'full' && cls.castType !== 'pact') ? 'half your level' : 'level'})`);
-      spellSec = html`<details class="fold" open><summary>Spells <span class="small muted">${nCantrip} cantrips · ${nLeveled} spells</span></summary><div class="fold-in">
-        <p class="hint">At level ${lvl}: ${guide.join(', ') || 'no spells yet'}. ${maxL ? `Highest slot: ${ord(maxL)} level.` : 'No spell slots yet at this level.'}${c.cls === 'wizard' ? ' Wizards: pick the spells you have prepared.' : ''}</p>
-        ${D.spells ? html`<div class="seg" style="flex-wrap:wrap">${lvTabs}</div>
-        <input type="search" id="spellQ" placeholder="Search ${R.classes[c.cls].n.toLowerCase()} spells" value="${H.spellQ}" aria-label="Search spells">
-        <div class="pick-list">${avail.length ? avail.map((s) => html`<button type="button" class="pick" data-act="pick-spell" data-i="${s.i}" aria-pressed="${chosen.has(s.i)}"><span class="box">${chosen.has(s.i) ? '✓' : ''}</span><span class="nm">${s.n}</span><span class="small muted">${s.school}${s.area ? ` · ${s.area.size}-ft ${s.area.shape}` : ''}</span></button>`) : html`<p class="hint">No spells match.</p>`}</div>` : html`<p class="hint">Loading spells…</p>`}
-      </div></details>`;
-    }
-    const portrait = safeImg(c.portrait);
-    return html`
-      <div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="build-cancel">${icon('back')} ${H.editId ? 'Back to sheet' : 'Heroes'}</button><h2>${H.editId ? 'Edit hero' : 'New hero'}</h2></div>
-      <div class="card"><div class="card-title"><h3>Who they are</h3></div>
-        <label class="field"><span>Name</span><input type="text" id="b-name" data-bind="name" value="${c.name}" maxlength="60" placeholder="Thorin Ironfoot" autocomplete="off"></label>
-        <div class="grid2"><label class="field"><span>Race</span><select id="b-race" data-field="race">${raceOpts}</select></label>
-          ${subs.length ? html`<label class="field"><span>Subrace</span><select id="b-subrace" data-field="subrace">${opt('', 'None', c.subrace)}${subs.map((s) => opt(s, R.subraces[s].n, c.subrace))}</select></label>` : html`<span></span>`}</div>
-        ${c.race === 'dragonborn' ? html`<label class="field"><span>Draconic ancestry</span><select id="b-anc" data-field="ancestry">${opt('', 'Choose a dragon', c.ancestry)}${ancestors.map((k) => opt(k, `${R.traits[k].n.replace(/^Draconic Ancestry \((.*)\)$/, '$1')} · ${R.traits[k].breath.type} ${R.traits[k].breath.shape}`, c.ancestry))}</select></label>` : ''}
-        ${race && race.choose ? html`<div class="field"><span>+1 to two abilities (Half-Elf)</span><div class="chips">${Core.ABILS.filter((ab) => !race.bonus[ab]).map((ab) => html`<button type="button" class="chip" data-act="race-ab" data-ab="${ab}" aria-pressed="${(c.raceChoice || []).includes(ab)}" ${!(c.raceChoice || []).includes(ab) && (c.raceChoice || []).length >= race.choose ? 'disabled' : ''}>${Core.ABIL_NAME[ab]}</button>`)}</div></div>
-          <div class="field"><span>Skill Versatility: two skills</span><div class="chips">${Object.keys(R.skills).map((sk) => html`<button type="button" class="chip" data-act="race-sk" data-sk="${sk}" aria-pressed="${(c.raceSkills || []).includes(sk)}" ${!(c.raceSkills || []).includes(sk) && (c.raceSkills || []).length >= 2 ? 'disabled' : ''}>${R.skills[sk].n}</button>`)}</div></div>` : ''}
-        <div class="grid2"><label class="field"><span>Class</span><select id="b-cls" data-field="cls">${clsOpts}</select></label>
-          <div class="field"><span>Level</span><div class="stepper"><button type="button" data-act="lvl" data-d="-1" ${lvl > 1 ? '' : 'disabled'} aria-label="Lower level">−</button><span class="val num">${lvl}</span><button type="button" data-act="lvl" data-d="1" ${lvl < 20 ? '' : 'disabled'} aria-label="Raise level">+</button></div></div></div>
-        ${(() => {
-          const flavor = (cls.subs[0] && cls.subs[0].flavor) || cls.subFlavor || 'Subclass';
-          const startAt = cls.subs.length ? Math.min(...cls.subs.map((x) => x.start)) : cls.subStart || 3;
-          if (!cls.subs.length) return html`<p class="hint">${flavor} at level ${startAt}: there are none for this class yet. Make one in Homebrew → Subclasses.</p>`;
-          return html`<label class="field"><span>${flavor}${lvl < startAt ? ` (from level ${startAt})` : ''}</span><select id="b-sub" data-field="subclass" ${lvl < startAt ? 'disabled' : ''}>${opt('', lvl < startAt ? `Chosen at level ${startAt}` : 'Choose later', c.subclass)}${cls.subs.map((x) => html`<option value="${x.i}" ${x.i === c.subclass ? 'selected' : ''} ${lvl >= x.start ? '' : 'disabled'}>${x.n}${x.hb ? ' (homebrew)' : ''}</option>`)}</select></label>`;
-        })()}
-        <div class="grid2"><label class="field"><span>Background</span><select id="b-bg" data-field="background">${Object.keys(R.backgrounds).map((k) => opt(k, R.backgrounds[k].n, c.background))}${opt('custom', 'Custom background', c.background)}</select></label>
-          <label class="field"><span>Alignment</span><input type="text" id="b-align" data-bind="align" value="${c.align}" maxlength="30" placeholder="Neutral good" autocomplete="off"></label></div>
-        ${c.background === 'custom' ? html`<div class="field"><span>Background skills (pick two)</span><div class="chips">${Object.keys(R.skills).map((sk) => html`<button type="button" class="chip" data-act="bg-sk" data-sk="${sk}" aria-pressed="${(c.bgSkills || []).includes(sk)}" ${!(c.bgSkills || []).includes(sk) && (c.bgSkills || []).length >= 2 ? 'disabled' : ''}>${R.skills[sk].n}</button>`)}</div></div>` : ''}
-        <div class="field"><span>Token color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="color" data-c="${col}" aria-pressed="${c.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
-        <div class="field"><span>Portrait</span><div class="btn-row">${portrait ? disc(c.name, c.color, portrait, 'lg') : ''}<label class="btn btn-sm">${icon('upload')} ${portrait ? 'Change photo' : 'Add a photo'}<input type="file" id="b-portrait" accept="image/*" class="sr"></label>${portrait ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="portrait-clear">Remove</button>` : ''}</div></div>
-      </div>
-      <div class="card"><div class="card-title"><h3>Ability scores</h3><span class="small muted num">${c.method === 'buy' ? `${PB_BUDGET - (pbCost || 0)} of ${PB_BUDGET} points left` : ''}</span></div>
-        <div class="seg full">${[['array', 'Standard array'], ['buy', 'Point buy'], ['manual', 'Manual']].map(([m, l]) => html`<button type="button" data-act="method" data-m="${m}" aria-pressed="${c.method === m}">${l}</button>`)}</div>
-        ${c.method === 'manual' ? html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="roll-scores">${icon('d20')} Roll 4d6, drop lowest</button><span class="hint">Rolls go to the shared log.</span></div>` : ''}
-        <div class="ab-table"><div class="ab-row head"><span></span><span>Base</span><span>Race</span><span>${d.asiPoints ? 'Improve' : ''}</span><span>Total</span></div>${abRows}</div>
-        ${d.asiPoints ? html`<p class="hint">Ability Score Improvements at level ${lvl}: ${Math.max(0, asiLeft)} of ${d.asiPoints} points left${featCost ? ` (feats use ${featCost})` : ''}. Scores stop at 20.</p>` : ''}
-      </div>
-      <div class="card"><div class="card-title"><h3>Skills</h3><span class="small muted">${picked.length} of ${choice.choose} chosen</span></div>
-        <div class="chips">${skillChips}</div>
-        ${granted.length ? html`<div class="label">From race and background</div><div class="chips">${granted}</div>` : ''}
-        ${expChips ? html`<div class="label">Expertise (${d.expertiseSlots})</div><div class="chips">${expChips.length ? expChips : html`<span class="hint">Choose skills first.</span>`}</div>` : c.cls === 'bard' ? html`<p class="hint">Expertise: pick 2 skills at level 3, 2 more at level 10.</p>` : c.cls === 'rogue' ? html`<p class="hint">Expertise: pick 2 skills at level 1, 2 more at level 6.</p>` : ''}
-      </div>
-      <div class="card"><div class="card-title"><h3>Armor and weapons</h3><span class="small muted">AC ${d.ac}</span></div>
-        <div class="grid2"><label class="field"><span>Armor</span><select id="b-armor" data-field="armor">${opt('none', 'No armor', c.armor)}${armorGroups}</select></label>
-          <label class="field" style="align-content:end"><span>Shield</span><button type="button" class="chip" data-act="shield" aria-pressed="${!!c.shield}">${c.shield ? 'Shield (+2 AC)' : 'No shield'}</button></label></div>
-        <input type="search" id="weaponQ" placeholder="Find a weapon" value="${H.wq || ''}" aria-label="Find a weapon">
-        ${weaponChips}
-        <p class="hint">A dot after a weapon means this hero isn’t proficient with it.</p>
-      </div>
-      ${spellSec}
-      ${d.styleOptions.length ? html`<div class="card"><div class="card-title"><h3>Fighting style</h3><span class="small muted">${d.styleSlots ? `${(c.styles || []).filter((x) => d.styleOptions.includes(x)).length} of ${d.styleSlots}` : ''}</span></div>
-        ${d.styleSlots ? html`<div class="chips">${d.styleOptions.map((st) => {
-          const on = (c.styles || []).includes(st);
-          return html`<button type="button" class="chip" data-act="style" data-v="${st}" aria-pressed="${on}" ${on || (c.styles || []).filter((x) => d.styleOptions.includes(x)).length < d.styleSlots ? '' : 'disabled'}>${titleCase(st.replace(/-/g, ' '))}</button>`;
-        })}</div><p class="hint">Archery, Defense and Dueling change the sheet’s numbers; Great Weapon Fighting rerolls 1s and 2s on damage. The others show as text.</p>` : html`<p class="hint">Chosen at level 2.</p>`}</div>` : ''}
-      ${d.choices.length ? html`<div class="card"><div class="card-title"><h3>Choices from features and feats</h3></div>
-        ${d.choices.map((ch2) => {
-          const cur = (c.picks || {})[ch2.key] || [];
-          const full = cur.length >= ch2.n;
-          if (ch2.kind === 'options') {
-            const nm = (o) => o.name || (o.srd && D.features && D.features[o.id] ? D.features[o.id].n.replace(/^[^:]*:\s*/, '') : titleCase(o.id.replace(/-/g, ' ')));
-            const info = (o) => (o.srd && D.features && D.features[o.id] ? D.features[o.id].d : o.desc) || '';
-            return html`<div class="field"><span>${ch2.label}: choose ${ch2.n} (${cur.length} chosen)</span><div class="chips">${ch2.options.map((o) => html`<button type="button" class="chip" data-act="pick" data-k="${ch2.key}" data-v="${o.id}" data-n="${ch2.n}" aria-pressed="${cur.includes(o.id)}" title="${String(info(o)).slice(0, 300)}" ${cur.includes(o.id) || !full ? '' : 'disabled'}>${nm(o)}</button>`)}</div>
-              <p class="hint">Hover or long-press an option to read it. Chosen options appear on the sheet under Actions or Features.</p></div>`;
-          }
-          if (ch2.kind === 'skills') {
-            return html`<div class="field"><span>${ch2.label}: choose ${ch2.n} skill${ch2.n === 1 ? '' : 's'} (${cur.length} chosen)</span><div class="chips">${ch2.from.map((sk) => html`<button type="button" class="chip" data-act="pick" data-k="${ch2.key}" data-v="${sk}" data-n="${ch2.n}" aria-pressed="${cur.includes(sk)}" ${cur.includes(sk) || !full ? '' : 'disabled'}>${R.skills[sk].n}</button>`)}</div></div>`;
-          }
-          const top = ch2.maxLvl === 'slot' ? (d.cast ? d.cast.maxLvl : 1) : ch2.maxLvl;
-          const q = (H.pickQ || '').toLowerCase();
-          const pool = (D.spells || []).filter((sp) => sp.lvl <= top && (ch2.from === 'any' || sp.cls.includes(ch2.from)));
-          const shown = pool.filter((sp) => cur.includes(sp.i) || (!q || sp.n.toLowerCase().includes(q))).sort((a, b2) => cur.includes(b2.i) - cur.includes(a.i) || a.lvl - b2.lvl || a.n.localeCompare(b2.n)).slice(0, 40);
-          return html`<div class="field"><span>${ch2.label}: choose ${ch2.n} spell${ch2.n === 1 ? '' : 's'}, up to ${top ? ord(top) + ' level' : 'cantrips'}${ch2.from === 'any' ? ' from any class' : ''} (${cur.length} chosen)</span>
-            <div class="pick-list">${shown.map((sp) => html`<button type="button" class="pick" data-act="pick" data-k="${ch2.key}" data-v="${sp.i}" data-n="${ch2.n}" aria-pressed="${cur.includes(sp.i)}" ${cur.includes(sp.i) || !full ? '' : 'disabled'}><span class="box">${cur.includes(sp.i) ? '✓' : ''}</span><span class="nm">${sp.n}</span><span class="small muted">${sp.lvl ? ord(sp.lvl) : 'cantrip'}</span></button>`)}</div></div>`;
-        })}
-        ${d.choices.some((x) => x.kind === 'spells') ? html`<input type="search" id="pickQ" value="${H.pickQ || ''}" placeholder="Search spells for these choices" aria-label="Search spells">` : ''}</div>` : ''}
-      <div class="card"><div class="card-title"><h3>Feats</h3><span class="small muted">${featIds.length} chosen</span></div>
-        ${[...S.hb.values()].some((f) => (f.kind || 'feat') === 'feat') ? html`<div class="chips">${[...S.hb.values()].filter((f) => (f.kind || 'feat') === 'feat').sort((a, b) => String(a.name).localeCompare(String(b.name))).map((f) => {
-          const on = featIds.includes(f.id);
-          return html`<button type="button" class="chip" data-act="feat" data-id="${f.id}" aria-pressed="${on}" ${on || canAddFeat ? '' : 'disabled'}>${f.name}</button>`;
-        })}</div>` : html`<p class="hint">No feats at this table yet. Make them in the Homebrew tab and they show up here.</p>`}
-        <div class="btn-row"><span class="small">Bonus feats</span><div class="stepper"><button type="button" data-act="freefeat" data-d="-1" ${freeFeats > 0 ? '' : 'disabled'} aria-label="Fewer bonus feats">−</button><span class="val num">${freeFeats}</span><button type="button" data-act="freefeat" data-d="1" ${freeFeats < 4 ? '' : 'disabled'} aria-label="More bonus feats">+</button></div></div>
-        <p class="hint">Each feat takes the place of one Ability Score Improvement (2 points). Bonus feats are ones your DM grants on top, which cost nothing.</p></div>
-      <div class="card"><div class="card-title"><h3>Hit points</h3><span class="small muted">${d.hitDice}</span></div>
-        <div class="seg full"><button type="button" data-act="hpmode" data-m="avg" aria-pressed="${c.hpMode !== 'manual'}">Average (${c.hpMode === 'manual' ? Core.derive(Object.assign({}, c, { hpMode: 'avg' }), R, Store.featsFor(c)).hpMax : d.hpMax})</button><button type="button" data-act="hpmode" data-m="manual" aria-pressed="${c.hpMode === 'manual'}">I rolled</button></div>
-        ${c.hpMode === 'manual' ? html`<label class="field"><span>Max hit points</span><input type="number" id="b-hp" data-bind="hpManual" min="1" max="999" value="${c.hpManual}" inputmode="numeric"></label>` : ''}
-        <div class="grid2"><label class="field"><span>Extra AC (magic, Defense style)</span><input type="number" id="b-acb" data-bind="acBonus" min="-5" max="10" value="${c.acBonus || 0}" inputmode="numeric"></label>
-          <label class="field"><span>Extra speed (ft)</span><input type="number" id="b-spb" data-bind="speedBonus" min="-30" max="60" step="5" value="${c.speedBonus || 0}" inputmode="numeric"></label></div>
-      </div>
-      <div class="card"><div class="card-title"><h3>Custom trackers</h3><button type="button" class="btn btn-sm" data-act="res-add">${icon('plus')} Add</button></div>
-        ${(c.customRes || []).length ? (c.customRes || []).map((r, i) => html`<div class="grid2"><input type="text" id="cr-n-${i}" data-res="${i}" data-k="n" value="${r.n}" placeholder="Luck points" aria-label="Tracker name"><div class="btn-row"><input type="number" id="cr-m-${i}" data-res="${i}" data-k="max" value="${r.max}" min="1" max="999" style="width:90px" aria-label="Uses"><button type="button" class="btn btn-ghost btn-sm" data-act="res-del" data-i="${i}">${icon('trash')}</button></div>
-          <select id="cr-r-${i}" data-res="${i}" data-k="reset" aria-label="Comes back">${RESET_OPTS.map(([v, l]) => html`<option value="${v}" ${(r.reset || 'long') === v ? 'selected' : ''}>${l}</option>`)}</select>
-          <input type="text" id="cr-g-${i}" data-res="${i}" data-k="regain" value="${r.regain || ''}" maxlength="20" placeholder="How many back: empty = all, 1, or 1d6+1" aria-label="How many come back"></div>`) : html`<p class="hint">For anything the sheet doesn’t track: luck points, a magic item’s charges, arrows.</p>`}
-      </div>
-      <div class="card"><div class="card-title"><h3>At a glance</h3></div>
-        <dl class="kv"><dt>Hit points</dt><dd class="num">${d.hpMax}</dd><dt>Armor class</dt><dd class="num">${d.ac} · ${d.acNote}</dd><dt>Speed</dt><dd class="num">${d.speed} ft</dd><dt>Initiative</dt><dd class="num">${fmtMod(d.init)}</dd>
-        ${d.cast ? html`<dt>Spell save DC</dt><dd class="num">${d.cast.dc} (attack ${fmtMod(d.cast.atk)})</dd>` : ''}<dt>Proficiency</dt><dd class="num">${fmtMod(d.pb)}</dd></dl></div>
-      <div class="save-bar"><button type="button" class="btn btn-ghost" data-act="build-cancel">Cancel</button><button type="button" class="btn btn-primary" data-act="build-save">${icon('check')} ${H.editId ? 'Save changes' : 'Create hero'}</button></div>`;
-  }
-
-  function toggleIn(arr, v, max) {
-    const a = (arr || []).slice();
-    const i = a.indexOf(v);
-    if (i >= 0) a.splice(i, 1);
-    else if (max === undefined || a.length < max) a.push(v);
-    return a;
-  }
-  function builderAct(a, b) {
-    const R = D.rules;
-    const c = H.draft;
-    let rerender = true;
-    switch (a) {
-      case 'build-cancel':
-        H.view = H.editId ? 'sheet' : 'list';
-        if (H.editId) H.id = H.editId;
-        break;
-      case 'build-save':
-        return saveHero();
-      case 'lvl':
-        c.level = Math.max(1, Math.min(20, (Number(c.level) || 1) + Number(b.dataset.d)));
-        trimForClass();
-        break;
-      case 'method': {
-        c.method = b.dataset.m;
-        if (c.method === 'array') c.base = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 };
-        else if (c.method === 'buy') c.base = { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 };
-        break;
-      }
-      case 'pb': {
-        const ab = b.dataset.ab;
-        const v = Math.max(8, Math.min(15, c.base[ab] + Number(b.dataset.d)));
-        const next = Object.assign({}, c.base, { [ab]: v });
-        const cost = Core.pointBuyCost(next);
-        if (cost != null && cost <= PB_BUDGET) c.base = next;
-        break;
-      }
-      case 'asi': {
-        const ab = b.dataset.ab;
-        const asi = Object.assign({}, c.asi);
-        asi[ab] = Math.max(0, (Number(asi[ab]) || 0) + Number(b.dataset.d));
-        c.asi = asi;
-        break;
-      }
-      case 'roll-scores': {
-        const vals = [];
-        const rolls = [];
-        for (const ab of Core.ABILS) {
-          const r = Core.roll('4d6kh3');
-          vals.push(r.t);
-          rolls.push(mk(r, Core.ABIL_SHORT[ab]));
-          c.base[ab] = r.t;
-        }
-        postRoll({ who: c.name || S.me.nick || 'New hero', label: 'Ability scores (4d6, drop lowest)', rolls });
-        break;
-      }
-      case 'skill': {
-        const choice = R.classes[c.cls].skills || { choose: 0 };
-        c.skills = toggleIn(c.skills, b.dataset.sk, choice.choose);
-        break;
-      }
-      case 'exp':
-        c.expertise = toggleIn(c.expertise, b.dataset.sk);
-        break;
-      case 'race-ab':
-        c.raceChoice = toggleIn(c.raceChoice, b.dataset.ab, 2);
-        break;
-      case 'race-sk':
-        c.raceSkills = toggleIn(c.raceSkills, b.dataset.sk, 2);
-        break;
-      case 'bg-sk':
-        c.bgSkills = toggleIn(c.bgSkills, b.dataset.sk, 2);
-        break;
-      case 'color':
-        c.color = b.dataset.c;
-        break;
-      case 'shield':
-        c.shield = !c.shield;
-        break;
-      case 'weapon':
-        c.weapons = toggleIn(c.weapons, b.dataset.w, 12);
-        break;
-      case 'spell-lvl':
-        H.spellLvl = Number(b.dataset.l);
-        break;
-      case 'pick-spell':
-        c.spells = toggleIn(c.spells, b.dataset.i, 80);
-        break;
-      case 'hpmode':
-        c.hpMode = b.dataset.m;
-        if (c.hpMode === 'manual' && !c.hpManual) c.hpManual = Core.derive(Object.assign({}, c, { hpMode: 'avg' }), R, Store.featsFor(c)).hpMax;
-        break;
-      case 'res-add':
-        c.customRes = (c.customRes || []).concat([{ id: Store.uid('r'), n: '', max: 1 }]).slice(0, 12);
-        break;
-      case 'res-del':
-        c.customRes = (c.customRes || []).filter((x, i) => i !== Number(b.dataset.i));
-        break;
-      case 'feat':
-        c.feats = toggleIn(c.feats, b.dataset.id);
-        break;
-      case 'freefeat':
-        c.freeFeats = Math.max(0, Math.min(4, (Number(c.freeFeats) || 0) + Number(b.dataset.d)));
-        break;
-      case 'style': {
-        const dd = Core.derive(c, R, Store.featsFor(c));
-        const cur = (c.styles || []).filter((x) => dd.styleOptions.includes(x));
-        const v = b.dataset.v;
-        c.styles = cur.includes(v) ? cur.filter((x) => x !== v) : cur.length < dd.styleSlots ? cur.concat([v]) : cur;
-        break;
-      }
-      case 'pick': {
-        const k = b.dataset.k;
-        const n = Number(b.dataset.n) || 1;
-        const picks = Object.assign({}, c.picks || {});
-        const cur = (picks[k] || []).slice();
-        const i = cur.indexOf(b.dataset.v);
-        if (i >= 0) cur.splice(i, 1);
-        else if (cur.length < n) cur.push(b.dataset.v);
-        picks[k] = cur;
-        c.picks = picks;
-        break;
-      }
-      case 'portrait-clear':
-        c.portrait = '';
-        break;
-      default:
-        rerender = false;
-    }
-    saveDraft();
-    if (rerender) renderPanel('heroes', true);
-  }
-  function trimForClass() {
-    const R = D.rules;
-    const c = H.draft;
-    const cls = R.classes[c.cls];
-    if (!cls) return;
-    const choice = cls.skills || { choose: 0, from: [] };
-    c.skills = (c.skills || []).filter((s) => choice.from.includes(s)).slice(0, choice.choose);
-    const lvl = Math.max(1, Math.min(20, Number(c.level) || 1));
-    if (c.subclass && !cls.subs.some((s) => s.i === c.subclass && lvl >= s.start)) c.subclass = '';
-    const pts = Core.asiPoints(c, R) - Math.max(0, (c.feats || []).filter((id) => S.hb.has(id)).length - (Number(c.freeFeats) || 0)) * 2;
-    let used = 0;
-    const asi = {};
-    Core.ABILS.forEach((ab) => {
-      const v = Math.min(Number(c.asi[ab]) || 0, Math.max(0, pts - used));
-      if (v) asi[ab] = v;
-      used += v;
-    });
-    c.asi = asi;
-  }
-  function builderInput(t) {
-    const c = H.draft;
-    if (t.dataset.bind) {
-      c[t.dataset.bind] = t.type === 'number' ? (t.value === '' ? '' : Number(t.value)) : t.value;
-      saveDraft();
-      return;
-    }
-    if (t.id === 'spellQ') {
-      H.spellQ = t.value;
-      refreshPick('heroes');
-      return;
-    }
-    if (t.id === 'pickQ') {
-      H.pickQ = t.value;
-      refreshPick('heroes');
-      return;
-    }
-    if (t.id === 'weaponQ') {
-      H.wq = t.value;
-      refreshPick('heroes');
-      return;
-    }
-    if (t.dataset.res !== undefined) {
-      const i = Number(t.dataset.res);
-      const list = (c.customRes || []).slice();
-      if (list[i]) {
-        list[i] = Object.assign({}, list[i], { [t.dataset.k]: t.dataset.k === 'max' ? Math.max(1, Math.min(999, Number(t.value) || 1)) : String(t.value).slice(0, 40) });
-        if (t.tagName === 'SELECT') {
-          c.customRes = list;
-          saveDraft();
-          return renderPanel('heroes', true);
-        }
-        c.customRes = list;
-        saveDraft();
-      }
-      return;
-    }
-    if (t.dataset.base && t.type === 'number') {
-      c.base = Object.assign({}, c.base, { [t.dataset.base]: Math.max(1, Math.min(30, Number(t.value) || 10)) });
-      saveDraft();
-    }
-  }
-  // re-render while a search box keeps focus
-  function refreshPick(id) {
-    const p = panels[id];
-    p.typing = false;
-    renderPanel(id, true);
-  }
-  function builderChange(t) {
-    const R = D.rules;
-    const c = H.draft;
-    if (t.id === 'b-portrait' && t.files && t.files[0]) {
-      makePortrait(t.files[0]).then((url) => {
-        c.portrait = url;
-        saveDraft();
-        renderPanel('heroes', true);
-      }).catch((e) => toast(e.message || 'That photo couldn’t be used.', 'warn'));
-      return;
-    }
-    if (t.dataset.field) {
-      const f = t.dataset.field;
-      c[f] = t.value;
-      if (f === 'race') {
-        c.subrace = R.races[c.race] && R.races[c.race].subs[0] ? R.races[c.race].subs[0] : '';
-        c.raceChoice = [];
-        c.raceSkills = [];
-        if (c.race !== 'dragonborn') c.ancestry = '';
-      }
-      if (f === 'cls') {
-        c.subclass = '';
-        c.spells = [];
-        c.expertise = [];
-        trimForClass();
-      }
-      saveDraft();
-      renderPanel('heroes', true);
-      return;
-    }
-    if (t.dataset.base && t.tagName === 'SELECT') {
-      // standard array: swap so each value is used once
-      const ab = t.dataset.base;
-      const v = Number(t.value);
-      const base = Object.assign({}, c.base);
-      const other = Core.ABILS.find((k) => k !== ab && base[k] === v);
-      if (other) base[other] = base[ab];
-      base[ab] = v;
-      c.base = base;
-      saveDraft();
-      renderPanel('heroes', true);
-      return;
-    }
-    if (t.dataset.bind || t.dataset.base || t.dataset.res !== undefined) renderPanel('heroes', true);
-  }
   async function makePortrait(file) {
     const url = URL.createObjectURL(file);
     try {
@@ -1679,59 +823,6 @@ const UI = (() => {
       URL.revokeObjectURL(url);
     }
   }
-  function saveHero() {
-    const R = D.rules;
-    const c = Store.clone(H.draft);
-    c.name = String(c.name || '').trim().slice(0, 60);
-    if (!c.name) {
-      toast('Give your hero a name first.', 'warn');
-      const n = $('#b-name');
-      if (n) n.focus();
-      return;
-    }
-    if (c.race === 'dragonborn' && !c.ancestry) {
-      toast('Choose a draconic ancestry for your dragonborn.', 'warn');
-      return;
-    }
-    c.level = Math.max(1, Math.min(20, Number(c.level) || 1));
-    c.acBonus = Number(c.acBonus) || 0;
-    c.speedBonus = Number(c.speedBonus) || 0;
-    c.customRes = (c.customRes || []).filter((r) => r.n);
-    if (c.method === 'buy' && (Core.pointBuyCost(c.base) || 99) > PB_BUDGET) {
-      toast('Point buy is over budget.', 'warn');
-      return;
-    }
-    if (c.hpMode === 'manual' && !(Number(c.hpManual) > 0)) c.hpMode = 'avg';
-    const existing = H.editId && S.chars.get(H.editId);
-    if (existing) {
-      // things that change at the table while the builder is open: keep the live values, not the builder's old copy
-      ['owner', 'hp', 'tmp', 'slots', 'res', 'conds', 'death', 'notes', 'fx', 'inv', 'coins', 'snap'].forEach((k) => {
-        if (existing[k] !== undefined) c[k] = Store.clone(existing[k]);
-      });
-      const max = Core.derive(c, R, Store.featsFor(c)).hpMax;
-      // with a private feat or item this device can't see, its own maximum may be too low
-      if (c.hp != null && c.hp > max && !Store.missingHb(c).length) c.hp = max;
-    } else {
-      c.owner = S.me.pk;
-      c.hp = null;
-      c.tmp = 0;
-      c.conds = [];
-    }
-    delete c.id;
-    const id = Store.Act.saveChar(H.editId, c);
-    if (!H.editId) {
-      clearTimeout(draftT); // a draft save still waiting would bring this hero back as the next draft
-      Store.LS.set(DRAFT_KEY, null);
-      if (!S.myChar || !S.chars.has(S.myChar)) Store.setMyChar(id);
-      toast(`${c.name} is ready. Place their token from the sheet.`);
-    }
-    H.view = 'sheet';
-    H.id = id;
-    H.editId = null;
-    renderPanel('heroes', true);
-    panels.heroes.el.scrollTop = 0;
-  }
-
   /* --------------------------------------------------- spell card */
   function spellDamageAt(sp, slot, charLevel, mod) {
     if (!sp.dmg) return null;
@@ -1753,110 +844,9 @@ const UI = (() => {
     const k = keys.filter((x) => x <= slot).pop() || keys[0];
     return Core.cleanExpr(sp.heal[k], mod);
   }
-  function openSpell(idx, ch) {
-    const sp = D.spellsById && D.spellsById.get(idx);
-    if (!sp) return;
-    let slot = sp.lvl;
-    Sheet.open({
-      title: sp.n,
-      wide: true,
-      live: ['chars'],
-      render() {
-        const hero = ch && S.chars.get(ch.id);
-        const d = hero ? Store.derived(hero) : null;
-        const edit = hero && canEditChar(hero);
-        const R = D.rules;
-        let castBox = '';
-        const paid = hero && d && d.grantedCost.find((g) => g.id === sp.i && (g.costN || g.costRes));
-        if (paid && edit) castBox = html`<div class="card"><div class="btn-row"><button type="button" class="btn btn-primary" data-act="cast-cost">Cast: ${costText(hero, d, paid.res, paid.costN, paid.costRes).replace(/^Costs /, 'spend ')}</button></div><p class="hint">From ${paid.src}${paid.note ? ' · ' + paid.note : ''}. No spell slot needed.</p></div>`;
-        else if (d && d.cast && edit) {
-          const used = hero.slots || {};
-          const lvOpts = [];
-          for (let l = Math.max(1, sp.lvl); l <= 9; l++) {
-            const tot = d.cast.slots[l - 1] || 0;
-            if (tot) lvOpts.push({ l, left: tot - (used[l] || 0) });
-          }
-          if (sp.lvl > 0 && !lvOpts.some((o) => o.l === slot)) slot = lvOpts.length ? lvOpts[0].l : sp.lvl;
-          const dmgE = spellDamageAt(sp, slot || 1, d.level, d.cast.mod);
-          const healE = spellHealAt(sp, slot || 1, d.cast.mod);
-          castBox = html`<div class="card">${sp.lvl > 0 ? html`<div class="field"><span>Cast at</span><div class="seg" style="flex-wrap:wrap">${lvOpts.map((o) => html`<button type="button" data-act="slot-lvl" data-l="${o.l}" aria-pressed="${slot === o.l}" ${o.left > 0 ? '' : 'disabled'}>${ord(o.l)} · ${o.left} left</button>`)}</div>${!lvOpts.length ? html`<p class="hint">No slots can cast this spell at this level.</p>` : ''}</div>` : ''}
-            <div class="btn-row">${sp.lvl > 0 ? html`<button type="button" class="btn btn-primary" data-act="cast" ${lvOpts.some((o) => o.l === slot && o.left > 0) ? '' : 'disabled'}>Cast (use a ${ord(slot)} slot)</button>` : ''}
-            ${sp.atk ? html`<button type="button" class="btn" data-act="sp-atk">Spell attack ${fmtMod(d.cast.atk)}</button>` : ''}
-            ${dmgE ? html`<button type="button" class="btn" data-act="sp-dmg">Damage ${dmgE}</button>` : ''}
-            ${healE ? html`<button type="button" class="btn btn-heal" data-act="sp-heal">Heal ${healE}</button>` : ''}
-            ${sp.area ? html`<button type="button" class="btn" data-act="sp-area">${icon('area')} Place ${sp.area.size}-ft ${sp.area.shape}</button>` : ''}</div>
-            ${sp.dc ? html`<p class="hint">Targets make a DC ${d.cast.dc} ${Core.ABIL_NAME[sp.dc.ability]} save${sp.dc.success === 'half' ? ', taking half damage on a success' : sp.dc.success === 'none' ? '; a success avoids the effect' : ''}.</p>` : ''}</div>`;
-        } else if (sp.area) {
-          castBox = html`<div class="btn-row"><button type="button" class="btn" data-act="sp-area">${icon('area')} Place ${sp.area.size}-ft ${sp.area.shape}</button></div>`;
-        }
-        return html`<div class="tagline"><span class="badge brass">${sp.lvl === 0 ? sp.school + ' cantrip' : ord(sp.lvl) + '-level ' + sp.school.toLowerCase()}</span>${sp.conc ? html`<span class="badge">Concentration</span>` : ''}${sp.ritual ? html`<span class="badge">Ritual</span>` : ''}${sp.area ? html`<span class="badge">${sp.area.size}-ft ${sp.area.kind}</span>` : ''}</div>
-          <dl class="kv"><dt>Casting time</dt><dd>${sp.time}</dd><dt>Range</dt><dd>${sp.range}</dd><dt>Components</dt><dd>${sp.comp}${sp.mat ? ` (${sp.mat})` : ''}</dd><dt>Duration</dt><dd>${sp.dur}</dd><dt>Classes</dt><dd>${sp.cls.map((c) => R.classes[c] ? R.classes[c].n : c).join(', ')}</dd></dl>
-          ${castBox}
-          <div class="prose">${sp.desc}</div>${sp.higher ? html`<div class="prose"><b>At higher levels.</b> ${sp.higher}</div>` : ''}`;
-      },
-      act(a, b, e, draw) {
-        const hero = ch && S.chars.get(ch.id);
-        const d = hero ? Store.derived(hero) : null;
-        const who = hero ? hero.name : S.me.nick || 'Someone';
-        const lvlTxt = sp.lvl > 0 ? ` (${ord(slot)} level)` : '';
-        if (a === 'cast-cost' && hero) {
-          const g = d.grantedCost.find((x) => x.id === sp.i);
-          if (!g) return;
-          if (g.res) {
-            const r = d.resources.find((rr) => rr.key === g.res);
-            const used = Object.assign({}, hero.res || {});
-            const n = Math.max(1, g.costN || 1);
-            if (!r || r.max - Math.min(r.max, used[g.res] || 0) < n) return toast(`Not enough ${r ? r.n.toLowerCase() : g.costRes} left.`, 'warn');
-            used[g.res] = (used[g.res] || 0) + n;
-            Store.Act.patchChar(hero.id, { res: used });
-          }
-          Store.Act.log({ kind: 'sys', who, label: `${who} casts ${sp.n} (${costText(hero, d, null, g.costN, g.costRes || 'uses') || g.src}).` });
-          return toast(`${sp.n} cast.`);
-        }
-        if (a === 'slot-lvl') {
-          slot = Number(b.dataset.l);
-          return draw();
-        }
-        if (a === 'cast' && hero) {
-          const used = Object.assign({}, hero.slots || {});
-          used[slot] = (used[slot] || 0) + 1;
-          Store.Act.patchChar(hero.id, { slots: used });
-          Store.Act.log({ kind: 'sys', who, label: `${who} casts ${sp.n}${lvlTxt}.` });
-          toast(`${sp.n} cast. One ${ord(slot)}-level slot used.`);
-          return;
-        }
-        if (a === 'sp-atk' && d) return rollD20(who, sp.n + ' · spell attack', d.cast.atk, takeMode());
-        if (a === 'sp-dmg' && d) {
-          const ex = spellDamageAt(sp, slot || 1, d.level, d.cast.mod);
-          return rollExpr(who, sp.n + lvlTxt + (sp.dc ? ` · DC ${d.cast.dc} ${Core.ABIL_SHORT[sp.dc.ability]} save` : ''), ex, sp.dmg.type);
-        }
-        if (a === 'sp-heal' && d) {
-          let ex = spellHealAt(sp, slot || 1, (d.cast || { mod: 0 }).mod);
-          let note = '';
-          if (d.disciple && sp.lvl > 0) {
-            ex += '+' + (2 + (slot || sp.lvl));
-            note = ' · Disciple of Life';
-          }
-          if (d.supremeHealing) {
-            ex = String(Core.maxExpr(ex));
-            note += ' · Supreme Healing (max dice)';
-          }
-          return rollExpr(who, sp.n + lvlTxt + ' · healing' + note, ex);
-        }
-        if (a === 'sp-area') {
-          const tok = hero ? tokenForChar(hero.id) : null;
-          const dm = d && sp.dmg ? spellDamageAt(sp, slot || sp.lvl || 1, d.level, d.cast ? d.cast.mod : 0) : null;
-          Sheet.close(true);
-          Board.startAim({ shape: sp.area.shape, size: sp.area.size, width: sp.area.width, color: hero ? hero.color : S.me.color, label: sp.n, caster: sp.area.self && tok ? tok.id : null,
-            spell: { roll: dm, dc: d && d.cast ? d.cast.dc : null, save: sp.dc ? sp.dc.ability : null, half: sp.dc ? sp.dc.success === 'half' : false } });
-          show('table');
-          if (!sp.area.self || !tok) toast('Drag on the map to position the area, then tap Place.');
-        }
-      },
-    });
-  }
+  const openSpell = (id, ch) => Hero.openSpell(id, ch);
   function openText(title, text) {
-    Sheet.open({ title, render: () => html`<div class="prose">${text || ''}</div>` });
+    Sheet.open({ title, render: () => html`<div class="prose md">${md(text)}</div>` });
   }
 
   /* ---------------------------------------------- monster stat block */
@@ -2062,7 +1052,7 @@ const UI = (() => {
       if (!ch) return;
       const d = Store.derived(ch);
       if (!d) return toast('This hero’s sheet couldn’t be worked out, so no roll was made.', 'warn');
-      const r = rollD20(ch.name, 'Initiative', d.init);
+      const r = rollD20(ch.name, 'Initiative', d.init, Hero.rollMode(d, Hero.KEYS.init()));
       if (r) addHeroInit(ch, r.t, d);
       return;
     }
@@ -4318,7 +3308,7 @@ const UI = (() => {
   function init(hot) {
     if (hot && hot.tab) tab = hot.tab;
     if (hot && hot.sideTab) sideTab = hot.sideTab;
-    panel('heroes', { render: heroesRender, act: (a, b, e) => (H.view === 'build' ? builderAct(a, b, e) : heroAct(a, b, e)), input: heroInput, change: heroChange });
+    panel('heroes', { render: heroesRender, act: (a, b, e) => (H.view === 'build' ? Builder.act(a, b, e) : heroAct(a, b, e)), input: heroInput, change: heroChange });
     panel('encounter', { render: encRender, act: encAct, input: encInput, change: encChange });
     panel('combat', { render: combatRender, act: combatAct, change: combatChange });
     panel('homebrew', { render: hbRender, act: hbAct, input: hbInput, change: hbChange });
@@ -4423,7 +3413,15 @@ const UI = (() => {
     else if (S.mode === 'remote' && !S.me.nick) setTimeout(askName, 600);
   }
 
+  // what the other parts of the app build their screens with
+  const kit = {
+    $, html, raw, esc, val, icon, md, setHTML, Sheet, toast, confirmSheet, plural, ord, titleCase, fmtMod, disc, hpBar, healthWord, initials, safeColor, safeImg, isWide, listOf,
+    panels, panel, renderPanel, schedule, show, currentPanel, renderTabs, H, mk, postRoll, rollD20, rollAttack, rollExpr, rollExprFor, takeMode, useResource, damageHero, healHero, canEditChar, myChars, myHero, tokenForChar, addHeroInit,
+    openSpell, openText, openFeat, openStatBlock, spellDamageAt, spellHealAt, fxLines, hbSummary, makePortrait, loadSpells, pickFile, saveFile, stamp, applyHp, rollTokenInit, openTokenMore, openConditions, advance, myTurn, initOrder,
+    toggleIn, refreshPick, PRIVATE_TEXT, RESET_OPTS, rollToast, folds,
+  };
   return {
+    kit,
     init, afterBoot, toast, show, openTemplatePicker, openTemplateSheet, openScenes, openDice, boardAct, selCardHtml, initOrder, initVisual,
     openStatBlock, snapshot: () => ({ tab, sideTab, view: Board.getView() }),
   };
