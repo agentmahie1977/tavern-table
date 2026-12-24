@@ -124,6 +124,8 @@ const UI = (() => {
 
   /* ------------------------------------------------------ file helpers */
   // claude.ai pages save through the downloads capability; elsewhere a normal download link
+  // on claude.ai the page sits in a frame that can't print, open windows, reach other players directly or play sound from other sites
+  const inClaude = () => !!(window.claude && typeof window.claude.use === 'function');
   async function saveFile(filename, text) {
     try {
       const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
@@ -3097,7 +3099,7 @@ const UI = (() => {
         <p class="prose">${trouble}</p><p class="hint">Keep this link to come back later. The game runs while the DM’s tab is open.</p>
         <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="leave-online">Leave and play solo</button></div></div>`;
     }
-    if (S.mode === 'local') {
+    if (S.mode === 'local' && !inClaude()) {
       return html`<div class="card"><div class="card-title"><h3>Play online</h3></div>
         <p class="prose">Turn this table into an online game: you get a link to send to friends, and they join from any phone or computer. No accounts.</p>
         <div class="btn-row"><button type="button" class="btn btn-primary" data-act="host-start">${icon('users')} Host this table online</button></div>
@@ -3137,7 +3139,7 @@ const UI = (() => {
           ${mine.length ? html`<label class="field"><span>Playing as</span><select id="pChar"><option value="">Nobody yet</option>${mine.map((c) => html`<option value="${c.id}" ${S.myChar === c.id ? 'selected' : ''}>${c.name}</option>`)}</select></label>` : ''}
           <button type="button" class="chip" data-act="names" aria-pressed="${!!showNames}">${showNames ? 'Token names always shown' : 'Token names on hover'}</button></div>
           <div class="card"><div class="card-title"><h3>This device</h3></div><div class="field"><span>Look</span><div class="seg">${[['dark', 'Dark'], ['light', 'Light'], ['auto', 'As my device']].map(([k, l]) => html`<button type="button" data-act="theme" data-v="${k}" aria-pressed="${theme() === k}">${l}</button>`)}</div></div>
-            <div class="btn-row"><button type="button" class="btn btn-sm" data-act="chatset">${icon('gear')} Chat, dice and sound</button><button type="button" class="btn btn-sm" data-act="keys">Keyboard shortcuts</button><button type="button" class="btn btn-sm" data-act="watch">Open a screen that only watches</button></div>
+            <div class="btn-row"><button type="button" class="btn btn-sm" data-act="chatset">${icon('gear')} Chat, dice and sound</button><button type="button" class="btn btn-sm" data-act="keys">Keyboard shortcuts</button>${inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="watch">Open a screen that only watches</button>`}</div>
             <p class="hint">The watching screen shows the map as players see it, with no buttons: for a TV at the table or a stream.</p></div>
           <div class="card"><div class="card-title"><h3>At the table now</h3><span class="small muted">${people.length}</span></div>
             ${people.length ? html`<div class="list">${people.map((p) => {
@@ -3467,7 +3469,7 @@ const UI = (() => {
   const kit = {
     $, html, raw, esc, val, icon, md, setHTML, Sheet, toast, confirmSheet, plural, ord, titleCase, fmtMod, disc, hpBar, healthWord, initials, safeColor, safeImg, isWide, listOf,
     panels, panel, renderPanel, schedule, show, currentPanel, renderTabs, H, mk, postRoll, rollD20, rollAttack, rollExpr, rollExprFor, takeMode, useResource, damageHero, healHero, canEditChar, myChars, myHero, tokenForChar, addHeroInit,
-    openSpell, openText, openFeat, openStatBlock, spellDamageAt, spellHealAt, fxLines, hbSummary, makePortrait, loadSpells, pickFile, saveFile, stamp, applyHp, rollTokenInit, openTokenMore, openConditions, advance, myTurn, initOrder,
+    openSpell, openText, openFeat, openStatBlock, spellDamageAt, spellHealAt, fxLines, hbSummary, makePortrait, loadSpells, pickFile, saveFile, inClaude, stamp, applyHp, rollTokenInit, openTokenMore, openConditions, advance, myTurn, initOrder,
     toggleIn, refreshPick, PRIVATE_TEXT, RESET_OPTS, rollToast, folds, rollTo, deployMonsters, makeSampleDungeon, addToEncounter, openPeople, monsterLine,
   };
   return {

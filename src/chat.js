@@ -847,7 +847,7 @@ const Chat = (() => {
         <div class="field"><span>Dice and sounds on this device</span><div class="chips">${chip('dice3d', X.dice3d, '3D dice')}${chip('on', X.on, 'Table sounds')}</div></div>
         <label class="field"><span>Sound volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${X.vol}"></label>
         <label class="field"><span>Music volume</span><input type="range" id="sMus" min="0" max="1" step="0.05" value="${X.music}"></label>
-        <div class="btn-row"><button type="button" class="btn btn-sm" data-act="arch">${icon('scroll')} Everything said and rolled</button><button type="button" class="btn btn-sm" data-act="pop">Open chat in its own window</button><button type="button" class="btn btn-sm btn-ghost" data-act="clear-me">Clear only my view</button>${S.dm ? html`<button type="button" class="btn btn-danger btn-sm" data-act="clear">Clear for everyone</button>` : ''}</div>`,
+        <div class="btn-row"><button type="button" class="btn btn-sm" data-act="arch">${icon('scroll')} Everything said and rolled</button>${K.inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="pop">Open chat in its own window</button>`}<button type="button" class="btn btn-sm btn-ghost" data-act="clear-me">Clear only my view</button>${S.dm ? html`<button type="button" class="btn btn-danger btn-sm" data-act="clear">Clear for everyone</button>` : ''}</div>`,
       act(a, b, e, draw) {
         if (a === 't') {
           const k = b.dataset.k;

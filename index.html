@@ -1,4 +1,5 @@
 <title>Tavern Table</title>
+<meta name="claude:search" content="A virtual tabletop for fifth edition roleplaying with friends, in the spirit of Roll20. A map with tokens, fog, walls, light, drawings and spell areas fills the screen, in dark felt green with brass. People roll dice in a chat, build heroes with full sheets, run turn order and encounters, and share a journal, card decks, shops, music and homebrew.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="A live battle map for 5e with friends: upload maps, move tokens together, build heroes and encounters, and place spell areas.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12095,6 +12096,8 @@ const UI = (() => {
 
   /* ------------------------------------------------------ file helpers */
   // claude.ai pages save through the downloads capability; elsewhere a normal download link
+  // on claude.ai the page sits in a frame that can't print, open windows, reach other players directly or play sound from other sites
+  const inClaude = () => !!(window.claude && typeof window.claude.use === 'function');
   async function saveFile(filename, text) {
     try {
       const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
@@ -15068,7 +15071,7 @@ const UI = (() => {
         <p class="prose">${trouble}</p><p class="hint">Keep this link to come back later. The game runs while the DM’s tab is open.</p>
         <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="leave-online">Leave and play solo</button></div></div>`;
     }
-    if (S.mode === 'local') {
+    if (S.mode === 'local' && !inClaude()) {
       return html`<div class="card"><div class="card-title"><h3>Play online</h3></div>
         <p class="prose">Turn this table into an online game: you get a link to send to friends, and they join from any phone or computer. No accounts.</p>
         <div class="btn-row"><button type="button" class="btn btn-primary" data-act="host-start">${icon('users')} Host this table online</button></div>
@@ -15108,7 +15111,7 @@ const UI = (() => {
           ${mine.length ? html`<label class="field"><span>Playing as</span><select id="pChar"><option value="">Nobody yet</option>${mine.map((c) => html`<option value="${c.id}" ${S.myChar === c.id ? 'selected' : ''}>${c.name}</option>`)}</select></label>` : ''}
           <button type="button" class="chip" data-act="names" aria-pressed="${!!showNames}">${showNames ? 'Token names always shown' : 'Token names on hover'}</button></div>
           <div class="card"><div class="card-title"><h3>This device</h3></div><div class="field"><span>Look</span><div class="seg">${[['dark', 'Dark'], ['light', 'Light'], ['auto', 'As my device']].map(([k, l]) => html`<button type="button" data-act="theme" data-v="${k}" aria-pressed="${theme() === k}">${l}</button>`)}</div></div>
-            <div class="btn-row"><button type="button" class="btn btn-sm" data-act="chatset">${icon('gear')} Chat, dice and sound</button><button type="button" class="btn btn-sm" data-act="keys">Keyboard shortcuts</button><button type="button" class="btn btn-sm" data-act="watch">Open a screen that only watches</button></div>
+            <div class="btn-row"><button type="button" class="btn btn-sm" data-act="chatset">${icon('gear')} Chat, dice and sound</button><button type="button" class="btn btn-sm" data-act="keys">Keyboard shortcuts</button>${inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="watch">Open a screen that only watches</button>`}</div>
             <p class="hint">The watching screen shows the map as players see it, with no buttons: for a TV at the table or a stream.</p></div>
           <div class="card"><div class="card-title"><h3>At the table now</h3><span class="small muted">${people.length}</span></div>
             ${people.length ? html`<div class="list">${people.map((p) => {
@@ -15438,7 +15441,7 @@ const UI = (() => {
   const kit = {
     $, html, raw, esc, val, icon, md, setHTML, Sheet, toast, confirmSheet, plural, ord, titleCase, fmtMod, disc, hpBar, healthWord, initials, safeColor, safeImg, isWide, listOf,
     panels, panel, renderPanel, schedule, show, currentPanel, renderTabs, H, mk, postRoll, rollD20, rollAttack, rollExpr, rollExprFor, takeMode, useResource, damageHero, healHero, canEditChar, myChars, myHero, tokenForChar, addHeroInit,
-    openSpell, openText, openFeat, openStatBlock, spellDamageAt, spellHealAt, fxLines, hbSummary, makePortrait, loadSpells, pickFile, saveFile, stamp, applyHp, rollTokenInit, openTokenMore, openConditions, advance, myTurn, initOrder,
+    openSpell, openText, openFeat, openStatBlock, spellDamageAt, spellHealAt, fxLines, hbSummary, makePortrait, loadSpells, pickFile, saveFile, inClaude, stamp, applyHp, rollTokenInit, openTokenMore, openConditions, advance, myTurn, initOrder,
     toggleIn, refreshPick, PRIVATE_TEXT, RESET_OPTS, rollToast, folds, rollTo, deployMonsters, makeSampleDungeon, addToEncounter, openPeople, monsterLine,
   };
   return {
@@ -15459,7 +15462,7 @@ const Hero = (() => {
   'use strict';
   const S = Store.S;
   const D = Store.Data;
-  const { $, html, raw, esc, icon, val, md, disc, hpBar, toast, Sheet, confirmSheet, openText, plural, ord, titleCase, fmtMod, safeColor, safeImg, mk, postRoll, rollD20, rollAttack, rollExpr, saveFile, pickFile, renderPanel, show, canEditChar, tokenForChar, healHero, takeMode, rollExprFor, PRIVATE_TEXT, H, stamp } = UI.kit;
+  const { $, html, raw, esc, icon, val, md, disc, hpBar, toast, Sheet, confirmSheet, openText, plural, ord, titleCase, fmtMod, safeColor, safeImg, mk, postRoll, rollD20, rollAttack, rollExpr, saveFile, inClaude, pickFile, renderPanel, show, canEditChar, tokenForChar, healHero, takeMode, rollExprFor, PRIVATE_TEXT, H, stamp } = UI.kit;
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d || 0);
   const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const patch = (ch, p) => Store.Act.patchChar(ch.id, p);
@@ -16871,6 +16874,10 @@ const Hero = (() => {
   }
   // printed from a hidden frame, so no pop-up is needed
   function printDoc(doc, name) {
+    if (inClaude()) {
+      toast('Printing isn’t possible in here, so this saves the page as a file. Open that file and print it from there.', '', { ms: 9000 });
+      return saveFile((Core.slug(name) || 'hero') + '.html', doc);
+    }
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
     fr.srcdoc = doc;
@@ -19753,7 +19760,7 @@ const Chat = (() => {
         <div class="field"><span>Dice and sounds on this device</span><div class="chips">${chip('dice3d', X.dice3d, '3D dice')}${chip('on', X.on, 'Table sounds')}</div></div>
         <label class="field"><span>Sound volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${X.vol}"></label>
         <label class="field"><span>Music volume</span><input type="range" id="sMus" min="0" max="1" step="0.05" value="${X.music}"></label>
-        <div class="btn-row"><button type="button" class="btn btn-sm" data-act="arch">${icon('scroll')} Everything said and rolled</button><button type="button" class="btn btn-sm" data-act="pop">Open chat in its own window</button><button type="button" class="btn btn-sm btn-ghost" data-act="clear-me">Clear only my view</button>${S.dm ? html`<button type="button" class="btn btn-danger btn-sm" data-act="clear">Clear for everyone</button>` : ''}</div>`,
+        <div class="btn-row"><button type="button" class="btn btn-sm" data-act="arch">${icon('scroll')} Everything said and rolled</button>${K.inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="pop">Open chat in its own window</button>`}<button type="button" class="btn btn-sm btn-ghost" data-act="clear-me">Clear only my view</button>${S.dm ? html`<button type="button" class="btn btn-danger btn-sm" data-act="clear">Clear for everyone</button>` : ''}</div>`,
       act(a, b, e, draw) {
         if (a === 't') {
           const k = b.dataset.k;
@@ -21009,7 +21016,7 @@ const Table = (() => {
     const names = [...new Set(list.map((m) => m.list || ''))].sort();
     const row = (m) => html`<div class="row"><button type="button" class="btn btn-icon btn-sm ${m.play && m.play.on ? 'btn-primary' : ''}" data-act="mu-play" data-id="${m.id}" aria-label="${m.play && m.play.on ? 'Stop' : 'Play'} ${m.name}">${icon(m.play && m.play.on ? 'pause' : 'play')}</button><button type="button" class="main bare" data-act="mu-edit" data-id="${m.id}"><span class="title">${m.name || 'Track'}</span><span class="sub">${m.syn ? 'Background sound' : m.url ? 'From the web' : 'Uploaded'}${m.loop && !m.syn ? ' · repeats' : ''}</span></button><input type="range" class="vol" data-mv="${m.id}" id="mv-${m.id}" min="0" max="1" step="0.05" value="${m.vol == null ? 0.7 : m.vol}" aria-label="Volume of ${m.name}"></div>`;
     return html`<label class="field"><span>Music volume on this device</span><input type="range" id="muVol" min="0" max="1" step="0.05" value="${X.music}"></label>
-      ${S.dm ? html`<div class="btn-row"><label class="btn btn-primary btn-sm">${icon('upload')} Add sound files<input type="file" id="muFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.opus" multiple class="sr"></label><button type="button" class="btn btn-sm" data-act="mu-url">From a web address</button>${playing().length ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="mu-stop">Stop everything</button>` : ''}</div>
+      ${S.dm ? html`<div class="btn-row"><label class="btn btn-primary btn-sm">${icon('upload')} Add sound files<input type="file" id="muFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.opus" multiple class="sr"></label>${K.inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="mu-url">From a web address</button>`}${playing().length ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="mu-stop">Stop everything</button>` : ''}</div>
         <div class="field"><span>Background sounds, made by the app</span><div class="chips">${Object.entries(Sound.AMB).map(([k, l]) => {
           const m = list.find((x) => x.syn === k);
           return html`<button type="button" class="chip" data-act="mu-amb" data-k="${k}" aria-pressed="${!!(m && m.play && m.play.on)}">${l}</button>`;

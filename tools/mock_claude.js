@@ -114,6 +114,9 @@
     isOwner: async () => cfg.owner, canEdit: async () => canWrite, id: async () => cfg.uid,
     profiles: async (ids) => Object.fromEntries([].concat(ids).map((i) => [i, { id: i, name: '', avatarUrl: '', color: '#888', email: null, isMe: i === cfg.uid, guest: false }])),
   });
-  const caps = { db, room, user };
+  // what the page saved as a file, by name
+  window.savedFiles = {};
+  const downloads = Object.freeze({ save: async (r) => ((window.savedFiles[r.filename] = r.data), { status: 'saved' }) });
+  const caps = { db, room, user, downloads };
   window.claude = Object.freeze({ use: (n) => new Promise((r) => setTimeout(() => r(caps[n] || null), 40)) });
 })();

@@ -7,7 +7,7 @@ const Hero = (() => {
   'use strict';
   const S = Store.S;
   const D = Store.Data;
-  const { $, html, raw, esc, icon, val, md, disc, hpBar, toast, Sheet, confirmSheet, openText, plural, ord, titleCase, fmtMod, safeColor, safeImg, mk, postRoll, rollD20, rollAttack, rollExpr, saveFile, pickFile, renderPanel, show, canEditChar, tokenForChar, healHero, takeMode, rollExprFor, PRIVATE_TEXT, H, stamp } = UI.kit;
+  const { $, html, raw, esc, icon, val, md, disc, hpBar, toast, Sheet, confirmSheet, openText, plural, ord, titleCase, fmtMod, safeColor, safeImg, mk, postRoll, rollD20, rollAttack, rollExpr, saveFile, inClaude, pickFile, renderPanel, show, canEditChar, tokenForChar, healHero, takeMode, rollExprFor, PRIVATE_TEXT, H, stamp } = UI.kit;
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d || 0);
   const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const patch = (ch, p) => Store.Act.patchChar(ch.id, p);
@@ -1419,6 +1419,10 @@ const Hero = (() => {
   }
   // printed from a hidden frame, so no pop-up is needed
   function printDoc(doc, name) {
+    if (inClaude()) {
+      toast('Printing isn’t possible in here, so this saves the page as a file. Open that file and print it from there.', '', { ms: 9000 });
+      return saveFile((Core.slug(name) || 'hero') + '.html', doc);
+    }
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
     fr.srcdoc = doc;

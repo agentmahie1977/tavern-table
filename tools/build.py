@@ -10,6 +10,7 @@ SCRIPTS = [n for n in SCRIPTS if os.path.exists(os.path.join(src, n))]
 DATA = ["rules", "spells", "monsters", "features", "gear", "compendium"]
 
 head = """<title>Tavern Table</title>
+<meta name="claude:search" content="A virtual tabletop for fifth edition roleplaying with friends, in the spirit of Roll20. A map with tokens, fog, walls, light, drawings and spell areas fills the screen, in dark felt green with brass. People roll dice in a chat, build heroes with full sheets, run turn order and encounters, and share a journal, card decks, shops, music and homebrew.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="A live battle map for 5e with friends: upload maps, move tokens together, build heroes and encounters, and place spell areas.">
 <link rel="preconnect" href="https://fonts.googleapis.com">

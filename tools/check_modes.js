@@ -219,6 +219,37 @@ const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name
     await bob.click('[data-act=cd-draw]');
     await until(ann, () => Store.S.decks.get('d1').left.length === 1);
   });
+  await step('claude.ai: what its frame can’t do isn’t offered, and printing saves a page to print', async () => {
+    const seen = await ann.evaluate(async () => {
+      const out = [];
+      const look = (n) => document.querySelectorAll('[data-act=watch], [data-act=pop], [data-act=mu-url], [data-act=host-start]').forEach((e) => out.push(n + ': ' + e.dataset.act));
+      const w = () => new Promise((r) => setTimeout(r, 60));
+      UI.kit.openPeople();
+      await w();
+      look('people');
+      UI.kit.Sheet.close(true);
+      Chat.settingsSheet();
+      await w();
+      look('chat');
+      UI.kit.Sheet.close(true);
+      UI.show('tools');
+      await w();
+      document.querySelector('.tool-tab[data-t=music]').click();
+      await w();
+      look('music');
+      return out;
+    });
+    if (seen.length) throw new Error('offered: ' + seen.join(', '));
+    if (!(await a.evaluate(() => (UI.kit.openPeople(), !!document.querySelector('[data-act=host-start]') && !!document.querySelector('[data-act=watch]'))))) throw new Error('missing outside claude.ai');
+    const page = await ann.evaluate(async () => {
+      Hero.printHero([...Store.S.chars.values()][0]);
+      await new Promise((r) => setTimeout(r, 200));
+      const [n, d] = Object.entries(window.savedFiles)[0] || [];
+      return [n, d && (d.text ? await d.text() : String(d)).slice(0, 15)];
+    });
+    if (!/\.html$/.test(page[0]) || page[1] !== '<!doctype html>') throw new Error('saved: ' + JSON.stringify(page));
+    return page[0];
+  });
   for (const p of [a, ann, bob, cat]) results.push([p.errs.length ? 'FAIL' : 'ok', p.label + ': no page errors', p.errs.slice(0, 3).join(' | ')]);
   results.forEach((r) => console.log(r.join(' | ')));
   const failed = results.filter((r) => r[0] === 'FAIL').length;
