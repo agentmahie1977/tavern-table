@@ -288,7 +288,11 @@ const UI = (() => {
         cur.typing = false;
       });
       wrap.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') Sheet.close();
+        // the key is used up here, or the browser would also go back in what's behind the sheet
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          Sheet.close();
+        }
       });
       cur.unsubs.push(onBack(() => Sheet.cur === cur && Sheet.close()));
       setTimeout(() => {
@@ -443,10 +447,10 @@ const UI = (() => {
     sizeSide();
     Board.refresh();
   }
-  // a wider side panel: for the builder, and whenever the person asks for one
+  // a wider side panel: for the two builders, and whenever the person asks for one
   function sizeSide() {
     const main = $('#main');
-    const wide = sideWide || (H.view === 'build' && currentPanel() === 'heroes');
+    const wide = sideWide || (H.view === 'build' && currentPanel() === 'heroes') || (currentPanel() === 'encounter' && Encounters.building());
     if (!main || main.classList.contains('side-wide') === wide) return;
     main.classList.toggle('side-wide', wide);
     const b = $('#sideWide');
@@ -475,7 +479,7 @@ const UI = (() => {
     p.el.scrollTop = st;
     restoreFocus(p.el, fid, caret);
     if (p.after) p.after();
-    if (id === 'heroes') sizeSide();
+    if (id === 'heroes' || id === 'encounter') sizeSide();
   }
   const pending = new Set();
   let raf = 0;
@@ -524,7 +528,7 @@ const UI = (() => {
   function renderTop() {
     const sc = Store.activeScene();
     setText($('#sceneName'), sc.name || 'Blank grid');
-    setText(document.querySelector('.brand-name'), Store.campaignName());
+    Camps.mark();
     const conn = $('#conn');
     const hostDown = S.p2p && S.p2p.role === 'host' && S.p2p.status !== 'online';
     const connCls = 'conn ' + (S.mode === 'local' ? 'solo' : S.loaded && !S.offline && !hostDown ? 'live' : '');
@@ -678,13 +682,7 @@ const UI = (() => {
     if (a === 'new-hero') return Builder.start();
     if (a === 'hero-import') return Hero.importHero();
     if (a === 'hero-blank') return Hero.printBlank();
-    if (a === 'hero-take') {
-      const ch = S.chars.get(b.dataset.id);
-      if (!ch || ch.owner) return toast('Someone else took that hero first.', 'warn');
-      Store.Act.patchChar(ch.id, { owner: S.me.pk, claim: 0 });
-      if (!S.myChar) Store.setMyChar(ch.id);
-      return toast(`${ch.name || 'This hero'} is yours now.`);
-    }
+    if (a === 'hero-take') return Hero.take(b.dataset.id);
     if (a === 'open-hero') {
       H.view = 'sheet';
       H.id = b.dataset.id;
@@ -1005,14 +1003,11 @@ const UI = (() => {
         }
         if (a === 'm-place') {
           Sheet.close(true);
-          deployMonsters([{ i: m.i, n: 1 }], { hidden: Enc.hidden, hpMode: Enc.hpMode, rollInit: false });
+          deployMonsters([{ i: m.i, n: 1 }], Object.assign(Encounters.how(), { rollInit: false }));
           show('table');
           return;
         }
-        if (a === 'm-enc') {
-          addToEncounter(m.i);
-          toast(`${m.n} added to the encounter.`);
-        }
+        if (a === 'm-enc') Encounters.addOne(m);
       },
     });
   }
@@ -1341,216 +1336,7 @@ const UI = (() => {
     });
   }
   /* ============================================ ENCOUNTER (DM) */
-  const Enc = Object.assign({ name: '', sum: '', note: '', sq: '', mons: [], q: '', crMin: '', crMax: '', type: '', hpMode: 'avg', hidden: true, group: true, partyMode: 'heroes', exclude: [], count: 4, level: 3, loaded: null, limit: 60 }, Store.LS.get('tt.enc', {}));
-  const CRS = [0, 0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 30];
-  function saveEnc() {
-    const { name, sum, note, mons, crMin, crMax, type, hpMode, hidden, group, partyMode, exclude, count, level, loaded } = Enc;
-    Store.LS.set('tt.enc', { name, sum, note, mons, crMin, crMax, type, hpMode, hidden, group, partyMode, exclude, count, level, loaded });
-  }
-  function partyLevels() {
-    if (Enc.partyMode === 'manual') return Array.from({ length: Math.max(1, Math.min(12, Enc.count)) }, () => Math.max(1, Math.min(20, Enc.level)));
-    return [...S.chars.values()].filter((c) => !Enc.exclude.includes(c.id)).map((c) => Math.max(1, Math.min(20, Number(c.level) || 1)));
-  }
-  function addToEncounter(i) {
-    const row = Enc.mons.find((m) => m.i === i);
-    if (row) row.n = Math.min(40, row.n + 1);
-    else Enc.mons.push({ i, n: 1 });
-    saveEnc();
-    schedule('encounter');
-  }
-  function encRender() {
-    if (!S.dm) return html`<div class="empty"><h3>Encounters are for the DM</h3><p class="hint">Switch your role to DM in People and settings to build encounters.</p></div>`;
-    if (!D.monsters) {
-      Store.loadData('monsters').catch(() => toast('Couldn’t load monsters. Check your connection.', 'warn'));
-      return html`<div class="panel-head"><h2>Encounter</h2></div><div class="empty"><h3>Gathering the bestiary…</h3><p class="hint">Loading 334 SRD monsters.</p></div>`;
-    }
-    const party = partyLevels();
-    const group = Enc.mons.map((r) => ({ m: D.monstersById.get(r.i), n: r.n, hp: r.hp })).filter((g) => g.m);
-    const ev = Core.encounter(party, group.map((g) => ({ xp: g.m.xp, count: g.n })));
-    const top = Math.max(ev.thresholds[3] * 1.25, ev.adjusted, 1);
-    const pos = (v) => Math.min(100, (v / top) * 100);
-    const heroes = [...S.chars.values()];
-    const q = Enc.q.toLowerCase();
-    const crMin = Enc.crMin === '' ? -1 : Number(Enc.crMin);
-    const crMax = Enc.crMax === '' ? 99 : Number(Enc.crMax);
-    const types = [...new Set(D.monsters.map((m) => m.type))].sort();
-    const list = D.monsters.filter((m) => (!q || m.n.toLowerCase().includes(q)) && m.cr >= crMin && m.cr <= crMax && (!Enc.type || m.type === Enc.type)).sort((a, b) => a.cr - b.cr || a.n.localeCompare(b.n));
-    const savedAll = [...S.encs.values()];
-    const saved = savedAll.filter((e) => !Enc.sq || [e.name, e.sum].join(' ').toLowerCase().includes(Enc.sq.toLowerCase())).sort((a, b) => (b.updated || 0) - (a.updated || 0));
-    const crOpt = (v, cur) => html`<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${v === '' ? 'Any' : Core.crLabel(v)}</option>`;
-    return html`<div class="panel-head"><h2>Encounter</h2>${Enc.loaded && S.encs.has(Enc.loaded) ? html`<span class="badge">Editing “${S.encs.get(Enc.loaded).name}”</span>` : ''}</div>
-      <div class="card"><div class="card-title"><h3>Party</h3><div class="seg"><button type="button" data-act="party" data-m="heroes" aria-pressed="${Enc.partyMode === 'heroes'}">Heroes</button><button type="button" data-act="party" data-m="manual" aria-pressed="${Enc.partyMode === 'manual'}">Custom</button></div></div>
-        ${Enc.partyMode === 'heroes' ? (heroes.length ? html`<div class="chips">${heroes.map((c) => html`<button type="button" class="chip" data-act="ex" data-id="${c.id}" aria-pressed="${!Enc.exclude.includes(c.id)}">${c.name} · ${c.level || 1}</button>`)}</div>` : html`<p class="hint">No heroes yet. Use a custom party, or have players create heroes.</p>`)
-          : html`<div class="grid2"><div class="field"><span>Characters</span><div class="stepper"><button type="button" data-act="pc" data-d="-1">−</button><span class="val num">${Enc.count}</span><button type="button" data-act="pc" data-d="1">+</button></div></div>
-          <div class="field"><span>Level</span><div class="stepper"><button type="button" data-act="pl" data-d="-1">−</button><span class="val num">${Enc.level}</span><button type="button" data-act="pl" data-d="1">+</button></div></div></div>`}
-      </div>
-      <div class="card meter"><div class="card-title"><span class="diff-label diff-${ev.label}">${ev.label}</span><span class="small muted num">${ev.adjusted.toLocaleString()} adjusted XP${ev.count ? ` (×${ev.mult})` : ''}</span></div>
-        ${party.length ? html`<div class="meter-bar" style="background:linear-gradient(90deg,#33463d 0 ${pos(ev.thresholds[0])}%,#2f6e4b ${pos(ev.thresholds[0])}% ${pos(ev.thresholds[1])}%,#76782a ${pos(ev.thresholds[1])}% ${pos(ev.thresholds[2])}%,#8c5a1f ${pos(ev.thresholds[2])}% ${pos(ev.thresholds[3])}%,#8c2b1f ${pos(ev.thresholds[3])}% 100%)">${ev.count ? html`<span class="meter-mark" style="left:${pos(ev.adjusted)}%"></span>` : ''}</div>
-        <div class="meter-ticks">${['Easy', 'Medium', 'Hard', 'Deadly'].map((l, i) => html`<span style="left:${pos(ev.thresholds[i])}%">${l}</span>`)}</div>
-        <p class="hint">Party of ${party.length}: Easy ${ev.thresholds[0].toLocaleString()} · Medium ${ev.thresholds[1].toLocaleString()} · Hard ${ev.thresholds[2].toLocaleString()} · Deadly ${ev.thresholds[3].toLocaleString()} XP. Each hero earns ${ev.perPlayer.toLocaleString()} XP.</p>` : html`<p class="hint">Add a party to rate the encounter.</p>`}
-      </div>
-      <div class="card"><div class="card-title"><h3>Monsters in this fight</h3><span class="small muted num">${ev.xp.toLocaleString()} XP</span></div>
-        ${group.length ? html`<div class="list">${group.map((g) => html`<div class="row mon-row"><span class="cr">${Core.crLabel(g.m.cr)}</span><button type="button" class="main" data-act="sb" data-i="${g.m.i}" style="background:none;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;min-width:0"><span class="title" style="display:block">${g.m.n}</span><span class="sub" style="display:block">${(g.m.xp * g.n).toLocaleString()} XP · AC ${g.m.ac} · HP ${g.m.hp}</span></button>
-          <input type="number" class="hp-own" data-ehp="${g.m.i}" id="ehp-${g.m.i}" min="1" max="99999" value="${g.hp || ''}" placeholder="HP" title="Your own hit points for each of them" aria-label="Hit points for each ${g.m.n}">
-          <div class="stepper"><button type="button" data-act="cnt" data-i="${g.m.i}" data-d="-1" aria-label="One fewer">−</button><span class="val num">${g.n}</span><button type="button" data-act="cnt" data-i="${g.m.i}" data-d="1" aria-label="One more">+</button></div></div>`)}</div>
-          <div class="grid2"><label class="field"><span>Hit points</span><select id="encHp"><option value="avg" ${Enc.hpMode === 'avg' ? 'selected' : ''}>Average</option><option value="roll" ${Enc.hpMode === 'roll' ? 'selected' : ''}>Rolled</option></select></label>
-            <label class="field"><span>Name</span><input type="text" id="encName" value="${Enc.name}" maxlength="50" placeholder="Goblin ambush"></label></div>
-          <label class="field"><span>In short</span><input type="text" id="encSum" value="${Enc.sum || ''}" maxlength="160" placeholder="Four goblins wait by the old bridge"></label>
-          <label class="field"><span>Your notes: setting, tactics, treasure</span><textarea id="encNote" rows="3" maxlength="8000">${Enc.note || ''}</textarea></label>
-          <div class="chips"><button type="button" class="chip" data-act="opt" data-k="hidden" aria-pressed="${Enc.hidden}">Start hidden</button><button type="button" class="chip" data-act="opt" data-k="group" aria-pressed="${Enc.group}">Same initiative per kind</button></div>
-          <div class="btn-row"><button type="button" class="btn btn-primary" data-act="deploy-init">${icon('hourglass')} Add to map and roll initiative</button><button type="button" class="btn" data-act="deploy">${icon('target')} Add to map</button></div>
-          <div class="btn-row"><button type="button" class="btn btn-sm" data-act="save-enc">${icon('check')} ${Enc.loaded && S.encs.has(Enc.loaded) ? 'Save changes' : 'Save encounter'}</button>${Enc.loaded && S.encs.has(Enc.loaded) ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="save-new">Save as new</button>` : ''}<button type="button" class="btn btn-sm btn-ghost" data-act="clear-enc">Clear</button></div>`
-          : html`<p class="hint">Add monsters from the list below. Tap a name to read its stat block.</p>`}
-      </div>
-      ${savedAll.length ? html`<details class="fold" data-fold="enc-saved"><summary>Saved encounters <span class="small muted">${savedAll.length}</span></summary><div class="fold-in">${savedAll.length > 4 ? html`<input type="search" id="encSQ" value="${Enc.sq || ''}" placeholder="Search saved encounters" aria-label="Search saved encounters">` : ''}<div class="list">${saved.map((e) => {
-        const ms = (e.mons || []).map((r) => ({ m: D.monstersById.get(r.i), n: r.n })).filter((x) => x.m);
-        const sev = Core.encounter(party, ms.map((x) => ({ xp: x.m.xp, count: x.n })));
-        return html`<div class="row"><span class="main"><span class="title" style="display:block">${e.name || 'Untitled'}</span><span class="sub" style="display:block">${e.sum ? e.sum + ' · ' : ''}${ms.map((x) => `${x.n}× ${x.m.n}`).join(', ')}</span></span><span class="small diff-${sev.label}">${sev.label}</span>
-          <button type="button" class="btn btn-sm" data-act="load-enc" data-id="${e.id}">Load</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="dup-enc" data-id="${e.id}" aria-label="Copy ${e.name}">${icon('copy')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="del-enc" data-id="${e.id}" aria-label="Delete">${icon('trash')}</button></div>`;
-      })}</div></div></details>` : ''}
-      <div class="card"><div class="card-title"><h3>Bestiary</h3><span class="small muted">${list.length} of ${D.monsters.length}</span></div>
-        <input type="search" id="monQ" value="${Enc.q}" placeholder="Search monsters" aria-label="Search monsters" autocomplete="off">
-        <div class="grid3"><label class="field"><span>CR from</span><select id="crMin">${['', ...CRS].map((v) => crOpt(v, Enc.crMin))}</select></label><label class="field"><span>CR to</span><select id="crMax">${['', ...CRS].map((v) => crOpt(v, Enc.crMax))}</select></label>
-          <label class="field"><span>Type</span><select id="monType"><option value="">Any</option>${types.map((t) => html`<option value="${t}" ${Enc.type === t ? 'selected' : ''}>${titleCase(t)}</option>`)}</select></label></div>
-        <div class="list">${list.slice(0, Enc.limit).map((m) => html`<div class="row mon-row">${Store.monPic(m) ? disc(m.n, '#e2654f', Store.monPic(m), 'sm monster') : ''}<span class="cr">${Core.crLabel(m.cr)}</span><button type="button" class="main" data-act="sb" data-i="${m.i}" style="background:none;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;min-width:0"><span class="title" style="display:block">${m.n}</span><span class="sub" style="display:block">${m.size} ${m.type} · ${m.xp.toLocaleString()} XP · AC ${m.ac} · HP ${m.hp}</span></button>
-          <button type="button" class="btn btn-sm btn-icon" data-act="add" data-i="${m.i}" aria-label="Add ${m.n}">${icon('plus')}</button></div>`)}</div>
-        ${list.length > Enc.limit ? html`<button type="button" class="btn btn-ghost" data-act="more-mons">Show ${Math.min(60, list.length - Enc.limit)} more</button>` : ''}
-      </div>
-      <details class="fold"><summary>Custom token</summary><div class="fold-in">
-        <div class="grid2"><label class="field"><span>Name</span><input type="text" id="ctName" maxlength="40" placeholder="Captain Vex"></label><label class="field"><span>Size</span><select id="ctSize"><option value="1">Small/Medium</option><option value="2">Large</option><option value="3">Huge</option><option value="4">Gargantuan</option><option value="0.5">Tiny</option></select></label></div>
-        <div class="grid2"><label class="field"><span>Hit points</span><input type="number" id="ctHp" min="0" max="9999" inputmode="numeric" placeholder="22"></label><label class="field"><span>AC</span><input type="number" id="ctAc" min="0" max="40" inputmode="numeric" placeholder="14"></label></div>
-        <div class="btn-row end"><button type="button" class="btn" data-act="custom-token">${icon('target')} Put on the map</button></div></div></details>`;
-  }
-  function encAct(a, b) {
-    switch (a) {
-      case 'party':
-        Enc.partyMode = b.dataset.m;
-        break;
-      case 'ex':
-        Enc.exclude = toggleIn(Enc.exclude, b.dataset.id);
-        break;
-      case 'pc':
-        Enc.count = Math.max(1, Math.min(12, Enc.count + Number(b.dataset.d)));
-        break;
-      case 'pl':
-        Enc.level = Math.max(1, Math.min(20, Enc.level + Number(b.dataset.d)));
-        break;
-      case 'add':
-        return addToEncounter(b.dataset.i);
-      case 'cnt': {
-        const row = Enc.mons.find((m) => m.i === b.dataset.i);
-        if (row) {
-          row.n += Number(b.dataset.d);
-          if (row.n <= 0) Enc.mons = Enc.mons.filter((m) => m !== row);
-          row.n = Math.min(40, row.n);
-        }
-        break;
-      }
-      case 'sb':
-        return openStatBlock(b.dataset.i);
-      case 'opt':
-        Enc[b.dataset.k] = !Enc[b.dataset.k];
-        break;
-      case 'more-mons':
-        Enc.limit += 60;
-        break;
-      case 'deploy':
-      case 'deploy-init':
-        deployMonsters(Enc.mons, { hidden: Enc.hidden, hpMode: Enc.hpMode, rollInit: a === 'deploy-init', group: Enc.group });
-        show('table');
-        return;
-      case 'save-enc':
-      case 'save-new': {
-        const name = (Enc.name || '').trim() || 'Encounter ' + (S.encs.size + 1);
-        const id = Store.Act.saveEncounter(a === 'save-enc' && Enc.loaded && S.encs.has(Enc.loaded) ? Enc.loaded : null, { name, sum: Enc.sum || '', note: Enc.note || '', mons: Enc.mons.map((m) => Object.assign({ i: m.i, n: m.n }, m.hp ? { hp: m.hp } : {})) });
-        Enc.loaded = id;
-        Enc.name = name;
-        toast(`Saved “${name}”.`);
-        break;
-      }
-      case 'clear-enc':
-        Enc.mons = [];
-        Enc.name = Enc.sum = Enc.note = '';
-        Enc.loaded = null;
-        break;
-      case 'load-enc': {
-        const e = S.encs.get(b.dataset.id);
-        if (!e) return;
-        Enc.mons = (e.mons || []).map((m) => Object.assign({ i: m.i, n: m.n }, m.hp ? { hp: m.hp } : {}));
-        Enc.name = e.name || '';
-        Enc.sum = e.sum || '';
-        Enc.note = e.note || '';
-        Enc.loaded = e.id;
-        panels.encounter.el.scrollTop = 0;
-        break;
-      }
-      case 'dup-enc': {
-        const e = Object.assign({}, S.encs.get(b.dataset.id));
-        delete e.id;
-        Store.Act.saveEncounter(null, Object.assign(e, { name: String((e.name || 'Encounter') + ' (copy)').slice(0, 50) }));
-        toast('Copied.');
-        return;
-      }
-      case 'del-enc': {
-        const e = S.encs.get(b.dataset.id);
-        if (!e) return;
-        return confirmSheet('Delete “' + (e.name || 'encounter') + '”?', 'The saved encounter goes away for good. Monsters already on the map stay.', 'Delete', () => {
-          Store.Act.deleteEncounter(e.id);
-          if (Enc.loaded === e.id) Enc.loaded = null;
-          saveEnc();
-        });
-      }
-      case 'custom-token': {
-        const name = ($('#ctName').value || '').trim().slice(0, 40) || 'Token';
-        const size = Number($('#ctSize').value) || 1;
-        const hp = Math.max(0, Math.floor(Number($('#ctHp').value) || 0));
-        const ac = Math.max(0, Math.floor(Number($('#ctAc').value) || 0));
-        Store.Act.ensureScene().then((sid) => {
-          const spot = Board.freeSpot(size);
-          const id = Store.Act.addToken({ scene: sid, kind: 'npc', name, size, c: spot.c, r: spot.r, hp: hp || null, max: hp || null, ac: ac || null, color: '#c9b48a', conds: [], hidden: 0, owner: S.me.pk, ts: Date.now() });
-          show('table');
-          setTimeout(() => Board.focusToken(id), 60);
-        });
-        return;
-      }
-      default:
-        return;
-    }
-    saveEnc();
-    renderPanel('encounter', true);
-  }
-  function encInput(t) {
-    if (t.id === 'monQ') {
-      Enc.q = t.value;
-      Enc.limit = 60;
-      refreshPick('encounter');
-    }
-    if (t.id === 'encSQ') {
-      Enc.sq = t.value;
-      refreshPick('encounter');
-    }
-    const own = { encName: ['name', 50], encSum: ['sum', 160], encNote: ['note', 8000] }[t.id];
-    if (own) {
-      Enc[own[0]] = t.value.slice(0, own[1]);
-      saveEnc();
-    }
-  }
-  function encChange(t) {
-    if (t.dataset.ehp) {
-      const row = Enc.mons.find((m) => m.i === t.dataset.ehp);
-      if (row) row.hp = Math.max(0, Math.min(99999, Math.floor(Number(t.value) || 0))) || undefined;
-      saveEnc();
-      return;
-    }
-    if (t.id === 'crMin') Enc.crMin = t.value;
-    else if (t.id === 'crMax') Enc.crMax = t.value;
-    else if (t.id === 'monType') Enc.type = t.value;
-    else if (t.id === 'encHp') Enc.hpMode = t.value;
-    else return;
-    Enc.limit = 60;
-    saveEnc();
-    renderPanel('encounter', true);
-  }
+  // the tab itself is encounter.js; this puts monsters on the map, for it and for everything else
   async function deployMonsters(rows, opts) {
     if (!D.monstersById) await Store.loadData('monsters');
     const sid = await Store.Act.ensureScene();
@@ -2117,7 +1903,8 @@ const UI = (() => {
     const sub = C.subs.find((x) => !x.hb) || C.subs[0];
     return sub ? Object.keys(sub.levels).map(Number).concat([sub.start]).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b) : [];
   }
-  const canEditHb = (f) => !S.readOnly && (S.dm || !f || f.by === S.me.pk);
+  // it belongs to every campaign: being the DM of one isn't enough
+  const canEditHb = (f) => !S.readOnly && ((S.accountsMode ? Store.tableDm() : S.dm) || !f || f.by === S.me.pk);
   const kindName = (k) => (HB_KINDS.find((x) => x[0] === k) || HB_KINDS[0])[2];
   const getPath = (o, path) => String(path).split('.').reduce((a, k) => (a == null ? a : a[k]), o);
   function setPath(o, path, v) {
@@ -3068,61 +2855,6 @@ const UI = (() => {
   }
 
   /* ================================================== PEOPLE */
-  // Campaigns: list, open, rename the current one, start a new one
-  function openCampaigns() {
-    const st = { list: null, err: '', newName: '', rename: Store.campaignName(), busy: false };
-    const load = (draw) => Store.campaigns().then((l) => {
-      st.list = l;
-      st.rename = Store.campaignName();
-      if (draw) draw();
-    });
-    const where = S.server ? 'on this table’s server, so everyone can open them' : S.mode === 'remote' && !S.p2p ? 'with this shared page, so everyone can open them' : 'on this device';
-    Sheet.open({
-      title: 'Campaigns',
-      render() {
-        if (!st.list) return html`<p class="hint">Loading campaigns…</p>`;
-        return html`<p class="hint">Campaigns are saved ${where}. Switching reloads the page.${S.p2p && S.p2p.role === 'host' ? ' While you host online, each campaign has its own invite link.' : ''}</p>
-          <div class="list">${st.list.map((c) => html`<div class="row"><span class="main"><span class="title" style="display:block">${c.name}</span></span>
-            ${c.id === S.camp ? html`<span class="badge brass">Open now</span>` : html`<button type="button" class="btn btn-sm" data-act="open" data-id="${c.id}">Open</button>`}</div>`)}</div>
-          ${S.canWrite && !S.readOnly ? html`<div class="card"><label class="field"><span>Rename this campaign</span><input type="text" id="campRename" value="${st.rename}" maxlength="60" autocomplete="off"></label>
-            <div class="btn-row end"><button type="button" class="btn btn-sm" data-act="rename">${icon('check')} Rename</button></div></div>
-          <div class="card"><label class="field"><span>Start a new campaign</span><input type="text" id="campNew" value="${st.newName}" maxlength="60" placeholder="Campaign name" autocomplete="off"></label>
-            <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="create" ${st.busy ? 'disabled' : ''}>${icon('plus')} Create and open</button></div></div>` : ''}
-          ${st.err ? html`<p class="err">${st.err}</p>` : ''}`;
-      },
-      act(a, b, e, draw) {
-        if (a === 'open') return Store.switchCampaign(b.dataset.id);
-        if (a === 'rename') {
-          const v = String(($('#campRename') || {}).value || '').trim();
-          if (!v) return;
-          Store.renameCampaign(S.camp, v).then(() => load(draw)).then(() => toast('Campaign renamed.')).catch(() => {
-            st.err = 'Renaming didn’t work. Check your connection.';
-            draw();
-          });
-          return;
-        }
-        if (a === 'create') {
-          const v = String(($('#campNew') || {}).value || '').trim();
-          if (!v) {
-            toast('Give the campaign a name first.', 'warn');
-            return;
-          }
-          st.busy = true;
-          draw();
-          Store.createCampaign(v).then((id) => id && Store.switchCampaign(id)).catch(() => {
-            st.busy = false;
-            st.err = 'The campaign couldn’t be created. Check your connection.';
-            draw();
-          });
-        }
-      },
-      input(t) {
-        if (t.id === 'campNew') st.newName = t.value;
-        if (t.id === 'campRename') st.rename = t.value;
-      },
-    });
-    load(Sheet.cur && Sheet.cur.draw);
-  }
   // Play online card: host from this browser, or show the link; guests see where they are
   function onlineCard() {
     const p = S.p2p;
@@ -3148,7 +2880,33 @@ const UI = (() => {
     }
     return '';
   }
+  // how friends get here, whatever way this table runs
+  function inviteCard() {
+    if (S.p2p || S.mode === 'local') return onlineCard();
+    if (!S.server) return html`<div class="card"><div class="card-title"><h3>Invite friends</h3></div>
+      <p class="prose">Share this page from its share menu with each friend’s email and give them edit access (Editor), so they can move tokens and roll. Keep the public link off, since edit access for invited friends only holds while the page isn’t shared by link. Each friend signs in with their own Claude account.</p>
+      <p class="hint">Friends with view-only access can still watch the table live. While your page is open, their own moves and rolls are passed through it when possible.</p></div>`;
+    return html`<div class="card"><div class="card-title"><h3>Invite friends</h3></div>
+      <p class="prose">${S.accountsMode ? 'Send friends this link. They make an account with a name and a password, and land in this campaign.' : 'Send friends this link and the table password. Everyone who has both can move tokens, roll and edit heroes.'}</p>
+      <input type="text" readonly value="${Store.inviteLink()}" aria-label="Invite link" onfocus="this.select()">
+      <div class="btn-row"><button type="button" class="btn btn-primary" data-act="copy-invite">${icon('copy')} Copy invite link</button></div>
+      <p class="hint">${S.accountsMode ? (S.invite ? 'The link has the invite code in it, so only send it to your group.' : 'Anyone who has the link can make an account, so only send it to your group.') : S.me.isOwner ? 'This computer is running the table. Keep the server window open while you play; closing it ends the game for everyone (nothing is lost, just start it again).' : 'The table runs on the DM’s computer. If it stops, your screen says Reconnecting… until it is back.'}</p></div>`;
+  }
+  // its buttons; true if the tap was for one of them
+  function inviteAct(a) {
+    if (a === 'host-start') Store.startHosting();
+    else if (a === 'host-stop') confirmSheet('Stop playing online?', 'Friends are disconnected and the table goes back to this device only. Nothing is deleted, and you can host again later with the same link.', 'Stop hosting', () => Store.stopHosting(), false);
+    else if (a === 'leave-online') Store.leaveOnline();
+    else if (a === 'copy-invite') {
+      const no = () => toast('Copy the link from the box above the button.', 'warn');
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(Store.inviteLink()).then(() => toast('Link copied. Send it to your friends.'), no);
+      else no();
+    } else return false;
+    return true;
+  }
   function openPeople() {
+    // a DM's link carries the invite code, which comes with the overview of campaigns
+    if (S.accountsMode && S.dm && !S.invite && !S.cold) Store.campaignSums().then(() => S.invite && Sheet.cur && !Sheet.cur.typing && Sheet.cur.draw(), () => {});
     Sheet.open({
       title: 'People and settings',
       wide: true,
@@ -3171,12 +2929,12 @@ const UI = (() => {
           ${(S.accountsMode ? S.me.isOwner : S.dm || S.mode === 'local' || (S.p2p && S.p2p.role === 'host')) ? html`<div class="card"><div class="card-title"><h3>Backup</h3></div>
             <p class="hint">One file with the whole table: accounts, heroes, inventories, homebrew, campaigns, maps, tokens, fog and the dice log. Restore it here or on another device.</p>
             <div class="btn-row"><button type="button" class="btn btn-sm" data-act="backup">Download backup</button><button type="button" class="btn btn-sm" data-act="restore">Restore backup</button></div></div>` : ''}
-          <div class="card"><div class="card-title"><h3>Campaign</h3>${S.p2p && S.p2p.role === 'guest' ? '' : html`<button type="button" class="btn btn-sm" data-act="campaigns">${icon('book')} Switch or start another</button>`}</div>
-          <p class="prose" style="margin:0"><b>${Store.campaignName()}</b>. Each campaign has its own maps, heroes, encounters, dice log and homebrew.</p>${S.dm || Dates.list().length ? html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="dates">${icon('calendar')} Next game</button></div>` : ''}</div>
+          <div class="card"><div class="card-title"><h3>Campaign</h3><button type="button" class="btn btn-sm" data-act="campaigns">${icon('book')} All campaigns</button></div>
+          <p class="prose" style="margin:0"><b>${Store.campaignName()}</b>. Each campaign has its own maps, heroes, encounters, chat and dates.</p><div class="btn-row"><button type="button" class="btn btn-sm" data-act="camp-page">Campaign page</button>${S.dm || Dates.list().length ? html`<button type="button" class="btn btn-sm" data-act="dates">${icon('calendar')} Next game</button>` : ''}</div></div>
           <div class="card"><div class="card-title"><h3>You</h3>${S.me.isOwner ? html`<span class="badge brass">Table owner</span>` : ''}</div>
           <label class="field"><span>Your name at the table</span><input type="text" id="pNick" value="${S.me.nick}" maxlength="40" placeholder="What friends call you" autocomplete="off"></label>
           <div class="field"><span>Your color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="pcol" data-c="${col}" aria-pressed="${S.me.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
-          ${S.accountsMode ? html`<div class="field"><span>Role</span><p class="prose" style="margin:0">${S.dm ? 'Dungeon Master' : 'Player'} <span class="small muted">· the table owner decides who is a DM</span></p></div>` : html`<div class="field"><span>Role on this device</span><div class="seg"><button type="button" data-act="role" data-r="player" aria-pressed="${!S.dm}">Player</button><button type="button" data-act="role" data-r="dm" aria-pressed="${S.dm}">Dungeon Master</button></div></div>`}
+          ${S.accountsMode ? html`<div class="field"><span>Role</span><p class="prose" style="margin:0">${S.dm ? 'Dungeon Master' : 'Player'} <span class="small muted">· in this campaign${S.dm ? '' : '. Its DM can make you a DM too, on the campaign’s page'}</span></p></div>` : html`<div class="field"><span>Role on this device</span><div class="seg"><button type="button" data-act="role" data-r="player" aria-pressed="${!S.dm}">Player</button><button type="button" data-act="role" data-r="dm" aria-pressed="${S.dm}">Dungeon Master</button></div></div>`}
           ${mine.length ? html`<label class="field"><span>Playing as</span><select id="pChar"><option value="">Nobody yet</option>${mine.map((c) => html`<option value="${c.id}" ${S.myChar === c.id ? 'selected' : ''}>${c.name}</option>`)}</select></label>` : ''}
           <button type="button" class="chip" data-act="names" aria-pressed="${!!showNames}">${showNames ? 'Token names always shown' : 'Token names on hover'}</button></div>
           <div class="card"><div class="card-title"><h3>This device</h3></div><div class="field"><span>Look</span><div class="seg">${[['dark', 'Dark'], ['light', 'Light'], ['auto', 'As my device']].map(([k, l]) => html`<button type="button" data-act="theme" data-v="${k}" aria-pressed="${theme() === k}">${l}</button>`)}</div></div>
@@ -3188,19 +2946,13 @@ const UI = (() => {
               const ch = pr.ch && S.chars.get(pr.ch);
               return html`<div class="row"><span class="disc sm" style="--c:${safeColor(pr.col) || '#888'}">${initials(pr.nm || '?')}</span><span class="main"><span class="title" style="display:block">${pr.nm || (p.isMe ? 'You' : 'Someone')}${p.isMe ? ' (you)' : ''}</span><span class="sub" style="display:block">${pr.dm ? 'DM' : 'Player'}${ch ? ' · ' + ch.name : ''}${pr.w === 1 ? '' : p.isMe && S.relay ? ' · limited access' : ''}${p.guest ? ' · guest' : ''}</span></span></div>`;
             })}</div>` : html`<p class="hint">${S.mode === 'local' ? 'Solo mode: this table is only on this device. Use Play online below to bring friends in.' : 'Only you for now.'}</p>`}</div>
-          ${onlineCard()}
-          ${S.p2p || S.mode === 'local' ? '' : S.server ? html`<div class="card"><div class="card-title"><h3>Invite friends</h3></div>
-            <p class="prose">${S.accountsMode ? 'Send friends this address. Each friend creates their own account with a name and password; players move their own heroes and tokens, and the table owner decides who is a DM.' : 'Send friends this address and the table password. Everyone who has both can move tokens, roll and edit heroes.'}</p>
-            <input type="text" readonly value="${location.origin + location.pathname}" aria-label="Table address" onfocus="this.select()">
-            <p class="hint">${S.accountsMode ? 'Anyone who can open this address can create an account, so only share it with your group.' : S.me.isOwner ? 'This computer is running the table. Keep the server window open while you play; closing it ends the game for everyone (nothing is lost, just start it again).' : 'The table runs on the DM’s computer. If it stops, your screen says Reconnecting… until it is back.'}</p></div>` : html`<div class="card"><div class="card-title"><h3>Invite friends</h3></div>
-            <p class="prose">Share this page from its share menu with each friend’s email and give them edit access (Editor), so they can move tokens and roll. Keep the public link off, since edit access for invited friends only holds while the page isn’t shared by link. Each friend signs in with their own Claude account.</p>
-            <p class="hint">Friends with view-only access can still watch the table live. While your page is open, their own moves and rolls are passed through it when possible.</p></div>`}
+          ${inviteCard()}
           ${S.dm ? html`<div class="card"><div class="card-title"><h3>DM tools</h3></div><div class="chips"><button type="button" class="chip" data-act="opt-draw" aria-pressed="${!(S.game.opts && S.game.opts.draw === 0)}">Players may draw and add pictures</button><button type="button" class="chip" data-act="opt-ac" aria-pressed="${!!(S.game.opts && S.game.opts.acBadge)}">Show me AC on tokens</button><button type="button" class="chip" data-act="opt-pics" aria-pressed="${Pics.on()}">Tokens get a picture from their name</button><button type="button" class="chip" data-act="opt-pause" aria-pressed="${!!S.game.pause}">Players can’t move now</button></div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes and maps</button><button type="button" class="btn btn-danger btn-sm" data-act="clear-log">Clear dice log</button></div></div>` : ''}
           <div class="card"><div class="card-title"><h3>About the rules</h3></div><p class="hint">This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at <a href="https://dnd.wizards.com/resources/systems-reference-document" target="_blank" rel="noopener">dnd.wizards.com</a>. The SRD 5.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Encounter difficulty uses the XP thresholds and multipliers from the 5e encounter-building rules.</p>
             <p class="hint">The ready-made creature pictures are icons by Lorc, Delapouite and other artists from <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, used and recolored under the <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">Creative Commons Attribution 3.0 license</a>. The things for the map were drawn for this app.</p></div>`;
       },
       act(a, b) {
-        if (App.act(a)) return;
+        if (App.act(a) || inviteAct(a)) return;
         if (a === 'pcol') return Store.setColor(b.dataset.c);
         if (a === 'role') {
           Store.setRole(b.dataset.r === 'dm');
@@ -3234,7 +2986,10 @@ const UI = (() => {
         }
         if (a === 'opt-pause') return Store.Act.setGame({ pause: S.game.pause ? 0 : 1 });
         if (a === 'scenes') return Scenes.open();
-        if (a === 'campaigns') return openCampaigns();
+        if (a === 'campaigns' || a === 'camp-page') {
+          Sheet.close(true);
+          return Camps.open(a === 'camp-page' ? 'page' : 'list');
+        }
         if (a === 'dates') return Dates.open();
         if (a === 'account') return openAccount();
         if (a === 'signout') return Promise.resolve(Store.signOut()).then(() => location.reload());
@@ -3268,16 +3023,6 @@ const UI = (() => {
             }, false);
           });
         }
-        if (a === 'host-start') return Store.startHosting();
-        if (a === 'host-stop') return confirmSheet('Stop playing online?', 'Friends are disconnected and the table goes back to this device only. Nothing is deleted, and you can host again later with the same link.', 'Stop hosting', () => Store.stopHosting(), false);
-        if (a === 'leave-online') return Store.leaveOnline();
-        if (a === 'copy-invite') {
-          const link = Store.inviteLink();
-          const done = () => toast('Link copied. Send it to your friends.');
-          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, () => toast('Copy the link from the box above.', 'warn'));
-          else toast('Copy the link from the box above.', 'warn');
-          return;
-        }
         if (a === 'clear-log') return confirmSheet('Clear the dice log?', 'All rolls and messages disappear for everyone.', 'Clear log', () => Store.Act.clearLog());
       },
       change(t) {
@@ -3306,7 +3051,8 @@ const UI = (() => {
     const list = [...S.accounts.entries()].sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
     return html`<details class="fold"><summary>Accounts at this table <span class="small muted">${S.accounts.size}</span></summary><div class="fold-in"><div class="list">${list.map(([id, a]) => html`<div class="row" style="flex-wrap:wrap"><span class="main"><span class="title" style="display:block">${a.name}${id === S.me.acct ? ' (you)' : ''}</span><span class="sub" style="display:block">${plural([...S.chars.values()].filter((c) => c.owner === id).length, 'hero')}${a.dm ? ' · DM' : ''}</span></span>
       <button type="button" class="btn btn-sm" data-act="set-dm" data-id="${id}" data-dm="${a.dm ? '0' : '1'}">${a.dm ? 'Make player' : 'Make DM'}</button>
-      <input type="password" id="rp-${id}" minlength="8" maxlength="200" autocomplete="new-password" placeholder="New password" aria-label="New password for ${a.name}" style="width:140px"><button type="button" class="btn btn-sm" data-act="reset-pw" data-id="${id}">Reset password</button></div>`)}</div></div></details>`;
+      <input type="password" id="rp-${id}" minlength="8" maxlength="200" autocomplete="new-password" placeholder="New password" aria-label="New password for ${a.name}" style="width:140px"><button type="button" class="btn btn-sm" data-act="reset-pw" data-id="${id}">Reset password</button></div>`)}</div>
+      <p class="hint">Anyone can start a campaign and is the DM in it. A DM here also runs the campaigns that haven’t chosen their own DM, and can tidy everyone’s homebrew.</p></div></details>`;
   }
 
   function openAccount() {
@@ -3393,7 +3139,7 @@ const UI = (() => {
       const st = panels.heroes.el.querySelector('.step[aria-current]');
       if (st) st.parentElement.scrollLeft = st.offsetLeft - st.parentElement.clientWidth / 2 + st.offsetWidth / 2;
     } });
-    panel('encounter', { render: encRender, act: encAct, input: encInput, change: encChange });
+    panel('encounter', { render: () => Encounters.render(), act: (a, b) => Encounters.act(a, b), input: (t) => Encounters.input(t), change: (t) => Encounters.change(t), after: () => Encounters.after() });
     panel('combat', { render: combatRender, act: combatAct, change: combatChange });
     let dragged = null;
     panels.combat.el.addEventListener('dragstart', (e) => {
@@ -3522,7 +3268,7 @@ const UI = (() => {
     $, html, raw, esc, val, icon, md, setHTML, Sheet, toast, confirmSheet, plural, ord, titleCase, fmtMod, disc, hpBar, healthWord, initials, safeColor, safeImg, isWide, listOf,
     panels, panel, renderPanel, schedule, show, currentPanel, renderTabs, H, mk, postRoll, rollD20, rollAttack, rollExpr, rollExprFor, takeMode, useResource, damageHero, healHero, canEditChar, myChars, myHero, tokenForChar, addHeroInit,
     openSpell, openText, openFeat, openStatBlock, spellDamageAt, spellHealAt, fxLines, hbSummary, makePortrait, loadSpells, pickFile, saveFile, inClaude, stamp, applyHp, rollTokenInit, openTokenMore, openConditions, advance, myTurn, initOrder,
-    toggleIn, refreshPick, PRIVATE_TEXT, RESET_OPTS, rollToast, folds, rollTo, deployMonsters, makeSampleDungeon, addToEncounter, openPeople, monsterLine,
+    toggleIn, refreshPick, PRIVATE_TEXT, RESET_OPTS, rollToast, folds, rollTo, deployMonsters, makeSampleDungeon, openPeople, monsterLine, heroLine, inviteCard, inviteAct, onBack, POP,
   };
   return {
     kit,

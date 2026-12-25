@@ -21,7 +21,7 @@ ratings, initiative tracking, and a shared dice log.
   - `layers.js` — everything on the map that isn't a token: drawings, text, pictures, areas, lights, walls, fog brush,
     pins, traps; picking several things, undo, copy/paste, shortcuts. `map.js` calls it through `Board.hooks`; `Board.x` is shared.
   - `fx.js` (`Fx`) — magic effects as particles; they travel with presence. People's own effects live in `LS tt.fxOwn`.
-  - `ui.js` — the shell and the shared kit (`UI.kit`): encounter, combat, homebrew, people/settings, stat blocks.
+  - `ui.js` — the shell and the shared kit (`UI.kit`): combat, homebrew, people/settings, stat blocks, putting monsters on the map (`deployMonsters`).
   - `hero.js` (`Hero`) — hero list, sheet, spells, inventory, printing. `builder.js` (`Builder`) — the step-by-step builder and level-up.
   - `sound.js` (`Sound`: blips, the app's own ambience, this device's volumes; `Dice3D`), `chat.js` (`Chat`), `table.js` (`Table`: journal,
     macros, cards, roll tables, shops, rules search, art, move), `scenes.js` (`Scenes`), `token.js` (`Tokens`: everything one token can be).
@@ -30,6 +30,9 @@ ratings, initiative tracking, and a shared dice log.
     app's own sounds; volume, fades, the first tap, one window per browser. `music.js` (`Music`) — the Music tab, "Add music", playlists, uploads.
   - `loot.js` (`Loot`) — random treasure and shop stock. No DOM; own tables and prices, no book text. `Table` shows it.
   - `dates.js` (`Dates`) — the next game: the pill in the top bar, who can come, calendar files. The date math is in `core.js`.
+  - `camps.js` (`Camps`) — the Campaigns section, its own pages over the table: the list ("My campaigns") and the open campaign's page (what it's
+    about, heroes, players and who's DM, next game, notes, invite link), starting, joining, putting away, deleting.
+  - `encounter.js` (`Encounters`) — the Encounter tab: saved fights as cards and the builder. The math is in `core.js`.
   - `pics.js` (`Pics`) — the ready-made pictures: ids, picture from a name, the shelves in the pickers.
   - `app.js` (`App`) — the table as an app: service worker, new versions, "Put it on your phone", the note while the table can't be reached.
   - `main.js` — boot.
@@ -81,6 +84,9 @@ ratings, initiative tracking, and a shared dice log.
   - `check_extras.js` — random treasure and shops, the next game, ready-made pictures (on `docs/`).
   - `check_music.js [--phone | --server | --php]` — the music: website on a computer, on a phone, a DM and a player at each server. YouTube,
     SoundCloud, archive.org and sound files are stand-ins in the script, so it needs no internet.
+  - `check_campaigns.js [--server | --php | --online]` — the Campaigns section: on this device (computer and phone), a DM and players at each
+    server, and through "Play online". `check_encounters.js` — the encounter builder on a computer and a phone.
+  - `camp_tests.js` — who may start, change and delete a campaign; called by test_server.js and test_php.js.
   - `sound_tests.js` — looking for sounds on a page (`api/sounds`): one list of cases for test_server.js and test_php.js, with a made-up internet.
   - `test_loot.js`, `test_tunes.js` — unit tests for `loot.js` and `tunes.js`. `make_icons.js` draws the app icons.
   - `prep_tunes.py` — writes `data/tunes.json` from two lists it names at the top.
@@ -102,7 +108,7 @@ python3 tools/build.py          # rebuild index.html after editing src/
 node tools/test_core.js         # logic tests (also test_dice.js, test_geo.js, test_rules.js, test_loot.js, test_tunes.js)
 node tools/test_php.js          # shared-hosting backend (needs php with pdo_sqlite)
 php -S 127.0.0.1:8000 -t dist-php php/router.php   # try the PHP version locally
-node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js, check_online.js, check_app.js, check_extras.js, check_music.js)
+node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js, check_online.js, check_app.js, check_extras.js, check_music.js, check_campaigns.js, check_encounters.js)
 python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 ```
 
@@ -115,6 +121,18 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 - Campaigns: `S.camp` ("main" keeps the original storage). Solo/host storage keys get `:<id>`;
   the server keeps `table-data/campaigns/<id>/`; claude.ai prefixes paths with `camp/<id>/`.
   Presence carries `cp` so people in other campaigns are filtered out.
+- What a campaign is about: `campaigns/<id>` (game-wide, live as `S.camps`) = `{name, desc, pic, by, dm: [account ids], created, arch}`.
+  `Store.campOf(c)` lays the newest version over a list entry. Notes: `game/about` `{notes}` (everyone reads, the DM writes) and `dm/about` (DM only).
+  `api/campaigns?sum=1` (`Store.campaignSums()`) = who plays, dates, last played, and the invite code for a DM.
+- Each campaign has its own DM: whoever is in `dm`, and where that names nobody (older campaigns), whoever has the table's DM role. `S.dm` is about
+  the open campaign. In accounts mode `runs()` (server.js) / `runs_it()` (php/api.php) decide; what belongs to every campaign (global paths) still needs
+  the table's DM role. Everyone with an account may start one (10 each, 50 in all) and is its DM. The owner may change and delete any.
+- A deleted campaign: server.js moves its folder to `table-data/deleted/`, php/api.php and the other modes remove it for good.
+- Invite links: `?c=<campaign>#invite`, with `=<code>` where new accounts need one; `#join=<room>` for "Play online". `Core.inviteFrom()` reads a pasted one.
+- Encounters: `encounters/<id>` = `{name, sum, note, mons: [{i, n, hp?}], updated, played?}`. What's in the builder and not saved yet stays on the
+  device: `LS tt.enc` (main campaign), `tt.enc:<campaign>`, `tt.enc@<room>` (DM at a friend's online table). `Core.fitsParty()` = is it worth
+  offering to this party; `Core.fillEncounter()` = a random fight of a wanted difficulty (null when there is none). Words on screen: "Very easy" is
+  `Core`'s `Trivial`.
 - Homebrew (`homebrew/*`, field `kind`): feat, item, spell, monster, subclass, class, race, background. `Core.*FromHomebrew`
   / `homebrewClass` convert them to SRD shapes; `mergeHomebrew()` in store.js builds `Data.rules`, `spells`,
   `monsters`, `features` from `Data.srd` + homebrew. `featsFor(ch)` = feats + equipped (and attuned) items +
@@ -216,8 +234,6 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 
 ## Open ideas
 
-- Let the DM role be handed to another player (today each device picks its own role in
-  People and settings; the owner defaults to DM).
 - Optional SRD 5.2 (2024 rules) dataset.
 - Self-hosted password mode has one shared password and no per-person roles; anyone with it can edit
   (use `--accounts` for per-person permissions and for hiding things on the server).

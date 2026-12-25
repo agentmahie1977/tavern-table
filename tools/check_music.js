@@ -197,7 +197,7 @@ const paste = async (p, text) => {
         const v = await fn();
         results.push(['ok', name, (v === undefined ? '' : JSON.stringify(v).slice(0, 160)) + ` ${((Date.now() - t) / 1000).toFixed(1)}s`]);
       } catch (e) {
-        results.push(['FAIL', name, String(e.message || e).split('\n').slice(0, 2).join(' ').slice(0, 300)]);
+        results.push(['FAIL', name, String(e.message || e).split('\n').slice(0, 7).join(' ').slice(0, 900)]);
         if (SHOTS) for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(SHOTS, `fail-${results.length}-${i}.png`) }).catch(() => {});
         for (const p of pages) await p.evaluate(() => UI.kit.Sheet.cur && UI.kit.Sheet.close()).catch(() => {});
       }
@@ -520,6 +520,7 @@ async function phone({ launch, open, step, shot }) {
     // Asking a page something through Playwright counts as a touch, so the next page has to tell by itself
     const said = [];
     const n = await m.context().newPage();
+    n.setDefaultTimeout(6000);
     await m.close();
     n.on('console', (x) => x.text().startsWith('now ') && said.push(x.text().slice(4)));
     await n.addInitScript(() => setInterval(() => window.Jukebox && console.log('now ' + Jukebox.state('f1').s + ' ' + document.querySelector('#toasts').textContent), 100));
@@ -530,7 +531,7 @@ async function phone({ launch, open, step, shot }) {
     };
     await hear(/^tap .*Tap anywhere/);
     expect(!said.some((x) => /^play/.test(x)), 'it played before the tap');
-    await n.touchscreen.tap(195, 24);
+    await n.touchscreen.tap(150, 150);
     await hear(/^play/);
     m = n;
     await inPage(m);

@@ -73,8 +73,10 @@ provider's firewall if it has one.
   tokens, roll and edit heroes. Don't post it publicly. The connection is plain
   HTTP, so someone on the same network could see it. That's fine for a friends'
   game, but don't reuse a password you use anywhere else.
-- **Backups:** copy the `table-data` folder. To start a fresh campaign, stop the
-  server and move that folder somewhere else.
+- **Backups:** copy the `table-data` folder.
+- **Campaigns:** tap the campaign's name at the top left. There you start new ones, open another one
+  and get its invite link. A deleted campaign leaves the table, but its folder is only moved to
+  `table-data/deleted`; delete it there when you're sure.
 - **Phones:** fully supported. Add the page to the home screen for a full-screen view.
 - **Music:** your own sound files and the app's background sounds come from your server, so they
   work without the internet. YouTube, free music and other links come straight from those sites to
@@ -105,6 +107,9 @@ node server.js --accounts --trust-proxy --host 127.0.0.1 --port 8080
 - The server checks every change: players edit only their own heroes, tokens, templates,
   homebrew and dice rolls; scenes, maps, encounters, monster pictures, combat and the
   shown scene belong to DMs; backup and restore belong to the owner.
+- **Each campaign has its own DM.** Everyone with an account can start a campaign (up to 10 each)
+  and is the DM there, and only there. The DM can make other people DMs of that campaign, on
+  the campaign's page. The owner can change or delete any campaign.
 - Passwords are kept as scrypt hashes in `table-data/users.json` (with the sign-in
   sessions). It never leaves the server; keep it out of shared copies of the folder.
 - Put an HTTPS reverse proxy (Caddy, nginx) in front and forward to `127.0.0.1:8080`.
@@ -112,5 +117,6 @@ node server.js --accounts --trust-proxy --host 127.0.0.1 --port 8080
   proxy's `X-Forwarded-For` / `X-Forwarded-Proto` headers, so only use it behind a proxy
   that sets them. Turn off response buffering for `/api/events` (live updates), e.g.
   nginx `proxy_buffering off;`. Caddy: `reverse_proxy 127.0.0.1:8080` is enough.
-- Anyone who finds the address can create a (player) account, so share it only with
-  your group. Sign-in attempts are limited to 10 per 5 minutes per address.
+- Anyone who finds the address can create a (player) account and start campaigns of their
+  own (with maps and music on your disk), so share it only with your group. Sign-in
+  attempts are limited to 10 per 5 minutes per address.

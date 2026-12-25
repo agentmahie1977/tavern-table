@@ -15,6 +15,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const PHP = process.argv.includes('--php');
+const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : '';
 const results = [];
 const step = async (name, fn) => {
   try {
@@ -187,6 +188,20 @@ const copy = (from, to) => fs.cpSync(path.join(ROOT, from), to, { recursive: tru
     await wait(1500);
     const t = await p.evaluate(() => document.getElementById('toasts').innerText);
     expect(!t.trim(), 'toasts: ' + t);
+  });
+  await step('the campaign’s page opens too, to read', async () => {
+    await p.click('#campBtn');
+    await p.waitForSelector('.camps-in.list .camp-card');
+    await wait(700);
+    const l = await p.evaluate(() => ({ t: document.querySelector('.camps-in.list').innerText, start: !!document.querySelector('.camps-in [data-act=new]') }));
+    expect(/Main campaign/.test(l.t) && /1 hero|Elowen/.test(l.t) && !l.start, JSON.stringify(l));
+    await p.click('.camp-card .btn[data-act=page]');
+    await p.waitForSelector('.camps-in.page .camp-title');
+    const r = await p.evaluate(() => ({ hero: /Elowen/.test(document.querySelector('.camps-in.page').innerText), acts: [...document.querySelectorAll('.camps-in.page [data-act]')].map((b) => b.dataset.act), toasts: document.getElementById('toasts').innerText.trim() }));
+    expect(r.hero && !r.toasts && !r.acts.some((a) => /^(edit|hero-new|dm-on|dm-off|more|arch|note)/.test(a)), JSON.stringify(r));
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'app-camp-cold.png') });
+    await p.click('.camps-in.page [data-act=table-open]');
+    await p.waitForFunction(() => !Camps.isOpen());
   });
   await step('no internet at all: it opens at once', async () => {
     await p.context().setOffline(true);

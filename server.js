@@ -88,10 +88,18 @@ function deepMerge(a, b) {
 const isChunk = (p) => p.startsWith('mapchunks/');
 // homebrew belongs to the whole game: it lives in the main table and every campaign sees it
 // (the shared homebrew library too: one library for everyone on this server)
-const isGlobal = (p) => /^(homebrew|accounts|art|library)\//.test(p);
+// (and what each campaign is about: campaigns/<id>, see campAllowed)
+const isGlobal = (p) => /^(homebrew|accounts|art|library|campaigns)\//.test(p);
 // official book content someone imported (homebrew with vis "me") is theirs alone: in accounts mode
 // nobody else is sent it (others hear it as missing)
 const isPrivate = (p, d) => ACCOUNTS && !!d && d.vis === 'me' && p.startsWith('homebrew/');
+// Who runs a campaign: the people it names, or (one that names nobody) whoever has the DM role.
+// So someone can be the DM of their own campaign and a player in all the others.
+const campDms = (cid) => {
+  const c = table('main').docs.get('campaigns/' + cid);
+  return c && Array.isArray(c.dm) ? c.dm : [];
+};
+const runs = (user, cid) => (campDms(cid).length ? campDms(cid).includes(user.id) : !!user.dm);
 // What one signed-in person may see of a document: the document, a cut-down copy, or null (they hear it as
 // missing). Without accounts everyone is trusted and sees everything. php/api.php has the same rules in view_doc().
 const inList = (l, id) => Array.isArray(l) && l.includes(id);
@@ -99,13 +107,14 @@ function viewFor(t, p, d, user) {
   if (!d || !ACCOUNTS || !user) return d;
   const col = p.slice(0, p.indexOf('/'));
   const me = user.id;
+  const dm = runs(user, t.cid);
   if (col === 'homebrew') return isPrivate(p, d) && d.by !== me ? null : d;
   if (col === 'macros') return d.vis === 'all' || d.by === me ? d : null;
   // a secret roll (/sr): the one who made it learns only that it happened
-  if (col === 'log' && d.sec && d.by === me && !user.dm) return { kind: d.kind, sec: d.sec, to: d.to, who: d.who, col: d.col, ch: d.ch, label: d.label, ts: d.ts, by: d.by };
+  if (col === 'log' && d.sec && d.by === me && !dm) return { kind: d.kind, sec: d.sec, to: d.to, who: d.who, col: d.col, ch: d.ch, label: d.label, ts: d.ts, by: d.by };
   // whispers: the people in it. The DM hears only that there is one, so the log can still be cleared.
-  if (col === 'log' && Array.isArray(d.to) && d.by !== me && !d.to.includes(me) && !(user.dm && d.to.includes('dm'))) return user.dm ? { kind: 'whisper', ts: d.ts, by: d.by } : null;
-  if (user.dm) return d;
+  if (col === 'log' && Array.isArray(d.to) && d.by !== me && !d.to.includes(me) && !(dm && d.to.includes('dm'))) return dm ? { kind: 'whisper', ts: d.ts, by: d.by } : null;
+  if (dm) return d;
   switch (col) {
     case 'dm':
     case 'encounters':
@@ -198,18 +207,69 @@ function table(cid) {
 }
 table('main');
 
+function saveNow(t) {
+  clearTimeout(t.saveTimer);
+  t.saveTimer = null;
+  const tmp = t.dbFile + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(t.docs)));
+    fs.renameSync(tmp, t.dbFile);
+  } catch (e) {
+    console.error('Saving the table failed:', e.message);
+  }
+}
 function save(t) {
-  if (t.saveTimer) return;
-  t.saveTimer = setTimeout(() => {
-    t.saveTimer = null;
-    const tmp = t.dbFile + '.tmp';
+  if (!t.saveTimer) t.saveTimer = setTimeout(() => saveNow(t), 400);
+}
+// A deleted campaign leaves the table, but its folder is only moved to DATA_DIR/deleted: whoever has the server can
+// still put it back by hand (the folder to campaigns/<id>, and a line in campaigns.json).
+function dropCampaign(cid) {
+  const t = table(cid);
+  saveNow(t);
+  registry = registry.filter((c) => c.id !== cid);
+  saveRegistry();
+  const main = table('main');
+  if (main.docs.has('campaigns/' + cid)) applyWrite(main, { t: 'del', p: 'campaigns/' + cid }, null);
+  t.clients.forEach((c) => {
+    send(c.res, 'gone', {});
+    c.res.end();
+  });
+  tables.delete(cid);
+  sums.delete(cid);
+  fs.mkdirSync(path.join(DATA_DIR, 'deleted'), { recursive: true });
+  fs.renameSync(t.dir, path.join(DATA_DIR, 'deleted', cid + '-' + Date.now()));
+}
+// For the list of campaigns: who plays in each, the dates that are set, when something last happened. Read from the
+// file, so looking at the list doesn't bring every campaign into memory.
+const sums = new Map(); // campaign -> { at: when its file was written, sum }
+function campSum(cid) {
+  let docs = null;
+  let at = 0;
+  if (tables.has(cid)) docs = [...tables.get(cid).docs];
+  else {
+    const file = path.join(DATA_DIR, 'campaigns', cid, 'table.json');
     try {
-      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(t.docs)));
-      fs.renameSync(tmp, t.dbFile);
+      at = fs.statSync(file).mtimeMs;
+      const had = sums.get(cid);
+      if (had && had.at === at) return had.sum;
+      docs = Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')));
     } catch (e) {
-      console.error('Saving the table failed:', e.message);
+      docs = [];
     }
-  }, 400);
+  }
+  const sum = { heroes: [], dates: [], last: 0 };
+  for (const [p, d] of docs) {
+    if (!isObj(d)) continue;
+    if (p.startsWith('chars/') && sum.heroes.length < 40) {
+      const h = { id: p.slice(6) };
+      ['name', 'race', 'subrace', 'cls', 'level', 'owner', 'color', 'claim'].forEach((k) => d[k] !== undefined && (h[k] = d[k]));
+      if (typeof d.portrait === 'string' && d.portrait.length < 30000) h.portrait = d.portrait;
+      sum.heroes.push(h);
+    } else if (p.startsWith('dates/') && sum.dates.length < 20) sum.dates.push({ at: d.at, tz: d.tz, rep: d.rep });
+    else if (p.startsWith('log/')) sum.last = Math.max(sum.last, Number(d.ts) || 0);
+  }
+  if (at) sums.set(cid, { at, sum });
+  return sum;
 }
 const chunkFile = (t, p) => path.join(t.chunkDir, p.slice('mapchunks/'.length) + '.json');
 function getDoc(t, p) {
@@ -274,11 +334,23 @@ const sameBut = (cur, next, keys) => {
   if (!isObj(cur) || !isObj(next)) return false;
   return [...new Set(Object.keys(cur).concat(Object.keys(next)))].every((k) => keys.includes(k) || same(cur[k], next[k]));
 };
+// campaigns/<id>: what a campaign is about, and who runs it. Making, renaming and deleting go through api/campaigns.
+const CAMP_PIC = /^(|pic:[a-z0-9-]{1,60}(\.[0-9a-f]{6})?|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]{1,60000})$/;
+function campAllowed(id, cur, next, user) {
+  if (!next || !campaignExists(id) || !(user.admin || runs(user, id))) return false;
+  const was = cur || {};
+  if (![...new Set(Object.keys(was).concat(Object.keys(next)))].every((k) => ['desc', 'pic', 'dm', 'arch', 'updated'].includes(k) || same(was[k], next[k]))) return false;
+  const text = (v, max) => v === undefined || (typeof v === 'string' && v.length <= max);
+  if (!text(next.desc, 2000) || !text(next.pic, 61000) || !CAMP_PIC.test(next.pic || '')) return false;
+  if (!['arch', 'updated'].every((k) => next[k] === undefined || typeof next[k] === 'number')) return false;
+  return same(was.dm, next.dm) || (Array.isArray(next.dm) && next.dm.length > 0 && next.dm.length <= 10 && next.dm.every((x) => typeof x === 'string' && !!userById(x)));
+}
 function allowed(t, p, op, cur, next, user) {
   const col = p.slice(0, p.indexOf('/'));
   const id = p.slice(p.indexOf('/') + 1);
-  const dm = !!user.dm;
+  const dm = isGlobal(p) ? !!user.dm : runs(user, t.cid); // what belongs to every campaign isn't up to the DM of one
   const me = user.id;
+  if (col === 'campaigns') return campAllowed(id, cur, next, user);
   if (col === 'accounts') {
     // only your own public profile, only these fields; the DM flag goes through the admin endpoint
     if (id !== me || op.t !== 'upd' || !cur || !isObj(op.d)) return false;
@@ -299,6 +371,7 @@ function allowed(t, p, op, cur, next, user) {
   }
   if (col === 'library') return libraryAllowed(t, id, cur, next, user);
   if (dm) return true;
+  if (col === 'art') return ['main'].concat(registry.map((c) => c.id)).some((c) => runs(user, c)); // the picture of a kind of monster: anyone who runs a campaign
   const ownsHero = (cid) => {
     if (typeof cid !== 'string' || !cid) return false;
     const ch = getDoc(t, 'chars/' + cid);
@@ -835,32 +908,46 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && route === '/api/sounds') {
-      if (user && !user.dm) return denied();
+      if (user && !runs(user, url.searchParams.get('c') || 'main')) return denied();
       const r = await findSounds(String((await readBody(req, 4096)).url || ''));
       return json(res, r.status, r.body);
     }
     if (route === '/api/campaigns') {
-      if (req.method === 'GET') return json(res, 200, { campaigns: registry });
+      // sum=1: also who plays in each, the dates and when something last happened
+      if (req.method === 'GET') return json(res, 200, Object.assign({ campaigns: registry }, url.searchParams.get('sum') ? { sums: Object.fromEntries(['main'].concat(registry.map((c) => c.id)).map((id) => [id, campSum(id)])) } : {}));
       if (req.method === 'POST') {
-        if (user && !user.dm) return denied();
-        const body = await readBody(req);
+        const body = await readBody(req, 200 * 1024);
+        const main = table('main');
         const name = String(body.name || '').trim().slice(0, 60);
-        if (!name) return json(res, 400, { code: 'invalid_argument', message: 'name needed' });
         if (body.id !== undefined) {
-          // rename (the main campaign's name is kept in the list too)
           const id = String(body.id);
-          if (!campaignExists(id)) return json(res, 404, { code: 'not_found' });
+          if (!CAMP_RE.test(id) || !campaignExists(id)) return json(res, 404, { code: 'not_found' });
+          if (user && !user.admin && !runs(user, id)) return denied();
+          if (body.del) {
+            if (id === 'main') return json(res, 400, { code: 'invalid_argument', message: 'The first campaign can’t be deleted.' });
+            dropCampaign(id);
+            return json(res, 200, { ok: true });
+          }
+          if (!name) return json(res, 400, { code: 'invalid_argument', message: 'name needed' });
+          // rename (the main campaign's name is kept in the list too)
           const c = registry.find((x) => x.id === id);
           if (c) c.name = name;
           else registry.push({ id, name, created: Date.now() });
           saveRegistry();
+          applyWrite(main, { t: main.docs.has('campaigns/' + id) ? 'upd' : 'set', p: 'campaigns/' + id, d: { name } }, null);
           return json(res, 200, { id });
         }
-        if (registry.length >= 50) return json(res, 400, { code: 'quota_exceeded', message: 'too many campaigns' });
+        if (!name) return json(res, 400, { code: 'invalid_argument', message: 'name needed' });
+        // everyone may start a campaign, and is the DM of it. Someone who isn't a DM here can't fill the server with them.
+        const theirs = user ? registry.filter((c) => (main.docs.get('campaigns/' + c.id) || {}).by === user.id).length : 0;
+        if (registry.length >= 50 || (user && !user.dm && theirs >= 10)) return json(res, 400, { code: 'quota_exceeded', message: 'There are too many campaigns. Delete one first.' });
         const id = 'c' + crypto.randomBytes(5).toString('hex');
-        registry.push({ id, name, created: Date.now() });
+        const by = user ? user.id : typeof body.by === 'string' && /^[\w.:@+-]{1,80}$/.test(body.by) ? body.by : '';
+        const doc = { name, desc: String(body.desc || '').slice(0, 2000), pic: CAMP_PIC.test(String(body.pic || '')) ? String(body.pic || '') : '', by, dm: by ? [by] : [], created: Date.now() };
+        registry.push({ id, name, created: doc.created });
         saveRegistry();
         table(id);
+        applyWrite(main, { t: 'set', p: 'campaigns/' + id, d: doc }, null);
         return json(res, 200, { id });
       }
     }

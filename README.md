@@ -36,6 +36,12 @@ opens faster, and your heroes open without internet too, to read and to roll dic
 
 ## Features
 
+**Campaigns** (tap the campaign's name, top left)
+- All your campaigns on one page, as cards: picture, who runs it, who plays, the next game, when you last played
+- A page for each campaign: what it's about, heroes, players, the next game, notes for everyone and notes only the DM sees, and an invite link
+- Everyone can start a campaign and is its DM; in a friend's campaign they're a player. A DM can make someone else DM too
+- Each campaign has its own maps, heroes, encounters, chat, journal and dates; homebrew is shared by all of them, and maps and heroes can be copied across
+
 **The map**
 - Upload maps or start from a blank grid, a random dungeon, or zones without squares. Universal VTT files bring their walls, doors and lights
 - Square, hex and diamond grids, any scale and unit, five ways to count diagonals
@@ -57,7 +63,9 @@ opens faster, and your heroes open without internet too, to read and to roll dic
 - Music for everyone at once: YouTube videos and playlists, links to sound files, a shelf of free music, Tabletop Audio's
   ambiences and your own files. Playlists, one-tap sound effects, music per scene; each person has their own volume
 - The next game: date and time at the top of the table, in everyone's own time zone, and who can come
-- Encounter builder with difficulty ratings over the SRD monsters; turn order with timers, hidden turns and XP
+- Encounter builder: it shows how hard the fight is while you add monsters, offers the ones that fit your party, or fills the fight for you.
+  Saved fights wait in a list and start with one tap
+- Turn order with timers, hidden turns and XP
 - Rules search over the whole SRD
 
 **Your own content**
@@ -65,7 +73,6 @@ opens faster, and your heroes open without internet too, to read and to roll dic
 - **Import from a book:** copy the app's instructions, make a file in that set format (by hand or with any AI chat), then upload
   or paste it. Entries come in whole, with their dice, options and full text, and the app says what's missing. Entries from an
   official book stay visible only to you.
-- **Campaigns:** run several in parallel, each with its own maps, heroes, log and homebrew; copy things between them
 
 ## Development
 

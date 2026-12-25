@@ -11,6 +11,7 @@
     Board.init(document.getElementById('board'));
     UI.init(data);
     Dates.init();
+    Camps.init();
     App.init();
     if (data.view) setTimeout(() => Board.setView(data.view), 50);
     Store.loadData('gear').catch(() => {}); // tools, languages and starting equipment; the table works without it
@@ -22,6 +23,7 @@
       UI.toast('The table couldn’t connect. Reload the page to try again.', 'warn');
     }
     UI.afterBoot();
+    Camps.start();
   }
   const hot = window.claude && window.claude.hot;
   try {

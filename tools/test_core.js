@@ -468,4 +468,59 @@ eq(d.resources.filter((x) => x.custom || x.feat).map((x) => [x.reset, x.regain])
   ok(/DTSTART;TZID=Europe\/Berlin:20261017T190000\r\n/.test(many) && /RRULE:FREQ=WEEKLY;INTERVAL=2/.test(many), 'calendar file: repeating');
   ok(many.split('\r\n').every((x) => Buffer.byteLength(x) <= 75), 'calendar file: no line over 75 bytes');
 }
+/* what someone pasted to join a table */
+{
+  const here = 'https://a.example/table/';
+  const f = (t, h) => Core.inviteFrom(t, h || here);
+  eq(f('tt-abcdefgh1234'), { join: 'tt-abcdefgh1234', q: '' }, 'the code alone');
+  eq(f(' TT-ABCDEFGH1234 '), { join: 'tt-abcdefgh1234', q: '' }, 'in capitals, with spaces');
+  eq(f(here + '#join=tt-abcdefgh1234'), { join: 'tt-abcdefgh1234', q: '' }, 'a link to a friend’s table');
+  eq(f('Come and play! (' + here + 'index.html?broker=b.example/x#join=tt-abcdefgh1234).'), { join: 'tt-abcdefgh1234', q: '?broker=b.example/x' }, 'inside a message');
+  eq(f(here + '?c=c123#invite=lantern'), { camp: 'c123' }, 'a campaign here');
+  eq(f('https://b.example/tt/?c=c123#invite'), { url: 'https://b.example/tt/?c=c123#invite' }, 'a campaign somewhere else');
+  eq(f('https://b.example/tt/#join=tt-abcdefgh1234'), { url: 'https://b.example/tt/#join=tt-abcdefgh1234' }, 'an online table of another site');
+  eq([f(here), f(here + '?c=../x'), f('hello'), f(''), f(null), f('javascript:alert(1)'), f('tt-x')], [null, null, null, null, null, null, null], 'nothing to join');
+}
+/* fights made by the table: as hard as asked, sensible numbers, helpers that belong to their leader */
+{
+  const mons = require('../data/monsters.json');
+  const by = new Map(mons.map((m) => [m.i, m]));
+  const DIFF = ['Easy', 'Medium', 'Hard', 'Deadly'];
+  const SIZES = { one: [1, 1, 1], lead: [2, 3, 7], group: [1, 2, 6], many: [1, 7, 12] };
+  const wrong = [];
+  const none = [];
+  const near = [];
+  let made = 0;
+  for (const levels of [[1], [1, 1, 1], [3, 3, 3, 3], [2, 5, 4, 4, 6], [8, 8, 8, 8, 8, 8, 8], [12, 11, 12, 13], [20, 20, 20, 20]]) {
+    for (let want = 0; want < 4; want++) {
+      for (const shape of ['', 'one', 'lead', 'group', 'many']) {
+        for (let i = 0; i < 4; i++) {
+          const g = Core.fillEncounter(levels, mons, want, shape);
+          if (!g) {
+            none.push([levels.join(), want, shape]);
+            continue;
+          }
+          made++;
+          const ev = Core.encounter(levels, g.map((r) => ({ xp: by.get(r.i).xp, count: r.n })));
+          const s = SIZES[shape];
+          const [a, b] = g.map((r) => by.get(r.i));
+          if (ev.label !== DIFF[want]) near.push([levels.join(), want, shape].join(' '));
+          if ((s && (g.length !== s[0] || ev.count < s[1] || ev.count > s[2])) || ev.count > 12 || (b && (a.type !== b.type || (a.sub || '') !== (b.sub || '') || b.xp * 2 > a.xp))) wrong.push([levels.join(), want, shape, g, ev.label]);
+        }
+      }
+    }
+  }
+  eq(wrong, [], 'every fight has the shape that was asked for');
+  eq([...new Set(near)].filter((x) => !/^1[ ,]/.test(x)), [], 'and is as hard as asked; only at level 1 some numbers don’t exist, then it’s the nearest');
+  ok(made > 500, 'nearly every wish can be met: ' + made);
+  ok(!none.some((x) => x[2] === ''), 'without a wish for its shape there is always one: ' + JSON.stringify(none.filter((x) => x[2] === '')));
+  const undead = mons.filter((m) => m.type === 'undead');
+  ok(Core.fillEncounter([4, 4, 4, 4], undead, 1, '').every((r) => by.get(r.i).type === 'undead'), 'only from the monsters it’s given');
+  eq([Core.fillEncounter([], mons, 1, ''), Core.fillEncounter([3], [], 1, ''), Core.fillEncounter([20, 20, 20, 20], [by.get('goblin')], 3, ''), Core.fillEncounter([3], mons, 1, 'nope')], [null, null, null, null], 'nobody, nothing, nothing that fits');
+  ok(new Set(Array.from({ length: 12 }, () => JSON.stringify(Core.fillEncounter([3, 3, 3, 3], mons, 2, '')))).size > 5, 'not always the same one');
+  const fit = (lv) => mons.filter((m) => Core.fitsParty(lv, m.xp)).map((m) => m.cr);
+  const [a, b] = [fit([3, 3, 3, 3]), fit([10, 10, 10, 10])];
+  eq([Math.min(...a), Math.max(...a), Math.min(...b), Math.max(...b)], [0.25, 5, 2, 15], 'what fits a party of level 3, and of level 10');
+  eq(fit([]).length, mons.length, 'without a party everything does');
+}
 console.log('core tests passed:', n);

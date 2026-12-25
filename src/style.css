@@ -93,6 +93,7 @@ h1, h2, h3, h4 { margin: 0; text-wrap: balance; }
 #top > * { min-width: 0; }
 @media (max-width: 560px) {
   .brand-name { display: none; }
+  .brand { gap: 4px; padding-right: 6px; flex: none; }
   #top { gap: 8px; }
   .status-pill { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }
 }
@@ -103,9 +104,17 @@ h1, h2, h3, h4 { margin: 0; text-wrap: balance; }
   border-bottom: 1px solid var(--line);
   min-height: 52px; z-index: 30; position: relative;
 }
-.brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* the open campaign: its picture and name, and the way to all of them */
+.brand {
+  position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; margin-left: -4px; padding: 0 10px 0 5px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel); cursor: pointer; text-align: left;
+}
+.brand:hover { border-color: var(--line-2); }
 .brand-mark { width: 26px; height: 26px; flex: none; }
-.brand-name { font-family: var(--font-display); font-size: 21px; line-height: 1; color: var(--brass-hi); white-space: nowrap; }
+.brand-pic img { display: block; width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+.brand-name { font-family: var(--font-display); font-size: 21px; line-height: 1.15; color: var(--brass-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; }
+.brand .brand-more { width: 15px; height: 15px; color: var(--ink-3); margin-left: -2px; }
+.brand.new::after { content: ''; position: absolute; top: 0; right: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--warn); border: 2px solid var(--felt-deep); }
 .scene-pill {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 44vw;
   padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
@@ -421,6 +430,113 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
   @keyframes pop { from { transform: translate(-50%, -48%); opacity: 0; } }
 }
 
+/* ------------------------------------------------------ campaigns */
+/* pages of their own over the table: the list, then one campaign */
+#camps { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); background: var(--felt); outline: none; animation: fade 0.15s ease; }
+#camps[hidden] { display: none; }
+.camps-bar { display: flex; align-items: center; gap: 10px; min-height: calc(52px + env(safe-area-inset-top, 0px)); padding: calc(6px + env(safe-area-inset-top, 0px)) var(--gut-r) 6px var(--gut-l); background: var(--felt-deep); border-bottom: 1px solid var(--line); }
+.camps-bar .btn-ghost { padding-left: 8px; padding-right: 10px; }
+.camps-mark { font-family: var(--font-display); font-size: 21px; color: var(--brass-hi); white-space: nowrap; }
+.camps-body { overflow-y: auto; overscroll-behavior: contain; }
+.camps-in { max-width: 1160px; margin: 0 auto; padding: 22px var(--gut-r) calc(56px + env(safe-area-inset-bottom, 0px)) var(--gut-l); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.camps-in h1 { font-family: var(--font-display); font-weight: 400; font-size: 34px; line-height: 1.1; color: var(--brass-hi); overflow-wrap: anywhere; }
+.camps-in h2 { font-family: var(--font-display); font-weight: 400; font-size: 24px; color: var(--brass-hi); margin-top: 18px; }
+.camps-in h4 { font-size: 14px; color: var(--ink-2); }
+.camps-in p { margin: 0; }
+.camps-in .row .title, .camps-in .row .sub, .hero-card .title, .hero-card .sub, .sheet .row.tap .title, .sheet .row.tap .sub { display: block; }
+.camps-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.camp-foot { margin-top: 14px !important; }
+.camp-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); }
+.camp-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--raise); }
+.camp-card.open { border-color: var(--brass); }
+/* a ready-made picture stands on its own color; a photo fills the cover */
+.camp-pic { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(90% 190% at 84% 40%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 56%), linear-gradient(100deg, rgba(5, 12, 10, 0.72), rgba(5, 12, 10, 0.12) 78%), var(--c, #3f6b5c); }
+.camp-pic img { position: absolute; right: 14px; top: 50%; height: 78%; aspect-ratio: 1; transform: translateY(-50%); filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45)); }
+.camp-pic.photo img { inset: 0; width: 100%; height: 100%; aspect-ratio: auto; transform: none; filter: none; object-fit: cover; }
+.camp-pic::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgba(5, 12, 10, 0.8), rgba(5, 12, 10, 0.18) 56%, rgba(5, 12, 10, 0)); pointer-events: none; }
+.camp-pic:not(.photo)::after { background: linear-gradient(to top, rgba(5, 12, 10, 0.5), rgba(5, 12, 10, 0) 60%); }
+.camp-top { position: relative; display: block; width: 100%; height: 132px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; }
+.camp-top:focus-visible { outline-offset: -3px; border-radius: 14px 14px 0 0; }
+/* on the pictures the text is light in both looks */
+.camp-name { position: absolute; left: 14px; right: 118px; bottom: 11px; font-family: var(--font-display); font-size: 23px; line-height: 1.12; color: #f7edd2; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.photo + .camp-name { right: 14px; }
+.camp-badges { position: absolute; left: 12px; top: 11px; display: flex; gap: 6px; }
+.camp-badges .badge, .camp-title .badge { background: rgba(9, 21, 18, 0.82); color: #e4ebe6; border-color: rgba(255, 255, 255, 0.28); }
+.camp-badges .badge.brass, .camp-title .badge.brass { color: #f3cf78; border-color: #d9a647; }
+.camp-badges .badge.green { color: #a9e6bf; border-color: rgba(114, 198, 144, 0.7); }
+.camp-in { flex: 1; display: flex; flex-direction: column; gap: 11px; padding: 13px 14px 14px; }
+.camp-in .btn-row { margin-top: auto; padding-top: 3px; }
+.camp-desc { color: var(--ink-2); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.camp-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 14px; color: var(--ink-2); }
+.camp-facts li { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.camp-facts .ic { width: 18px; height: 18px; color: var(--ink-3); }
+.camp-facts li > span:last-child { min-width: 0; }
+.camp-facts .soon { color: var(--ink); }
+.camp-facts .soon .ic { color: var(--brass-hi); }
+.camp-faces { display: inline-flex; flex: none; }
+.camp-faces .disc { box-shadow: 0 0 0 2px var(--raise); }
+.camp-faces > * + * { margin-left: -8px; }
+.camp-faces .more { background: var(--raise-2); color: var(--ink-2); }
+/* one campaign */
+.camp-banner { position: relative; min-height: 190px; border-radius: 16px; overflow: hidden; display: flex; align-items: flex-end; border: 1px solid var(--line); }
+.camp-banner .camp-pic:not(.photo) img { right: 5%; height: 74%; max-height: 190px; }
+.camp-title { position: relative; z-index: 1; display: grid; gap: 7px; justify-items: start; padding: 20px 22px; max-width: min(100%, 760px); }
+.camp-banner .camp-pic:not(.photo) + .camp-title { padding-right: 190px; }
+.camp-title h1 { color: #f7edd2; font-size: clamp(30px, 5vw, 44px); text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75); }
+.camp-title p { color: #d5dfd9; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); }
+.btn-lg { min-height: 46px; padding: 0 20px; font-size: 16px; }
+.camp-note { padding: 10px 14px; border: 1px solid var(--warn); border-radius: var(--r); }
+.camp-about { max-width: 78ch; font-size: 16px; }
+.camp-cols { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; margin-top: 4px; }
+.camp-main, .camp-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (max-width: 859px) {
+  /* one column: what a player needs first comes first */
+  .camp-main, .camp-side { display: contents; }
+  .o-next { order: 1; } .o-steps { order: 2; } .o-heroes { order: 3; } .o-players { order: 4; } .o-notes { order: 5; } .o-invite { order: 6; } .o-links { order: 7; }
+}
+@media (min-width: 860px) { .camp-cols { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 18px; } .camp-main, .camp-side { gap: 18px; } }
+.hero-cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
+.hero-card { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--felt-deep); min-width: 0; }
+.hero-card.me { border-color: var(--brass); }
+.hero-card:has(.hero-open:hover) { border-color: var(--line-2); background: var(--hover); }
+.hero-card > .btn-primary { flex: 1 1 100%; }
+.hero-card:has(> .btn-primary) .hero-open { flex-basis: calc(100% - 40px); }
+.hero-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 2px; border: 0; background: none; cursor: pointer; text-align: left; border-radius: 8px; }
+.hero-open .main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.hero-open .title { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-open .sub { font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-open .hpbar { margin-top: 3px; }
+.hero-more { align-self: flex-start; margin-left: -8px; }
+.camp-when { display: grid; gap: 2px; }
+.camp-when b { font-size: 19px; }
+.camp-text { overflow-wrap: anywhere; }
+.camp-face { position: relative; flex: none; }
+.camp-face.here::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; background: var(--heal); border: 2px solid var(--felt-deep); }
+.step-dot { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line-2); display: grid; place-items: center; flex: none; }
+.step-dot.ok { background: var(--heal); border-color: var(--heal); color: #0c1b17; }
+.step-dot .ic { width: 16px; height: 16px; stroke-width: 3; }
+.camp-pick { display: grid; gap: 10px; }
+.camp-pick .camp-pic { position: relative; inset: auto; display: block; height: 118px; max-width: 340px; border-radius: 12px; border: 1px solid var(--line); }
+.check { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+@media (max-width: 560px) {
+  .camps-in { padding-top: 16px; }
+  .camps-in h1 { font-size: 30px; }
+  .camps-head .btn-row { width: 100%; }
+  .camps-head .btn-row .btn { flex: 1 1 auto; }
+  .camp-banner { min-height: 168px; margin: -4px 0 0; }
+  .camp-title { padding: 16px; }
+  .camp-banner .camp-pic:not(.photo) + .camp-title { padding-right: 116px; }
+  .camp-banner .camp-pic:not(.photo) img { right: 12px; height: 58%; }
+  .camp-acts .btn-lg { flex: 1 1 100%; }
+  .camp-acts .btn:not(.btn-lg):not(.btn-icon) { flex: 1; }
+}
+/* the music window goes to the edge, and the pages leave room for it */
+body.camps-on #tune { --side: 0px; }
+@media (max-width: 959px) and (min-height: 561px) {
+  .tune-b .camps-in { padding-bottom: 290px; }
+  .tune-t .camps-in { padding-top: 262px; }
+}
+
 /* --------------------------------------------------------- toasts */
 /* toasts sit under the initiative strip, clear of the tool rail, the token card and the dice button */
 #toasts { position: fixed; z-index: 60; display: grid; gap: 8px; pointer-events: none; top: calc(env(safe-area-inset-top, 0px) + 112px); left: max(16px, env(safe-area-inset-left, 0px)); width: min(420px, calc(100% - 96px)); }
@@ -691,6 +807,83 @@ details.feat > summary .small { font-weight: 400; margin-left: auto; }
 @media (min-width: 960px) {
   #main.side-wide { grid-template-columns: minmax(300px, 1fr) minmax(410px, 760px); }
   #main.side-wide .panel-in { max-width: 760px; }
+  #main.side-wide .board-msg { left: calc(50% + 32px); width: min(400px, calc(100% - 108px)); }
+}
+
+/* ------------------------------------------------ encounters */
+#p-encounter .panel-in { container: enc / inline-size; }
+#main.side-wide #p-encounter .panel-in { max-width: none; }
+.grow { flex: 1; }
+.enc-card { gap: 10px; position: relative; }
+.enc-card.lost { border-color: var(--brass); }
+.enc-open { display: grid; gap: 4px; justify-items: start; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.enc-open .title { font-family: var(--font-display); font-size: 20px; line-height: 1.2; }
+.enc-open .sub { font-size: 13px; color: var(--ink-3); }
+.enc-open .sub.diff-Hard { color: var(--warn); }
+.enc-tag { position: absolute; top: 16px; right: 14px; font-weight: 700; pointer-events: none; }
+.enc-faces { display: flex; align-items: center; min-height: 34px; margin-bottom: 2px; }
+.enc-faces .disc { width: 34px; height: 34px; }
+.enc-faces .disc + .disc { margin-left: -7px; }
+.enc-faces small { margin-left: 6px; color: var(--ink-3); }
+.enc-past { margin: 6px 0 -6px; font-size: 13px; color: var(--ink-3); font-weight: 400; }
+.enc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; margin-bottom: -6px; }
+.enc-head h2 { min-width: 0; font-family: var(--font-display); font-size: 26px; font-weight: 400; color: var(--brass-hi); line-height: 1.1; }
+.enc-head .btn-ghost { margin-left: -10px; }
+input.enc-name { font-family: var(--font-display); font-size: 21px; }
+.enc-party { margin: 0; }
+.enc-cols { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.enc-side { display: contents; }
+.enc-cols[data-part="add"] .enc-fight, .enc-cols[data-part="add"] .enc-name, .enc-cols[data-part="fight"] .enc-add { display: none; }
+/* on a narrow screen how hard it is stays at the top while the monsters scroll by */
+.enc-stick { order: -1; position: sticky; top: 0; z-index: 4; display: grid; gap: 9px; background: var(--panel); margin: 0 calc(-1 * var(--gut-r)) 0 calc(-1 * var(--gut-l)); padding: 10px var(--gut-r) 10px var(--gut-l); border-bottom: 1px solid var(--line); }
+.enc-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 13.5px; color: var(--ink-2); }
+.diff-Empty { color: var(--ink-2); }
+.enc-now .diff-Empty { font-size: 21px; }
+.enc-scale { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding-top: 4px; font-size: 12px; line-height: 1.2; color: var(--ink-3); text-align: center; }
+.enc-scale span { --c: #5f8475; display: grid; gap: 4px; }
+.enc-scale span:nth-child(2) { --c: #4c9c68; }
+.enc-scale span:nth-child(3) { --c: #a99a30; }
+.enc-scale span:nth-child(4) { --c: #cc7a29; }
+.enc-scale span:nth-child(5) { --c: #c8402d; }
+.enc-scale span::before { content: ""; height: 10px; border-radius: 4px; background: var(--c); opacity: 0.45; }
+.enc-scale .on { color: var(--ink); font-weight: 700; }
+.enc-scale .on::before { opacity: 1; }
+.enc-scale i { position: absolute; top: 0; width: 4px; height: 18px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--felt-deep); transform: translateX(-2px); }
+.enc-parts button { flex: 1; font-size: 14px; min-height: 40px; }
+.enc-fight, .enc-add { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.enc-ok { cursor: default; color: var(--heal); }
+.enc-filter .btn-icon { position: relative; flex: none; min-height: 40px; width: 42px; }
+.enc-filter .btn-icon[aria-expanded="true"] { border-color: var(--brass); color: var(--brass-hi); }
+.enc-dot { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--brass); color: var(--brass-ink); font-size: 11px; line-height: 18px; }
+.enc-fight > p, .enc-add > p, .enc-fight .fold-in p { margin: 0; }
+.enc-filter { display: flex; gap: 8px; align-items: stretch; }
+.enc-filter select { flex: 1; min-width: 0; }
+.enc-add .grid3 { grid-template-columns: 1fr 1fr; }
+.enc-add .grid3 > :last-child { grid-column: 1 / -1; }
+.enc-cap { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--ink-3); padding-right: 58px; margin-bottom: -6px; }
+.enc-cr { margin: 8px 0 0; font-size: 14px; color: var(--brass-hi); }
+.enc-cr:first-child { margin-top: 0; }
+.enc-cr span { font-weight: 400; font-size: 12.5px; color: var(--ink-3); margin-left: 4px; }
+.enc-mon { padding-right: 8px; }
+.enc-mon .main { display: grid; gap: 1px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; }
+.enc-mon button.main { cursor: pointer; min-height: 38px; align-content: center; }
+.enc-mon .title { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.enc-then { flex: none; font-size: 13px; font-weight: 700; }
+.enc-plus { flex: none; }
+.enc-hp { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.enc-who { cursor: pointer; }
+.enc-who input { flex: none; }
+.enc-hard { display: flex; }
+.enc-hard button { flex: 1; padding: 7px 4px; }
+/* wide enough: monsters on the left, the fight stays beside them */
+@container enc (min-width: 600px) {
+  .enc-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .enc-cols[data-part] .enc-fight, .enc-cols[data-part] .enc-add { display: grid; }
+  .enc-side { display: grid; gap: 12px; align-content: start; grid-column: 2; grid-row: 1; position: sticky; top: 12px; max-height: calc(100dvh - 132px); overflow-y: auto; overscroll-behavior: contain; background: var(--raise); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; }
+  .enc-add { grid-column: 1; grid-row: 1; }
+  .enc-cols[data-part] .enc-name { display: block; }
+  .enc-stick { order: 0; position: static; margin: 0; padding: 0; border: 0; background: none; }
+  .enc-parts { display: none; }
 }
 
 /* ------------------------------------------------ things on the map */

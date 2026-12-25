@@ -75,10 +75,10 @@ const cookieOf = (r) => {
   return sc.split(';')[0];
 };
 // open the live stream and read until the snapshot (or give up)
-function sse(port, cookie) {
+function sse(port, cookie, cid) {
   return new Promise((res) => {
     const out = { status: 0, events: {}, req: null, closed: false };
-    const r = http.get({ host: '127.0.0.1', port, path: '/api/events', headers: cookie ? { cookie } : {} }, (resp) => {
+    const r = http.get({ host: '127.0.0.1', port, path: '/api/events' + (cid ? '?c=' + cid : ''), headers: cookie ? { cookie } : {} }, (resp) => {
       out.status = resp.statusCode;
       let buf = '';
       resp.on('data', (c) => {
@@ -354,8 +354,23 @@ async function accountsSuite() {
       return ev.events.snap.docs;
     },
   });
-  r = await go('POST', '/api/campaigns', { cookie: P, body: { name: 'Pip campaign' } });
-  check('denied: player makes a campaign', r.status === 403, r.j);
+  await require('./camp_tests.js')({
+    go, check, D, P, dana, pip,
+    snap: async (c, cid) => {
+      const ev = await sse(port, c, cid);
+      ev.req.destroy();
+      return ev.events.snap.docs;
+    },
+  });
+  // someone who has the campaign open hears that it was deleted
+  {
+    const { id } = (await go('POST', '/api/campaigns', { cookie: P, body: { name: 'Short' } })).j;
+    const ev = await sse(port, D, id);
+    await go('POST', '/api/campaigns', { cookie: P, body: { id, del: 1 } });
+    await new Promise((ok) => setTimeout(ok, 150));
+    check('campaigns: an open page hears it’s gone', !!ev.events.gone && ev.closed, Object.keys(ev.events));
+    check('campaigns: its folder is kept aside', fs.readdirSync(path.join(data, 'deleted')).some((f) => f.startsWith(id + '-')) && !fs.existsSync(path.join(data, 'campaigns', id)));
+  }
   r = await go('POST', '/api/campaigns', { cookie: D, body: { name: 'Second' } });
   check('allowed: DM makes a campaign', r.status === 200 && r.j.id, r.j);
   const camp2 = r.j.id;

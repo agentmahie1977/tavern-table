@@ -97,6 +97,12 @@ const Pics = (() => {
     const a = d && (m[1] ? d.art : d.ic);
     return a && has(a, m[2]) ? a[m[2]][0] : '';
   }
+  // the color of a creature picture, for what stands around it ('' for the drawings, which have many)
+  function tint(id) {
+    const m = ID.exec(id);
+    const d = m && !m[1] && got[fileOf(m)];
+    return d && has(d.ic, m[2]) ? '#' + (m[3] || d.ic[m[2]][2]) : '';
+  }
   const shelfOf = (id) => {
     const m = ID.exec(id);
     const d = m && got[fileOf(m)];
@@ -247,5 +253,5 @@ const Pics = (() => {
     return { mapId: id, chunks: 0, w: Math.round(w * 100), h: Math.round(h * 100) };
   };
 
-  return { is, url, ours, svg, size, label, shelfOf, forName, auto, on, need, shelfState, shelf, shelfAct, groupFor, ref, COLORS, credit: () => (got.pictures || {}).credit || '' };
+  return { is, url, ours, svg, size, label, tint, shelfOf, forName, auto, on, need, shelfState, shelf, shelfAct, groupFor, ref, COLORS, credit: () => (got.pictures || {}).credit || '' };
 })();

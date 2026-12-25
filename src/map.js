@@ -1386,7 +1386,7 @@ const Board = (() => {
     if (e.target.closest('input, textarea, select, [contenteditable]')) return;
     // arrow keys move a token only while the map (or nothing in particular) has the focus
     if (e.key !== 'Escape' && !(e.target === document.body || root.contains(e.target))) return;
-    if (document.querySelector('.sheet')) return;
+    if (document.querySelector('.sheet') || document.body.classList.contains('camps-on')) return;
     if (hook('key', e)) {
       e.preventDefault();
       return;

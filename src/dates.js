@@ -64,6 +64,14 @@ const Dates = (() => {
     });
   }
 
+  // how many said what about an evening
+  function count({ d, at }) {
+    const n = { y: 0, m: 0, n: 0, open: 0 };
+    people(d).forEach((p) => n[answer(d, p.pk, at) || 'open']++);
+    return n;
+  }
+  const say = (id, v, at) => A.patch('dates', id, { ans: { [S.me.pk]: { v, n: myName().slice(0, 40), at } } });
+
   /* ------------------------------------------------------- the top bar */
   function render() {
     const el = document.getElementById('datePill');
@@ -86,7 +94,7 @@ const Dates = (() => {
   function nudge() {
     clearTimeout(nudgeT);
     nudgeT = setTimeout(() => {
-      if (!S.loaded || Sheet.cur || document.hidden) return;
+      if (!S.loaded || Sheet.cur || document.hidden || Camps.isOpen()) return;
       const seen = LS.get('tt.dateSeen', {});
       const x = list().find((y) => asked(y) && seen[y.d.id] !== y.at);
       if (!x) return;
@@ -105,7 +113,7 @@ const Dates = (() => {
 
   /* ---------------------------------------------------------- calendars */
   const title = () => `D&D: ${Store.campaignName()}`;
-  const address = () => (K.inClaude() || (S.mode === 'local' && !S.p2p) ? '' : S.p2p ? Store.inviteLink() : location.origin + location.pathname);
+  const address = () => (K.inClaude() || (S.mode === 'local' && !S.p2p) ? '' : S.p2p ? Store.inviteLink() : location.origin + location.pathname + '?c=' + S.camp); // never the invite code: calendars get shared
   const details = (d) => [d.note, address()].filter(Boolean).join('\n');
   function googleLink(d, at) {
     const z = (t) => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, '');
@@ -181,7 +189,7 @@ const Dates = (() => {
           return draw();
         }
         if (!d) return;
-        if (a === 'ans') return A.patch('dates', d.id, { ans: { [S.me.pk]: { v: b.dataset.v, n: myName().slice(0, 40), at } } });
+        if (a === 'ans') return say(d.id, b.dataset.v, at);
         if (a === 'ics') return K.saveFile('next-game.ics', Core.icsEvent({ id: d.id, at, tz: d.tz, rep: d.rep, title: title(), note: details(d), now: Date.now() }), 'text/calendar');
         if (!S.dm) return;
         if (a === 'edit') {
@@ -228,5 +236,5 @@ const Dates = (() => {
     });
     render();
   }
-  return { init, open, list, render, longDay, clock };
+  return { init, open, list, render, longDay, clock, away, answer, count, say, ANS };
 })();

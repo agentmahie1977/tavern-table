@@ -1363,7 +1363,15 @@ const Hero = (() => {
     saveFile(`${Core.slug(ch.name) || 'hero'}-${stamp()}.json`, JSON.stringify({ type: 'tavern-table-hero', v: 1, hero: c, homebrew: hb }));
     if (Store.missingHb(ch).length || refs.length > hb.length) toast('Saved. Book content only you can see isn’t in the file.');
   }
-  function importHero() {
+  // a hero the DM offers: whoever takes it first plays it
+  function take(id) {
+    const ch = S.chars.get(id);
+    if (!ch || ch.owner) return toast('Someone else took that hero first.', 'warn');
+    Store.Act.patchChar(ch.id, { owner: S.me.pk, claim: 0 });
+    if (!S.myChar) Store.setMyChar(ch.id);
+    toast(`${ch.name || 'This hero'} is yours now.`);
+  }
+  function importHero(then) {
     pickFile('.json,application/json').then((f) => f && f.text()).then((txt) => {
       if (!txt) return;
       let data;
@@ -1384,6 +1392,7 @@ const Hero = (() => {
       });
       H.id = Store.Act.saveChar(null, c);
       H.view = 'sheet';
+      if (then) then();
       renderPanel('heroes', true);
       toast(`${c.name} is here.`);
     });
@@ -1650,7 +1659,7 @@ const Hero = (() => {
   }
 
   return {
-    sheet, act, input, change, partyCard: partyCardHtml, partyAct, importHero, exportHero, printHero, printBlank, openSpell, openHeroItem, openItem, browseItems, newItem, findItem, basesFor, askBase, itemInfo, itemDetails, itemText, itemRow, unpack, gearBy, magicBy, coinsHtml, cleanQty, COINS, priceText,
+    sheet, act, input, change, partyCard: partyCardHtml, partyAct, take, importHero, exportHero, printHero, printBlank, openSpell, openHeroItem, openItem, browseItems, newItem, findItem, basesFor, askBase, itemInfo, itemDetails, itemText, itemRow, unpack, gearBy, magicBy, coinsHtml, cleanQty, COINS, priceText,
     costText, abilityName, useAbility, castFor, concSave, choiceBits, optName, optText, spellName, featText, storyFields, STORY, STORY_LONG, LEVEL_XP, levelForXp, itemSuggestions, isBox, setItem, addToHero, rollMode, KEYS, saveText, burden,
   };
 })();

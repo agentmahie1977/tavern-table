@@ -84,7 +84,8 @@ function request(port, method, url, opts = {}) {
         res({ status: resp.statusCode, headers: resp.headers, j, text, bytes: raw.length });
       });
     });
-    r.on('error', rej);
+    // say which request it was: “read ECONNRESET” alone helps nobody
+    r.on('error', (e) => rej(Object.assign(new Error(`${method} ${url}: ${e.message}`), { code: e.code })));
     if (body !== null) r.write(body);
     r.end();
   });
@@ -357,13 +358,28 @@ async function accountsSuite() {
     await ok('DM writes ' + col, w(D, 'set', col + '/z1', { name: 'x' }));
     await no('player deletes ' + col, w(P, 'del', col + '/z1'));
   }
+  // what someone's page is sent when it opens; it leaves again like a real one, since a table holds so many pages and no more
+  const opened = async (c, q) => {
+    const j = (await poll(port, c, q, ip())).j;
+    await go('POST', '/api/leave', { cookie: c, body: { peer: (j.hello || {}).peer } });
+    return j.snap;
+  };
   await require('./view_tests.js')({
     w, ok, no, check, D, P, dana, pip,
     read: async (c, p) => (await go('GET', '/api/doc?p=' + p, { cookie: c })).j.d,
-    snap: async (c) => (await poll(port, c, 'since=0', ip())).j.snap,
+    snap: (c) => opened(c, 'since=0'),
   });
-  r = await go('POST', '/api/campaigns', { cookie: P, body: { name: 'Pip campaign' } });
-  check('denied: player makes a campaign', r.status === 403, r.j);
+  await require('./camp_tests.js')({ go, check, D, P, dana, pip, snap: (c, cid) => opened(c, 'since=0&c=' + cid) });
+  // someone who has the campaign open hears that it was deleted
+  {
+    const { id } = (await go('POST', '/api/campaigns', { cookie: P, body: { name: 'Short' } })).j;
+    const one = await poll(port, D, 'since=0&c=' + id, ip());
+    await go('POST', '/api/campaigns', { cookie: P, body: { id, del: 1 } });
+    const two = await poll(port, D, 'since=' + one.j.seq + '&c=' + id, ip());
+    check('campaigns: an open page hears it’s gone', one.j.snap && two.status === 404 && two.j.code === 'not_found', two.j);
+    const three = await poll(port, D, 'since=' + one.j.seq, ip());
+    check('campaigns: and the others hear that too', three.j.docs.some((d) => d.p === 'campaigns/' + id && d.d === null), three.j.docs);
+  }
   r = await go('POST', '/api/campaigns', { cookie: D, body: { name: 'Second' } });
   check('allowed: DM makes a campaign', r.status === 200 && r.j.id, r.j);
   const camp2 = r.j.id;
@@ -665,6 +681,7 @@ async function soundSuite() {
 (async () => {
   try {
     const sounds = soundSuite();
+    sounds.catch(() => {}); // reported by the await below; when another suite stops first, this one mustn't hide why
     await accountsSuite();
     await importSuite();
     await otherModes();

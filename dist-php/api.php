@@ -129,7 +129,7 @@ function is_chunk($p) {
 // homebrew belongs to the whole game: it lives in the main table and every campaign sees it
 // (the shared homebrew library too: one library for everyone on this site)
 function is_global($p) {
-  return (bool) preg_match('/^(homebrew|accounts|art|library)\//', $p);
+  return (bool) preg_match('/^(homebrew|accounts|art|library|campaigns)\//', $p);
 }
 function read_body($limit = MAX_BODY) {
   $len = isset($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
@@ -285,6 +285,38 @@ function meta_all() {
 function campaign_exists($cid) {
   return $cid === 'main' || q1('SELECT 1 FROM campaigns WHERE id = ?', array($cid)) !== null;
 }
+// Who runs a campaign: the people it names, or (one that names nobody) whoever has the DM role.
+// So someone can be the DM of their own campaign and a player in all the others.
+function runs_it($user, $cid) {
+  static $seen = array(); // asked for every document of a snapshot
+  $k = $cid . '|' . $user['id'];
+  if (!isset($seen[$k])) {
+    $c = get_doc('main', 'campaigns/' . $cid);
+    $l = is_obj($c) && is_array(prop($c, 'dm')) ? $c->dm : array();
+    $seen[$k] = $l ? in_array($user['id'], $l, true) : !empty($user['dm']);
+  }
+  return $seen[$k];
+}
+// For the list of campaigns: who plays in each, the dates that are set, when something last happened.
+function camp_sum($cid) {
+  $heroes = array();
+  $dates = array();
+  foreach (q("SELECT p, d FROM docs WHERE cid = ? AND p >= 'chars/' AND p < 'chars0' AND d IS NOT NULL ORDER BY p LIMIT 40", array($cid))->fetchAll(PDO::FETCH_NUM) as $r) {
+    $d = json_decode($r[1], false, 512);
+    if (!is_obj($d)) continue;
+    $h = array('id' => substr($r[0], 6));
+    foreach (array('name', 'race', 'subrace', 'cls', 'level', 'owner', 'color', 'claim') as $k) if (prop($d, $k) !== null) $h[$k] = $d->$k;
+    if (is_string(prop($d, 'portrait')) && strlen($d->portrait) < 30000) $h['portrait'] = $d->portrait;
+    $heroes[] = $h;
+  }
+  foreach (q("SELECT d FROM docs WHERE cid = ? AND p >= 'dates/' AND p < 'dates0' AND d IS NOT NULL ORDER BY p LIMIT 20", array($cid))->fetchAll(PDO::FETCH_NUM) as $r) {
+    $d = json_decode($r[0], false, 512);
+    if (is_obj($d)) $dates[] = array('at' => prop($d, 'at'), 'tz' => prop($d, 'tz'), 'rep' => prop($d, 'rep'));
+  }
+  $l = q1("SELECT d FROM docs WHERE cid = ? AND p >= 'log/' AND p < 'log0' AND d IS NOT NULL ORDER BY seq DESC LIMIT 1", array($cid));
+  $l = $l === null ? null : json_decode($l, false, 512);
+  return array('heroes' => $heroes, 'dates' => $dates, 'last' => is_obj($l) && is_numeric(prop($l, 'ts')) ? (int) $l->ts : 0);
+}
 function registry() {
   $out = array();
   foreach (q('SELECT id, name, created FROM campaigns ORDER BY n')->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -370,13 +402,28 @@ function same_but($cur, $next, $keys) {
   }
   return true;
 }
+// campaigns/<id>: what a campaign is about, and who runs it. Making, renaming and deleting go through api/campaigns.
+define('CAMP_PIC', '/^(|pic:[a-z0-9-]{1,60}(\.[0-9a-f]{6})?|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]{1,60000})$/D');
+function camp_allowed($id, $cur, $next, $user) {
+  if (!$next || !campaign_exists($id) || !(!empty($user['admin']) || runs_it($user, $id))) return false;
+  if (!same_but(is_obj($cur) ? $cur : new stdClass(), $next, array('desc', 'pic', 'dm', 'arch', 'updated'))) return false;
+  foreach (array('desc' => 2000, 'pic' => 61000) as $k => $max) if (has($next, $k) && (!is_string($next->$k) || ulen($next->$k) > $max)) return false;
+  if (!preg_match(CAMP_PIC, (string) prop($next, 'pic'))) return false;
+  foreach (array('arch', 'updated') as $k) if (has($next, $k) && !is_int($next->$k) && !is_float($next->$k)) return false;
+  $dm = prop($next, 'dm');
+  if (same(is_obj($cur) ? prop($cur, 'dm') : null, $dm)) return true;
+  if (!is_array($dm) || !$dm || count($dm) > 10) return false;
+  foreach ($dm as $x) if (!is_string($x) || !user_by_id($x)) return false;
+  return true;
+}
 function allowed($cid, $p, $op, $cur, $next, $user) {
   $i = strpos($p, '/');
   $col = substr($p, 0, $i);
   $id = substr($p, $i + 1);
-  $dm = !empty($user['dm']);
+  $dm = is_global($p) ? !empty($user['dm']) : runs_it($user, $cid); // what belongs to every campaign isn't up to the DM of one
   $me = $user['id'];
   $d = prop($op, 'd');
+  if ($col === 'campaigns') return camp_allowed($id, $cur, $next, $user);
   if ($col === 'accounts') {
     // only your own public profile, only these fields; the DM flag goes through the admin endpoint
     if ($id !== $me || prop($op, 't') !== 'upd' || !$cur || !is_obj($d)) return false;
@@ -396,6 +443,11 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
   }
   if ($col === 'library') return library_allowed($cid, $id, $cur, $next, $user);
   if ($dm) return true;
+  if ($col === 'art') {
+    // the picture of a kind of monster: anyone who runs a campaign
+    foreach (array_merge(array(array('id' => 'main')), registry()) as $c) if (runs_it($user, $c['id'])) return true;
+    return false;
+  }
   $owns = function ($x) use ($me) {
     return is_obj($x) && prop($x, 'owner') === $me;
   };
@@ -806,7 +858,7 @@ function view_text($cid, $p, $text, $user) {
   if (!ACCOUNTS || !$user || $text === null) return $text;
   $col = substr($p, 0, strpos($p, '/'));
   $me = $user['id'];
-  $dm = !empty($user['dm']);
+  $dm = runs_it($user, $cid);
   // most documents are for everyone: decide that without reading them
   if ($col === 'homebrew') {
     if (strpos($text, '"vis":"me"') === false) return $text;
@@ -1105,31 +1157,66 @@ function route() {
     json_out(200, array('ok' => true));
   }
   if ($method === 'POST' && $route === 'sounds') {
-    if ($user && empty($user['dm'])) json_out(403, $denied);
+    if ($user && !runs_it($user, isset($_GET['c']) && $_GET['c'] !== '' ? (string) $_GET['c'] : 'main')) json_out(403, $denied);
     $body = read_body(4096);
     find_sounds(is_string(prop($body, 'url')) ? $body->url : '', $user);
   }
   if ($route === 'campaigns') {
-    if ($method === 'GET') json_out(200, '{"campaigns":' . enc(registry()) . '}');
+    if ($method === 'GET') {
+      $out = array('campaigns' => registry());
+      // sum=1: also who plays in each, the dates and when something last happened
+      if (!empty($_GET['sum'])) {
+        $out['sums'] = array('main' => camp_sum('main'));
+        foreach ($out['campaigns'] as $c) $out['sums'][$c['id']] = camp_sum($c['id']);
+        // the code a new account needs, for whoever invites people here
+        if ($user && (!empty($user['admin']) || !empty($user['dm'])) && (string) $TT['invite_code'] !== '') $out['invite'] = (string) $TT['invite_code'];
+      }
+      json_out(200, $out);
+    }
     if ($method === 'POST') {
-      if ($user && empty($user['dm'])) json_out(403, $denied);
-      $body = read_body();
+      $body = read_body(200 * 1024);
       $nm = prop($body, 'name');
       $name = mb_substr_safe(utrim(is_scalar($nm) ? (string) $nm : ''), 60);
-      if ($name === '') json_out(400, array('code' => 'invalid_argument', 'message' => 'name needed'));
       if (has($body, 'id')) {
-        // rename (the main campaign's name is kept in the list too)
         $id = is_scalar($body->id) ? (string) $body->id : '';
-        if (!campaign_exists($id)) json_out(404, array('code' => 'not_found'));
+        if (!preg_match(CAMP_RE, $id) || !campaign_exists($id)) json_out(404, array('code' => 'not_found'));
+        if ($user && empty($user['admin']) && !runs_it($user, $id)) json_out(403, $denied);
+        if (prop($body, 'del')) {
+          if ($id === 'main') json_out(400, array('code' => 'invalid_argument', 'message' => 'The first campaign can’t be deleted.'));
+          tx(function () use ($id) {
+            foreach (array('docs', 'chunks', 'peers') as $t) q('DELETE FROM ' . $t . ' WHERE cid = ?', array($id));
+            q('DELETE FROM campaigns WHERE id = ?', array($id));
+            if (get_doc('main', 'campaigns/' . $id)) put_doc('main', 'campaigns/' . $id, null);
+            bump('pseq');
+          });
+          json_out(200, array('ok' => true));
+        }
+        if ($name === '') json_out(400, array('code' => 'invalid_argument', 'message' => 'name needed'));
+        // rename (the main campaign's name is kept in the list too)
         tx(function () use ($id, $name) {
           if (q1('SELECT 1 FROM campaigns WHERE id = ?', array($id)) !== null) q('UPDATE campaigns SET name = ? WHERE id = ?', array($name, $id));
           else q('INSERT INTO campaigns (id, name, created) VALUES (?, ?, ?)', array($id, $name, now_ms()));
+          apply_write('main', (object) array('t' => get_doc('main', 'campaigns/' . $id) ? 'upd' : 'set', 'p' => 'campaigns/' . $id, 'd' => (object) array('name' => $name)), null);
         });
         json_out(200, array('id' => $id));
       }
-      if ((int) q1('SELECT COUNT(*) FROM campaigns') >= 50) json_out(400, array('code' => 'quota_exceeded', 'message' => 'too many campaigns'));
+      if ($name === '') json_out(400, array('code' => 'invalid_argument', 'message' => 'name needed'));
+      // everyone may start a campaign, and is the DM of it. Someone who isn't a DM here can't fill the server with them.
+      $theirs = 0;
+      if ($user) foreach (registry() as $c) {
+        $d = get_doc('main', 'campaigns/' . $c['id']);
+        if (is_obj($d) && prop($d, 'by') === $user['id']) $theirs++;
+      }
+      if ((int) q1('SELECT COUNT(*) FROM campaigns') >= 50 || ($user && empty($user['dm']) && $theirs >= 10)) json_out(400, array('code' => 'quota_exceeded', 'message' => 'There are too many campaigns. Delete one first.'));
       $id = 'c' . bin2hex(random_bytes(5));
-      q('INSERT INTO campaigns (id, name, created) VALUES (?, ?, ?)', array($id, $name, now_ms()));
+      $by = $user ? $user['id'] : (is_string(prop($body, 'by')) && preg_match('/^[\w.:@+-]{1,80}$/D', $body->by) ? $body->by : '');
+      $desc = is_scalar(prop($body, 'desc')) ? mb_substr_safe((string) $body->desc, 2000) : '';
+      $pic = is_string(prop($body, 'pic')) && preg_match(CAMP_PIC, $body->pic) ? $body->pic : '';
+      $doc = (object) array('name' => $name, 'desc' => $desc, 'pic' => $pic, 'by' => $by, 'dm' => $by !== '' ? array($by) : array(), 'created' => now_ms());
+      tx(function () use ($id, $name, $doc) {
+        q('INSERT INTO campaigns (id, name, created) VALUES (?, ?, ?)', array($id, $name, $doc->created));
+        apply_write('main', (object) array('t' => 'set', 'p' => 'campaigns/' . $id, 'd' => $doc), null);
+      });
       json_out(200, array('id' => $id));
     }
   }

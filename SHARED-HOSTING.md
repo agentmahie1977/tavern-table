@@ -67,6 +67,15 @@ As owner you can, in **People and settings**:
 - reset someone's password if they forget it;
 - download and restore backups.
 
+## Campaigns
+
+Tap the campaign's name at the top left. There everyone sees their campaigns and can open one,
+join a friend's, or start their own (up to 10 each). **Each campaign has its own DM:** whoever
+starts it is the DM there, and only there, and can make other people DMs of it on the campaign's
+page. That page also has the **invite link**: a friend who opens it makes an account and lands in
+that campaign. The owner can change or delete any campaign. A deleted campaign is gone for good,
+so download a backup first.
+
 ## On a phone
 
 Friends can put the table on their home screen: **People and settings → Put it on your

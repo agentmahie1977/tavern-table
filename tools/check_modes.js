@@ -209,6 +209,36 @@ const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name
     await ann.evaluate(() => Store.Act.ping(200, 200, true));
     await until(cat, (x) => [Board.x.V.tx, Board.x.V.ty].map(Math.round).join() !== x, was);
   });
+  await step('claude.ai: a second campaign with its own DM, table and page; a view-only friend joins it', async () => {
+    const opened = (p, main) => until(p, (m) => typeof Store !== 'undefined' && Store.S.loaded && !!Store.Data.rules && !window.old && (Store.S.camp === 'main') === m, !!main);
+    const old = (p) => p.evaluate(() => (window.old = 1));
+    await bob.click('#campBtn');
+    await bob.click('.camps-in.list [data-act=new]');
+    await bob.fill('#cpName', 'Under the Ice');
+    await bob.fill('#cpDesc', 'Cold and dark.');
+    await old(bob);
+    await bob.click('.sheet button[type=submit]');
+    await opened(bob);
+    await bob.waitForSelector('.camps-in.page .camp-title h1:text-is("Under the Ice")');
+    if (!(await bob.evaluate(() => Store.S.dm && !Store.S.chars.size && !Store.S.tokens.size))) throw new Error('Bob isn’t its DM, or the other table shows');
+    await bob.evaluate(() => Store.Act.saveAbout({ notes: 'Bring a coat' }));
+    await cat.click('#campBtn');
+    await old(cat);
+    await cat.click('.camp-card:has(.camp-name:text-is("Under the Ice")) .btn[data-act=page]');
+    await opened(cat);
+    await until(cat, () => /You’re a player/.test(document.querySelector('.camps-in.page').textContent) && /Bring a coat/.test(document.querySelector('.camps-in.page').textContent) && /Bob.*here now/.test(document.querySelector('.o-players').textContent));
+    if (await cat.evaluate(() => Store.S.dm || !!document.querySelector('.camps-in.page [data-act=edit]'))) throw new Error('Cat is a DM there');
+    if (SHOTS) for (const [p, n] of [[bob, 'dm'], [cat, 'player']]) await p.screenshot({ path: path.join(SHOTS, `modes-camp-${n}.png`) });
+    if (await ann.evaluate(() => Store.S.peers.some((p) => p.presence && p.presence.nm === 'Bob' && Store.S.camp === p.presence.cp))) throw new Error('Bob still shows at the first table');
+    for (const p of [bob, cat]) {
+      await p.click('.camps-bar [data-act=list]');
+      if (SHOTS && p === bob) await p.screenshot({ path: path.join(SHOTS, 'modes-camps.png') });
+      await old(p);
+      await p.click('.camp-card:has(.camp-name:text-is("Main campaign")) .btn[data-act=play]');
+      await opened(p, true);
+    }
+    await until(ann, () => new Set(Store.S.peers.map((p) => p.presence && p.presence.pk).filter(Boolean)).size === 3);
+  });
   await step('claude.ai: cards, shops and music work there too', async () => {
     await ann.evaluate(() => {
       Store.Act.put('decks', 'd1', { name: 'Cards', cards: [{ id: 'a', n: 'A' }, { id: 'b', n: 'B' }], left: ['a', 'b'], disc: [], open: 1, vis: 'all' });

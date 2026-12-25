@@ -17,6 +17,13 @@ module.exports = async function viewTests({ w, ok, no, check, read, snap, D, P, 
   await no('player writes a DM note', w(P, 'set', 'dm/n2', { body: 'x' }));
   await ok('DM saves an encounter', w(D, 'set', 'encounters/ev', { name: 'Ambush', mons: [] }));
   await see('saved encounter', 'encounters/ev', none);
+  // what the campaign's page says, and what only its DM reads there
+  await ok('DM writes notes for everyone', w(D, 'set', 'game/about', { notes: 'Bring snacks' }));
+  await see('notes for everyone', 'game/about', (x) => x && x.notes === 'Bring snacks');
+  await no('player changes them', w(P, 'upd', 'game/about', { notes: 'x' }));
+  await ok('DM writes notes for the DM', w(D, 'set', 'dm/about', { notes: 'the mayor is a lich' }));
+  await see('notes for the DM', 'dm/about', none);
+  await no('player writes there', w(P, 'set', 'dm/about', { notes: 'x' }));
   // hidden tokens
   await ok('DM hides a monster', w(D, 'set', 'tokens/hid', { kind: 'monster', name: 'Assassin', c: 1, r: 1, hidden: 1 }));
   await see('hidden monster', 'tokens/hid', none);

@@ -27,6 +27,8 @@ const Store = (() => {
     p2p: null, // online play: { role: 'host' | 'guest', code, status }
     camp: 'main', // current campaign id
     campName: '',
+    chosen: true, // this device has opened a campaign before (or a link named one); if not, and there are several, it asks
+    invite: '', // the code a new account needs at this server (told only to people who may invite)
     conn: null, // self-hosted server connection
     accountsMode: false, // self-hosted server with --accounts: the server signs people in and checks every write
     authUser: null,
@@ -46,6 +48,8 @@ const Store = (() => {
     party: new Map(), // party inventory items
     accounts: new Map(), // name + PIN accounts
     art: new Map(), // pictures for monsters, by monster id
+    about: {}, // game/about = { notes }: the campaign's notes for everyone (the DM's own are in dm/about)
+    camps: new Map(), // what each campaign is about, and who runs it: campaigns/<id> = { name, desc, pic, by, dm: [ids], created, arch }
     journal: new Map(), // handouts, notes and pages
     dmdocs: new Map(), // the DM's own notes: j-<page>, t-<token>, o-<object>, s-<scene>
     objs: new Map(), // drawings, pictures, text, lights, pins, traps on the maps
@@ -150,14 +154,26 @@ const Store = (() => {
   function pickCampaign() {
     const q = new URLSearchParams(location.search).get('c');
     if (q && CAMP_RE.test(q)) return q;
-    const l = LS.get('tt.campaign', 'main');
-    return CAMP_RE.test(l) ? l : 'main';
+    const l = LS.get('tt.campaign', null);
+    S.chosen = l != null;
+    return CAMP_RE.test(l || '') ? l : 'main';
+  }
+  // an invite link names a campaign (?c=…) and says it is one (#invite, or #invite=<code> where new accounts need a code)
+  const inviteInUrl = () => /(?:^|[#&])invite(?:=([^&]{0,200}))?(?:&|$)/.exec(location.hash || '');
+  // once it has done its work it leaves the address, so opening another campaign later isn't undone by a reload
+  function tidyAddress() {
+    const u = new URL(location.href);
+    if (!u.searchParams.has('c') && !inviteInUrl()) return;
+    if (u.searchParams.has('c')) LS.set('tt.campaign', S.camp);
+    u.searchParams.delete('c');
+    if (inviteInUrl()) u.hash = '';
+    history.replaceState(null, '', u.toString());
   }
   const campSuffix = (cid) => (cid === 'main' ? '' : ':' + cid);
   // Homebrew belongs to the whole game, not one campaign: it always lives with the main campaign.
   // homebrew, accounts and monster pictures belong to the whole game, not one campaign
-  // (and the shared homebrew library, one for everyone here)
-  const GLOBAL_COLS = ['homebrew', 'accounts', 'art', 'library'];
+  // (and the shared homebrew library, one for everyone here, and what each campaign is about)
+  const GLOBAL_COLS = ['homebrew', 'accounts', 'art', 'library', 'campaigns'];
   const isGlobalPath = (p) => GLOBAL_COLS.some((c) => p === c || String(p).startsWith(c + '/'));
 
   /* ------------------------------------------- in-memory doc mirror */
@@ -665,7 +681,8 @@ const Store = (() => {
   // the sign-in / create-account screen, shown before the table loads (accounts mode only)
   function signInScreen(hello) {
     return new Promise((resolve) => {
-      let mode = hello.fresh ? 'create' : 'signin';
+      const inv = inviteInUrl();
+      let mode = hello.fresh || inv ? 'create' : 'signin';
       let busy = false;
       const box = cover('signin', 'siTitle', `<form class="card" id="siForm" style="width:100%;max-width:380px;margin:auto" novalidate>
         <div class="card-title"><h3 id="siTitle">Tavern Table</h3></div>
@@ -688,7 +705,7 @@ const Store = (() => {
         $('siGo').textContent = busy ? 'One moment…' : create ? 'Create account' : 'Sign in';
         $('siGo').disabled = busy;
         $('siHint').textContent = create
-          ? hello.fresh ? 'You’re the first one here: your account owns this table and is the DM.' : 'Pick a name your friends will recognise and a password of at least 8 characters.'
+          ? hello.fresh ? 'You’re the first one here: your account owns this table and is the DM.' : (inv ? 'You’re invited! Make your account here. If you already have one, choose Sign in. ' : '') + 'Pick a name your friends will recognise and a password of at least 8 characters.'
           : 'Sign in with your name and password. You stay signed in on this device.';
       };
       const err = (m) => ($('siErr').textContent = m || '');
@@ -726,6 +743,11 @@ const Store = (() => {
         draw();
         err(!r ? 'The table can’t be reached. Check your connection and try again.' : j.message || 'That didn’t work. Try again.');
       });
+      if (inv && inv[1]) {
+        try {
+          $('siInvite').value = decodeURIComponent(inv[1]);
+        } catch (e) { /* a broken link: they can type it */ }
+      }
       draw();
       setTimeout(() => $('siName').focus(), 30);
     });
@@ -737,8 +759,18 @@ const Store = (() => {
     signedOutOnce = true;
     location.reload();
   }
+  // the open campaign isn't there any more (its DM deleted it): on with the first one, which is always there
+  let campLeft = false;
+  function campGone() {
+    if (campLeft || S.camp === 'main' || (S.p2p && S.p2p.role === 'guest')) return;
+    campLeft = true;
+    toastWarn('This campaign was deleted. Opening the first one…');
+    setTimeout(() => Store.switchCampaign('main'), 2500);
+  }
   // what a request ends with when there's no connection at all (a server that answers with an error has no `noLine`)
   const noLine = () => ({ code: 'unavailable', noLine: 1, message: 'no connection' });
+  // the same question about another campaign ("c" is always the last part of these addresses)
+  const inCamp = (u, other) => (other ? u.replace(/([?&]c=)[^&]*$/, '$1' + encodeURIComponent(other)) : u);
   function serverConn(key, cid) {
     const q = '?key=' + encodeURIComponent(key || '') + '&c=' + encodeURIComponent(cid || 'main');
     const conn = { peer: null, owner: false, ready: false, live: false, onSnap: null, onDoc: null, onPeers: null, onHello: null, onState: null };
@@ -775,6 +807,7 @@ const Store = (() => {
     });
     on('doc', (m) => conn.onDoc && conn.onDoc(m));
     on('peers', (m) => conn.onPeers && conn.onPeers(m.peers || []));
+    on('gone', campGone);
     let lastCheck = 0;
     es.onerror = () => {
       // with accounts, a stream that fails may mean the session ended
@@ -783,6 +816,8 @@ const Store = (() => {
         fetch('api/me', { cache: 'no-store' }).then((r) => r.status === 401 && signedOut()).catch(() => {});
       }
       if (es.readyState === 2) {
+        // refused: maybe because this campaign was deleted while the page wasn't listening
+        if (cid && cid !== 'main') fetch('api/campaigns' + q, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((r) => r && Array.isArray(r.campaigns) && !r.campaigns.some((c) => c.id === cid) && campGone()).catch(() => {});
         es.close();
         setTimeout(open, retryMs);
         retryMs = Math.min(30000, retryMs * 2);
@@ -810,10 +845,10 @@ const Store = (() => {
       if (!r.ok) throw { code: j.code || (r.status === 401 ? 'revoked' : r.status === 403 ? 'permission_denied' : r.status === 413 ? 'quota_exceeded' : 'unavailable'), message: j.message || 'HTTP ' + r.status };
       return j;
     };
-    conn.getJson = async (url, keep, whole) => {
+    conn.getJson = async (url, keep, whole, other) => {
       let r;
       try {
-        r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: keep ? 'default' : 'no-store' });
+        r = await fetch(url + (url.includes('?') ? '&' : '?') + inCamp(q, other).slice(1), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
         throw noLine();
       }
@@ -879,6 +914,7 @@ const Store = (() => {
         // pv=2: the server leaves out the list of people when it hasn't changed
         const r = await fetch(U('api/poll') + '&since=' + seq + '&ps=' + pseq + '&pv=2' + (conn.peer ? '&peer=' + encodeURIComponent(conn.peer) : ''), { cache: 'no-store' });
         if (r.status === 401 && conn.accounts) signedOut();
+        if (r.status === 404 && ((await r.json().catch(() => null)) || {}).code === 'not_found') campGone();
         const m = r.ok ? await r.json() : null;
         if (m && typeof m.seq === 'number') {
           ok = true;
@@ -978,10 +1014,10 @@ const Store = (() => {
       }
       return j;
     };
-    conn.getJson = async (url, keep, whole) => {
+    conn.getJson = async (url, keep, whole, other) => {
       let r;
       try {
-        r = await fetch(U(url), { cache: keep ? 'default' : 'no-store' });
+        r = await fetch(inCamp(U(url), other), { cache: keep ? 'default' : 'no-store' });
       } catch (e) {
         throw noLine();
       }
@@ -1097,7 +1133,7 @@ const Store = (() => {
   // Friends connect peer-to-peer (PeerJS) with the room code from the join link.
   // Both sides reuse serverBackend/serverRoom through a "conn" with the same shape.
   const HUB_PATH = /^[a-z]{1,20}\/[A-Za-z0-9_~:@+-][A-Za-z0-9_.~:@+-]{0,119}$/;
-  function makeHub(B) {
+  function makeHub(B, camp) {
     const clients = new Map(); // id -> { send, presence, t }
     let peersT = 0;
     const peersSoon = () => {
@@ -1114,7 +1150,7 @@ const Store = (() => {
       join(id, send, owner) {
         if (clients.size >= 30 && !owner) return false;
         clients.set(id, { send, presence: {}, t: Date.now(), owner: !!owner });
-        send({ t: 'hello', peer: id, owner: !!owner, now: Date.now() });
+        send({ t: 'hello', peer: id, owner: !!owner, now: Date.now(), camp });
         send({ t: 'snap', docs: B.all() });
         peersSoon();
         return true;
@@ -1135,7 +1171,8 @@ const Store = (() => {
           if (!c.owner) {
             const col = p.slice(0, p.indexOf('/'));
             if (!CAMP_COLS.includes(col) && !GLOBAL_COLS.includes(col)) return { code: 'permission_denied' };
-            if (col === 'game' && m.t !== 'upd') return { code: 'permission_denied' };
+            if (col === 'game' && m.t !== 'upd' && !(m.t === 'set' && p === 'game/about')) return { code: 'permission_denied' };
+            if (col === 'campaigns' && (m.t === 'del' || p !== 'campaigns/' + camp)) return { code: 'permission_denied' };
             if (col === 'accounts' && (m.t === 'del' || (m.t === 'set' && B.peek(p)))) return { code: 'permission_denied' };
           }
           // "only if these parts are still what I saw": two people drawing from one deck, or buying the last one
@@ -1182,6 +1219,7 @@ const Store = (() => {
       conn.owner = !!m.owner;
       conn.live = true;
       setClock(m.now);
+      if (conn.onCamp) conn.onCamp(m.camp);
       first();
       if (conn.onHello) conn.onHello(m);
       if (conn.onState) conn.onState(true);
@@ -1863,11 +1901,16 @@ const Store = (() => {
       emit('game');
       if (myPresence.sc !== (S.game.scene || null)) pushPresence({ sc: S.game.scene || null });
     }, err('game'));
+    B.watchDoc('game/about', (d) => {
+      S.about = d ? Object.assign({}, d) : {};
+      emit('about');
+    }, err('about'));
     const col = (path, key, evt, opts) => B.watchCol(path, opts || null, (rows, meta) => {
       S[key] = mapFrom(rows, S[key]);
       markLoaded(key, meta);
       emit(evt);
     }, err(path));
+    col('campaigns', 'camps', 'camps'); // first: who runs this campaign decides what the rest of the page shows
     col('scenes', 'scenes', 'scenes');
     col('tokens', 'tokens', 'tokens');
     col('templates', 'tpls', 'tpls');
@@ -1903,7 +1946,8 @@ const Store = (() => {
     const room = S.room;
     if (!room) return;
     room.onPeers((ch) => {
-      S.peers = (ch.peers || room.peers()).filter((p) => p.sameTab || ((p.presence && p.presence.cp) || 'main') === S.camp);
+      // an online table is one campaign: everyone in the room is at it, whatever their own device had open before
+      S.peers = (ch.peers || room.peers()).filter((p) => p.sameTab || S.p2p || ((p.presence && p.presence.cp) || 'main') === S.camp);
       try {
         relayTick(S.peers);
       } catch (e) {
@@ -2370,6 +2414,8 @@ const Store = (() => {
     patch: (col, id, patch) => W.upd(col + '/' + id, patch),
     swap: (col, id, make) => W.swap(col + '/' + id, make),
     remove: (col, id) => W.del(col + '/' + id),
+    // the campaign's notes for everyone
+    saveAbout: (patch) => (Object.keys(S.about).length ? W.upd('game/about', patch) : W.set('game/about', patch)),
     // the DM's note about something ('' removes it)
     dmNote(key, patch) {
       if (S.dmdocs.has(key)) return W.upd('dm/' + key, patch);
@@ -2545,6 +2591,39 @@ const Store = (() => {
     if (!APP || !l || !ROOM_RE.test(l.code) || joinCodeFromUrl() || LS.get('tt.hosting', false)) return;
     history.replaceState(null, '', location.pathname + (/^\?[^#]*$/.test(l.q || '') ? l.q : '') + '#join=' + l.code);
   }
+  // This device's own campaigns: one that was deleted while it was open goes now, and a link to one that isn't here
+  // must not quietly make an empty table.
+  function hereOnly() {
+    const gone = LS.get('tt.campdel', null);
+    if (typeof gone === 'string' && CAMP_RE.test(gone) && gone !== 'main') dropHere(gone);
+    LS.set('tt.campdel', null);
+    if (S.camp !== 'main' && !(LS.get('tt.campaigns', []) || []).some((c) => c && c.id === S.camp)) S.camp = 'main';
+  }
+  function dropHere(id) {
+    LS.set('tt.campaigns', (LS.get('tt.campaigns', []) || []).filter((c) => c && c.id !== id));
+    ['tt.local.v1', 'tt.room'].forEach((k) => LS.set(k + campSuffix(id), null));
+    const main = LS.get('tt.local.v1', {}) || {};
+    if (main['campaigns/' + id]) {
+      delete main['campaigns/' + id];
+      LS.set('tt.local.v1', main);
+    }
+    try {
+      indexedDB.deleteDatabase('tt.local.maps' + campSuffix(id));
+    } catch (e) { /* no storage */ }
+  }
+  // online tables of friends this device has been at: their campaigns are in the list too
+  const joinedTables = () => (LS.get('tt.joined', []) || []).filter((x) => x && ROOM_RE.test(x.code));
+  function rememberTable() {
+    if (!S.p2p || S.p2p.role !== 'guest' || !S.loaded || S.cold) return;
+    const c = S.camps.get(S.camp) || {};
+    const t = {
+      code: S.p2p.code, camp: S.camp, q: location.search, at: Date.now(), name: Store.campaignName(), desc: String(c.desc || '').slice(0, 300),
+      pic: String(c.pic || '').length < 100 ? c.pic || '' : '', dm: S.peers.filter((p) => p.presence && p.presence.dm === 1 && !p.isMe).map((p) => p.presence.nm).filter(Boolean).join(', '), hero: (S.chars.get(S.myChar) || {}).name || '', role: S.dm ? 'dm' : '',
+    };
+    const old = joinedTables().find((x) => x.code === t.code);
+    if (old && !t.dm) t.dm = old.dm || '';
+    LS.set('tt.joined', [t].concat(joinedTables().filter((x) => x.code !== t.code)).slice(0, 20));
+  }
   async function boot(opts) {
     toastFn = opts.toast || toastFn;
     lastTable();
@@ -2614,12 +2693,23 @@ const Store = (() => {
       // a friend opened a join link: play at the host's table
       const code = joinCodeFromUrl();
       S.p2p = { role: 'guest', code, trouble: null };
+      S.camp = (joinedTables().find((x) => x.code === code) || {}).camp || 'main';
       let conn = null;
       try {
         conn = await peerGuestConn(code, (t) => {
           S.p2p.trouble = t;
           emit('me');
         });
+        // the host says which of its campaigns this is
+        conn.onCamp = (cid) => {
+          if (typeof cid !== 'string' || !CAMP_RE.test(cid) || cid === S.camp) return;
+          S.camp = cid;
+          if (!S.me.pk) return;
+          basePresence();
+          mergeHomebrew();
+          emit('homebrew');
+          emit('me');
+        };
       } catch (e) {
         toastWarn('Online play couldn’t start in this browser. Try another browser, or reload.');
       }
@@ -2640,12 +2730,15 @@ const Store = (() => {
       } else {
         S.p2p = null;
         S.mode = 'local';
+        S.camp = pickCampaign();
+        hereOnly();
         S.backend = campBackend(S.camp);
         S.room = localRoom();
       }
     } else if (!cl && !opts.forceLocal && LS.get('tt.hosting', false)) {
+      hereOnly();
       // this browser hosts the table online: its saved table is the one everyone plays on
-      const hub = makeHub(campBackend(S.camp));
+      const hub = makeHub(campBackend(S.camp), S.camp);
       const conn = loopbackConn(hub);
       S.mode = 'remote';
       S.backend = serverBackend(conn);
@@ -2670,10 +2763,12 @@ const Store = (() => {
       S.backend = remoteBackend(db, S.camp);
       S.room = room;
     } else {
+      hereOnly();
       S.mode = 'local';
       S.backend = campBackend(S.camp);
       S.room = localRoom();
     }
+    tidyAddress();
     let pk = me && me.id;
     if (!pk) {
       pk = LS.get('tt.pk', null);
@@ -2695,16 +2790,16 @@ const Store = (() => {
       color: LS.get('tt.color', null) || colorFor(pk),
       nick: LS.get('tt.nick', null) || (me && me.name) || '',
     };
-    const role = LS.get('tt.role', null);
-    S.dm = !WATCH && (role ? role === 'dm' : S.me.isOwner || S.mode === 'local');
     S.myChar = LS.get('tt.char', null);
     if (S.accountsMode) {
       // nothing from whoever used this device before: the account decides (its profile follows once loaded)
       S.me.nick = S.authUser.name;
       S.me.color = colorFor(pk);
-      S.dm = !!S.authUser.dm && !WATCH;
       S.myChar = null;
     }
+    // what it was last time in this campaign, until the campaign itself is here
+    const was = (LS.get('tt.runs', null) || {})[pk + '|' + S.camp];
+    S.dm = WATCH || was == null ? roleHere() : !!was;
     if (S.server || S.p2p) S.canWrite = true; // everyone at a self-hosted or online table can play
     else if (S.mode === 'remote') {
       let cw = null;
@@ -2721,7 +2816,7 @@ const Store = (() => {
       const c = S.conn;
       if (c && !c.live) (c.pollNow || c.resync || Object)();
     });
-    if (S.dm) setTimeout(() => Act.pruneLog(), 8000);
+    setTimeout(() => S.dm && Act.pruneLog(), 8000);
     if (S.mode === 'remote' && Store.db && S.camp !== 'main' && !S.server && !S.p2p) setTimeout(migrateCampaignHomebrew, 3000);
   }
 
@@ -2799,13 +2894,13 @@ const Store = (() => {
   function signOut() {
     const wiped = Kept.wipe();
     if (S.accountsMode && S.conn) {
-      ['tt.nick', 'tt.char', 'tt.role', 'tt.color', 'tt.srv'].forEach((k) => LS.set(k, null));
+      ['tt.nick', 'tt.char', 'tt.role', 'tt.color', 'tt.srv', 'tt.runs'].forEach((k) => LS.set(k, null));
       LS.set('tt.bye', 1); // until the server has heard it
       return Promise.all([wiped, S.conn.post('api/logout', {}).then(() => LS.set('tt.bye', null)).catch(() => {})]);
     }
     LS.set('tt.acct', null);
     LS.set('tt.pk', uid('p')); // signed out: not the owner of anyone's heroes
-    ['tt.nick', 'tt.char', 'tt.role'].forEach((k) => LS.set(k, null));
+    ['tt.nick', 'tt.char', 'tt.role', 'tt.runs'].forEach((k) => LS.set(k, null));
     return wiped;
   }
   function resetPin(id, pin) {
@@ -2847,12 +2942,8 @@ const Store = (() => {
       LS.set('tt.color', a.color);
       changed = true;
     }
-    if (a.dm != null && !!a.dm !== S.dm && !WATCH) {
-      S.dm = !!a.dm;
-      LS.set('tt.role', S.dm ? 'dm' : 'player');
-      changed = true;
-      if (S.accountsMode && S.loaded && S.conn && S.conn.resync) S.conn.resync();
-    }
+    if (a.dm != null && !WATCH) LS.set('tt.role', a.dm ? 'dm' : 'player');
+    if (applyRole()) changed = true;
     const pl = a.playing && a.playing[S.camp];
     if (pl && pl !== S.myChar && S.chars.has(pl)) {
       S.myChar = pl;
@@ -2866,6 +2957,79 @@ const Store = (() => {
   }
   on('accounts', applyAccount);
   on('loaded', applyAccount);
+
+  /* ---------------------------------------------- who runs a campaign */
+  const campDms = (cid) => {
+    const c = S.camps.get(cid || S.camp);
+    return c && Array.isArray(c.dm) ? c.dm.filter((x) => typeof x === 'string') : [];
+  };
+  // Has this person the DM role at this table, whatever the campaign? (Everyone's homebrew is theirs to tidy, and
+  // campaigns that name nobody are theirs to run.)
+  function tableDm() {
+    if (WATCH) return false;
+    const a = S.me.acct && S.accounts.get(S.me.acct);
+    if (a && a.dm != null) return !!a.dm;
+    if (S.accountsMode) return !!S.authUser.dm;
+    const role = LS.get('tt.role', null);
+    return role ? role === 'dm' : S.me.isOwner || S.mode === 'local';
+  }
+  // The DM of the open campaign: one of the people it names; if it names nobody, whoever has the DM role.
+  function roleHere() {
+    if (WATCH) return false;
+    const dms = campDms();
+    if (S.accountsMode) return dms.length ? dms.includes(S.me.pk) : tableDm();
+    // Elsewhere everyone is trusted and can take the role in People and settings. On this device alone there's nobody
+    // else, and a host may have become somebody else since (signed out, a new account): the names don't bind them.
+    if (S.mode !== 'local' && dms.length && (!S.me.isOwner || dms.some((id) => id === S.me.pk || S.accounts.has(id)))) return dms.includes(S.me.pk);
+    return tableDm();
+  }
+  function applyRole() {
+    if (!S.me.pk) return false;
+    const runs = LS.get('tt.runs', null) || {};
+    const key = S.me.pk + '|' + S.camp;
+    const dm = roleHere();
+    if (campDms().length ? runs[key] !== (dm ? 1 : 0) : key in runs) {
+      if (campDms().length) runs[key] = dm ? 1 : 0;
+      else delete runs[key];
+      LS.set('tt.runs', runs);
+    }
+    if (dm === S.dm) return false;
+    S.dm = dm;
+    // the server sends a DM more than a player: ask for everything again
+    if (S.accountsMode && S.loaded && S.conn && S.conn.resync) S.conn.resync();
+    return true;
+  }
+  let campHere = false; // the open campaign has been in the list
+  on('camps', () => {
+    if (S.camps.has(S.camp)) campHere = true;
+    else if (campHere && !S.server) campGone();
+    if (applyRole()) basePresence();
+    emit('me'); // its name, too
+  });
+  ['loaded', 'game', 'peers', 'camps'].forEach((k) => on(k, () => {
+    clearTimeout(rememberTable.t);
+    rememberTable.t = setTimeout(rememberTable, 1500);
+  }));
+  // the fields of a campaign, whatever they came from
+  const campOf = (c) => {
+    const d = S.camps.get(c.id) || {};
+    return {
+      id: c.id, name: String(d.name || c.name || (c.id === 'main' ? 'Main campaign' : 'Untitled campaign')).slice(0, 60), created: Number(d.created || c.created) || 0,
+      desc: String(d.desc || ''), pic: String(d.pic || ''), by: d.by || '', dm: campDms(c.id), arch: Number(d.arch) || 0,
+    };
+  };
+  // Who plays in a campaign, the dates that are set, and when something last happened there: the same shape the
+  // servers send (campSum in server.js, camp_sum in php/api.php)
+  function sumOf(all) {
+    const sum = { heroes: [], dates: [], last: 0 };
+    all.forEach(([p, d]) => {
+      if (!isObj(d)) return;
+      if (p.startsWith('chars/')) sum.heroes.push({ id: p.slice(6), name: d.name, race: d.race, subrace: d.subrace, cls: d.cls, level: d.level, owner: d.owner, color: d.color, claim: d.claim, portrait: d.portrait });
+      else if (p.startsWith('dates/')) sum.dates.push({ at: d.at, tz: d.tz, rep: d.rep });
+      else if (p.startsWith('log/')) sum.last = Math.max(sum.last, Number(d.ts) || 0);
+    });
+    return sum;
+  }
 
   /* ------------------------------------------------- backup / restore */
   // One file with the whole table: every campaign's documents (map pieces too) plus accounts and homebrew.
@@ -2925,7 +3089,7 @@ const Store = (() => {
         for (const col of CAMP_COLS) (await read(pre + col)).forEach(([id, d]) => (t[col + '/' + id] = d));
       }
       const t = (out.tables.main = out.tables.main || {});
-      for (const col of GLOBAL_COLS.concat(['campaigns'])) (await read(col)).forEach(([id, d]) => (t[col + '/' + id] = d));
+      for (const col of GLOBAL_COLS) (await read(col)).forEach(([id, d]) => (t[col + '/' + id] = d));
       return out;
     }
     // this device's storage (solo, or hosting from the GitHub link)
@@ -2979,9 +3143,9 @@ const Store = (() => {
         if (!CAMP_RE.test(cid)) continue;
         const pre = cid === 'main' ? '' : 'camp/' + cid + '/';
         const docs = Object.entries(b.tables[cid] || {}).filter(([p, d]) => okPath(p) && isObj(d));
-        for (let i = 0; i < docs.length; i += 20) await Promise.all(docs.slice(i, i + 20).map(([p, d]) => Store.db.doc((isGlobalPath(p) || p.startsWith('campaigns/') ? '' : pre) + p).set(d)));
+        for (let i = 0; i < docs.length; i += 20) await Promise.all(docs.slice(i, i + 20).map(([p, d]) => Store.db.doc((isGlobalPath(p) ? '' : pre) + p).set(d)));
       }
-      for (const c of camps) if (c.id !== 'main') await Store.db.doc('campaigns/' + c.id).set({ name: String(c.name || 'Campaign').slice(0, 60), created: Date.now() });
+      for (const c of camps) if (c.id !== 'main' && !(b.tables.main || {})['campaigns/' + c.id]) await Store.db.doc('campaigns/' + c.id).set({ name: String(c.name || 'Campaign').slice(0, 60), created: Date.now() });
       return true;
     }
     const reg = LS.get('tt.campaigns', []) || [];
@@ -3086,6 +3250,8 @@ const Store = (() => {
     (Array.isArray(ch.inv) ? ch.inv : []).forEach((it) => it && it.hb && it.eq && out.push('hb-' + it.hb));
     return [...new Set(out)];
   }
+  // the ids of all the homebrew a hero has, things in the bag too
+  const hbOf = (ch) => [...new Set(hbRefs(ch).map((r) => r.slice(3)).concat((Array.isArray(ch.inv) ? ch.inv : []).map((it) => it && it.hb).filter((x) => typeof x === 'string')))];
   const missingHb = (ch) => hbRefs(ch).filter((r) => !S.hb.has(r.slice(3)));
   function readSnap(ch) {
     if (typeof ch.snap !== 'string' || !ch.snap) return null;
@@ -3195,12 +3361,14 @@ const Store = (() => {
       pushPresence({ col: c });
       emit('me');
     },
-    // campaigns: kept on this device (solo / hosting), on the self-hosted server, or in the shared claude.ai db
+    hbOf,
+    // campaigns: kept on this device (solo / hosting), on the self-hosted server, or in the shared claude.ai db.
+    // What each is about is in campaigns/<id>, which every page hears live; this is the list of the ones that exist.
     async campaigns() {
+      if (S.p2p && S.p2p.role === 'guest') return [campOf({ id: S.camp, name: Store.campaignName() })];
       let list = [];
       try {
-        if (S.p2p && S.p2p.role === 'guest') list = [];
-        else if (S.server && S.conn) {
+        if (S.server && S.conn) {
           const known = lastServer();
           try {
             list = (await S.conn.getJson('api/campaigns')).campaigns || [];
@@ -3210,49 +3378,150 @@ const Store = (() => {
             const here = await Kept.tables();
             list = ((known && known.camps) || []).filter((c) => c && here.includes(serverTable(S.authUser, c.id)));
           }
-        }
-        else if (S.mode === 'remote' && Store.db) {
-          const snap = await Store.db.collection('campaigns').get();
-          list = snap.docs.filter((d) => d.exists !== false).map((d) => Object.assign({ id: d.id }, d.data()));
+        } else if (S.mode === 'remote' && Store.db) {
+          list = [...S.camps.values()];
+          if (!list.length) list = (await Store.db.collection('campaigns').get()).docs.filter((d) => d.exists !== false).map((d) => Object.assign({ id: d.id }, d.data()));
         } else list = LS.get('tt.campaigns', []);
       } catch (e) {
         list = [];
       }
-      list = (Array.isArray(list) ? list : []).filter((c) => c && CAMP_RE.test(c.id)).map((c) => ({ id: c.id, name: String(c.name || 'Untitled campaign').slice(0, 60), created: c.created || 0 }));
-      if (!list.some((c) => c.id === 'main')) list.unshift({ id: 'main', name: 'Main campaign', created: 0 });
+      list = (Array.isArray(list) ? list : []).filter((c) => c && CAMP_RE.test(c.id)).map(campOf).sort((a, b) => a.created - b.created);
+      const main = list.find((c) => c.id === 'main') || campOf({ id: 'main' });
+      list = [main].concat(list.filter((c) => c !== main));
       const cur = list.find((c) => c.id === S.camp);
       if (cur) S.campName = cur.name;
       return list;
     },
-    async createCampaign(name) {
-      name = String(name || '').trim().slice(0, 60);
-      if (!name) return null;
-      if (S.server && S.conn) return (await S.conn.post('api/campaigns', { name })).id;
-      const id = 'c' + uid('').slice(-10).toLowerCase();
-      if (S.mode === 'remote' && Store.db) {
-        await Store.db.doc('campaigns/' + id).set({ name, created: Date.now() });
-        return id;
+    // who plays in the other campaigns, their dates and when something last happened: { <id>: { heroes, dates, last } }
+    async campaignSums() {
+      if (S.p2p && S.p2p.role === 'guest') return {};
+      if (S.server && S.conn) {
+        if (S.cold) return {};
+        const r = await S.conn.getJson('api/campaigns?sum=1');
+        S.invite = typeof r.invite === 'string' ? r.invite : '';
+        return r.sums || {};
       }
-      const list = LS.get('tt.campaigns', []);
-      list.push({ id, name, created: Date.now() });
-      LS.set('tt.campaigns', list);
+      const out = {};
+      const ids = (await Store.campaigns()).map((c) => c.id).filter((id) => id !== S.camp);
+      if (S.mode === 'remote' && Store.db && !S.p2p) {
+        await Promise.all(ids.map(async (id) => {
+          const pre = id === 'main' ? '' : 'camp/' + id + '/';
+          const read = (q, col) => q.get().then((s) => s.docs.filter((d) => d.exists !== false).map((d) => [col + '/' + d.id, d.data()]));
+          const parts = await Promise.all([read(Store.db.collection(pre + 'chars'), 'chars'), read(Store.db.collection(pre + 'dates'), 'dates'), read(Store.db.collection(pre + 'log').orderBy('ts', 'desc').limit(1), 'log')]).catch(() => []);
+          out[id] = sumOf([].concat(...parts));
+        }));
+      } else ids.forEach((id) => (out[id] = sumOf(Object.entries(LS.get('tt.local.v1' + campSuffix(id), {}) || {}))));
+      return out;
+    },
+    // the same for the open one, as it is right now
+    campaignSumHere: () => sumOf([].concat(...[['chars', S.chars], ['dates', S.dates]].map(([c, m]) => [...m.values()].map((d) => [c + '/' + d.id, d]))).concat(S.log.map((d) => ['log/' + d.id, d]))),
+    // while a friend's online table is open: the campaigns kept on this device, if there is anything in them
+    deviceCampaigns() {
+      if (!S.p2p || S.p2p.role !== 'guest') return [];
+      const main = LS.get('tt.local.v1', {}) || {};
+      const reg = (LS.get('tt.campaigns', []) || []).filter((c) => c && CAMP_RE.test(c.id));
+      return (reg.some((c) => c.id === 'main') ? reg : [{ id: 'main', name: 'Main campaign' }].concat(reg)).map((c) => {
+        const docs = c.id === 'main' ? main : LS.get('tt.local.v1' + campSuffix(c.id), {}) || {};
+        const d = main['campaigns/' + c.id] || {};
+        const text = (v, max) => String(v || '').slice(0, max);
+        return Object.assign({ id: c.id, name: text(d.name || c.name || 'Campaign', 60), created: Number(d.created || c.created) || 0, desc: text(d.desc, 2000), pic: text(d.pic, 61000), dm: [], arch: Number(d.arch) || 0 },
+          { sum: sumOf(Object.entries(docs)), used: c.id !== 'main' || Object.keys(docs).some((k) => /^(chars|scenes|encounters|journal)\//.test(k)) });
+      }).filter((c) => c.used);
+    },
+    campOf, // one of that list, with whatever changed since
+    campaignInfo: (id) => campOf({ id: id || S.camp, name: !id || id === S.camp ? S.game.cname || S.campName : '' }),
+    tableDm,
+    // someone's hero, as it is in another campaign
+    async heroIn(cid, id) {
+      const p = 'chars/' + id;
+      if (cid === S.camp) return S.chars.get(id) || null;
+      if (S.server && S.conn) return ((await S.conn.getJson('api/doc?p=' + encodeURIComponent(p), false, false, cid)) || {}).d || null;
+      if (S.mode === 'remote' && Store.db && !S.p2p) {
+        const s = await Store.db.doc((cid === 'main' ? '' : 'camp/' + cid + '/') + p).get();
+        return s.exists ? s.data() : null;
+      }
+      return (LS.get('tt.local.v1' + campSuffix(cid), {}) || {})[p] || null;
+    },
+    // info: { name, desc, pic }. Whoever starts a campaign runs it.
+    async createCampaign(info) {
+      const name = String((info && info.name) || '').trim().slice(0, 60);
+      if (!name) return null;
+      const doc = { name, desc: String(info.desc || '').trim().slice(0, 2000), pic: String(info.pic || ''), by: S.me.pk, dm: [S.me.pk], created: Date.now() };
+      if (S.server && S.conn) return (await S.conn.post('api/campaigns', doc)).id;
+      const id = 'c' + uid('').slice(-10).toLowerCase();
+      if ((await W.set('campaigns/' + id, doc)) === false) throw new Error('not saved');
+      if (S.mode === 'remote' && !S.p2p) return id;
+      LS.set('tt.campaigns', (LS.get('tt.campaigns', []) || []).concat([{ id, name, created: doc.created }]));
       return id;
     },
     async renameCampaign(id, name) {
       name = String(name || '').trim().slice(0, 60);
       if (!name) return;
       if (S.server && S.conn) await S.conn.post('api/campaigns', { id, name });
-      else if (S.mode === 'remote' && Store.db) await Store.db.doc('campaigns/' + id).set({ name, created: Date.now() });
       else {
-        const list = LS.get('tt.campaigns', []).filter((c) => c.id !== id);
-        list.push({ id, name, created: Date.now() });
-        LS.set('tt.campaigns', list);
+        const c = S.camps.get(id);
+        if ((await (c ? W.upd('campaigns/' + id, { name }) : W.set('campaigns/' + id, { name, created: Date.now() }))) === false) throw new Error('not saved');
+        if (S.mode !== 'remote' || S.p2p) {
+          const list = LS.get('tt.campaigns', []) || [];
+          const old = list.find((x) => x && x.id === id);
+          if (old) old.name = name;
+          else list.push({ id, name, created: Date.now() });
+          LS.set('tt.campaigns', list);
+        }
       }
       if (id === S.camp) {
         S.campName = name;
-        if (S.canWrite) setGame({ cname: name }); // so everyone at the table sees it
+        if (S.dm && S.canWrite && S.game.cname !== name) setGame({ cname: name }); // so everyone at the table sees it
         emit('me');
       }
+    },
+    // what it's about: desc, pic, dm (who runs it), arch (put away)
+    async saveCampaign(id, patch) {
+      const ok = await (S.camps.has(id) ? W.upd('campaigns/' + id, patch) : W.set('campaigns/' + id, S.server ? patch : Object.assign({ name: campOf({ id, name: id === S.camp ? S.campName : '' }).name, created: Date.now() }, patch)));
+      if (ok === false) throw new Error('not saved');
+    },
+    async deleteCampaign(id) {
+      if (id === 'main' || !CAMP_RE.test(id)) return;
+      const open = id === S.camp;
+      if (open) campLeft = true; // no "it was deleted" to the one who does it
+      LS.set('tt.enc:' + id, null);
+      try {
+        if (S.server && S.conn) await S.conn.post('api/campaigns', { id, del: 1 });
+        else if (S.mode === 'remote' && Store.db && !S.p2p) {
+          for (const col of CAMP_COLS) {
+            const docs = (await Store.db.collection('camp/' + id + '/' + col).get()).docs;
+            for (let i = 0; i < docs.length; i += 20) await Promise.all(docs.slice(i, i + 20).map((d) => Store.db.doc('camp/' + id + '/' + col + '/' + d.id).delete()));
+          }
+          await W.del('campaigns/' + id);
+        } else if (open) LS.set('tt.campdel', id); // while it's open its page would write it again: it goes when the next one opens
+        else {
+          await W.del('campaigns/' + id);
+          dropHere(id);
+          // another tab that has it open moves on
+          const bc = new BroadcastChannel('tt.local.db' + campSuffix(id));
+          bc.postMessage({ t: 'reload' });
+          bc.close();
+        }
+      } catch (e) {
+        campLeft = false;
+        throw e;
+      }
+      if (open) Store.switchCampaign('main');
+    },
+    // online tables of friends (this device remembers the links)
+    joinedTables,
+    forgetTable: (code) => LS.set('tt.joined', joinedTables().filter((x) => x.code !== code)),
+    openTable(code, q) {
+      LS.set('tt.lastJoin', { code, q: q || '' });
+      location.href = location.pathname + (/^\?[^#]*$/.test(q || '') ? q : '') + '#join=' + code;
+      setTimeout(() => location.reload(), 50);
+    },
+    // this person is in the open campaign (it's in their own list from now on), or leaves it
+    enterCampaign(on) {
+      const a = S.me.acct && S.accounts.get(S.me.acct);
+      if (!a || S.readOnly || !S.loaded) return;
+      const had = isObj(a.playing) ? a.playing[S.camp] : undefined;
+      if (on ? had == null : had !== null) saveToAccount({ playing: { [S.camp]: on ? S.myChar || '' : null } });
     },
     switchCampaign(id) {
       if (!CAMP_RE.test(id)) return;
@@ -3260,10 +3529,11 @@ const Store = (() => {
       const u = new URL(location.href);
       u.searchParams.delete('c');
       u.hash = '';
+      LS.set('tt.lastJoin', null); // from a friend's online table to one of your own
       location.href = u.toString();
       setTimeout(() => location.reload(), 50);
     },
-    campaignName: () => S.game.cname || S.campName || (S.camp === 'main' ? 'Main campaign' : 'Campaign'),
+    campaignName: () => (S.camps.get(S.camp) || {}).name || S.game.cname || S.campName || (S.camp === 'main' ? 'Main campaign' : 'Campaign'),
     // online play (GitHub Pages and other plain hosting): start or stop hosting this table
     startHosting() {
       LS.set('tt.hosting', true);
@@ -3291,13 +3561,18 @@ const Store = (() => {
       location.hash = '';
       location.reload();
     },
-    // keeps ?broker=… so friends use the same lobby as the host
-    inviteLink: () => (S.p2p ? location.origin + location.pathname + location.search + '#join=' + S.p2p.code : ''),
+    // The one link to send: an online table's own (it keeps ?broker=… so friends use the same lobby as the host), or at a
+    // server the address with this campaign in it. With accounts it also says "invited", so making an account comes first.
+    inviteLink: () => (S.p2p ? location.origin + location.pathname + location.search + '#join=' + S.p2p.code
+      : S.server ? location.origin + location.pathname + '?c=' + S.camp + (S.accountsMode ? '#invite' + (S.invite ? '=' + encodeURIComponent(S.invite) : '') : '') : ''),
     setRole(dm) {
-      if (S.accountsMode) return; // the table owner decides who is a DM
+      if (S.accountsMode) return; // the table owner and the campaign decide who is a DM
       S.dm = !!dm;
       LS.set('tt.role', dm ? 'dm' : 'player');
       saveToAccount({ dm: dm ? 1 : 0 });
+      // a campaign that names who runs it hears it too
+      const dms = campDms();
+      if (dms.length && !S.readOnly && !!dm !== dms.includes(S.me.pk)) W.upd('campaigns/' + S.camp, { dm: dm ? dms.concat([S.me.pk]) : dms.filter((x) => x !== S.me.pk) });
       pushPresence({ dm: dm ? 1 : 0 });
       emit('me');
     },

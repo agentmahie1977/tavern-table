@@ -1558,6 +1558,64 @@ const Core = (() => {
     return { thresholds: th, count, xp, mult, adjusted, level, label, perPlayer: party.length ? Math.floor(xp / party.length) : 0 };
   }
 
+  // Does this monster suit the party: one alone isn't far too much, and eight of them aren't nothing.
+  function fitsParty(party, xp) {
+    if (!party.length) return true;
+    const one = encounter(party, [{ xp, count: 1 }]);
+    return one.adjusted <= one.thresholds[3] * 1.25 && encounter(party, [{ xp, count: 8 }]).adjusted >= one.thresholds[1];
+  }
+  // A fight as hard as wanted (0 easy … 3 deadly) out of these monsters ({ i, xp, type, sub }).
+  // shape: 'one' strong enemy, 'lead' a leader with helpers, 'group' 2–6 of a kind, 'many' 7–12 of a kind, '' any of those.
+  // Gives [{ i, n }]: exactly that hard where the numbers allow it, else (slack) close to it; null when nothing is.
+  function fillEncounter(party, monsters, want, shape, slack) {
+    const pool = monsters.filter((m) => m && m.xp > 0);
+    if (!party.length || !pool.length) return null;
+    const th = encounter(party, []).thresholds;
+    const lo = th[want] / (slack || 1);
+    const hi = (want < 3 ? th[want + 1] - 1 : Math.round(th[3] * 1.3)) * (slack || 1);
+    const pick = (l) => l[rollDie(l.length) - 1];
+    const worth = (...g) => encounter(party, g.map(([m, count]) => ({ xp: m.xp, count }))).adjusted;
+    const right = (v) => v >= lo && v <= hi;
+    const kind = (from, to) => {
+      const out = [];
+      pool.forEach((m) => {
+        const ns = [];
+        for (let n = from; n <= to; n++) if (right(worth([m, n]))) ns.push(n);
+        if (ns.length) out.push([m, ns]);
+      });
+      if (!out.length) return null;
+      const [m, ns] = pick(out);
+      return [{ i: m.i, n: pick(ns) }];
+    };
+    // helpers are of the leader's own kind (goblinoids with goblinoids, devils with devils) and clearly weaker
+    const lead = () => {
+      let bosses = pool.filter((m) => worth([m, 1]) >= lo * 0.2 && worth([m, 1]) <= hi * 0.75);
+      while (bosses.length) {
+        const b = pick(bosses);
+        const out = [];
+        pool.forEach((m) => {
+          if (m.type !== b.type || (m.sub || '') !== (b.sub || '') || m.xp * 2 > b.xp || m.xp * 25 < b.xp) return;
+          for (let n = 2; n <= 6; n++) if (right(worth([b, 1], [m, n]))) out.push([m, n]);
+        });
+        if (out.length) {
+          const [m, n] = pick(out);
+          return [{ i: b.i, n: 1 }, { i: m.i, n }];
+        }
+        bosses = bosses.filter((x) => x !== b);
+      }
+      return null;
+    };
+    const ways = { one: () => kind(1, 1), lead, group: () => kind(2, 6), many: () => kind(7, 12) };
+    let left = shape ? [shape].filter((k) => ways[k]) : ['lead', 'lead', 'group', 'group', 'one', 'many'];
+    while (left.length) {
+      const k = pick(left);
+      const got = ways[k]();
+      if (got) return got;
+      left = left.filter((x) => x !== k);
+    }
+    return slack ? null : fillEncounter(party, monsters, want, shape, 1.4);
+  }
+
   function crLabel(cr) {
     if (cr === 0.125) return '1/8';
     if (cr === 0.25) return '1/4';
@@ -2850,6 +2908,29 @@ const Core = (() => {
     }
     return t + GAME_STAYS > now ? t : 0;
   }
+  /* ------------------------------------------------- invite links */
+  // What someone pasted (a link, the code alone, or a whole message with a link in it): the online table of a friend
+  // { join, q }, a campaign at this very address { camp }, or a table somewhere else { url }. here: this page's address.
+  function inviteFrom(text, here) {
+    const t = String(text || '').trim();
+    if (/^tt-[a-z0-9]{8,40}$/i.test(t)) return { join: t.toLowerCase(), q: '' };
+    const m = /https?:\/\/[^\s<>"'`]+/i.exec(t);
+    let u;
+    let h;
+    try {
+      u = new URL(m[0].replace(/[.,;:!?)\]]+$/, ''));
+      h = new URL(here);
+    } catch (e) {
+      return null;
+    }
+    const page = (x) => x.origin + x.pathname.replace(/index\.html$/, '').replace(/\/+$/, '');
+    const same = page(u) === page(h);
+    const j = /^#(?:.*&)?join=(tt-[a-z0-9]{8,40})(?:&|$)/i.exec(u.hash);
+    if (j && same) return { join: j[1].toLowerCase(), q: u.search };
+    const c = u.searchParams.get('c');
+    if (same && /^[a-z0-9-]{1,40}$/.test(c || '')) return { camp: c };
+    return same && !j ? null : { url: u.href };
+  }
   // a calendar file for phones and computers, with a reminder an hour before
   function icsEvent(o) {
     const z = (n, l) => String(n).padStart(l || 2, '0');
@@ -2885,7 +2966,7 @@ const Core = (() => {
     ABILS, ABIL_NAME, ABIL_SHORT, SIZE_CELLS, STANDARD_ARRAY, POINT_COST, XP_THRESH, MINUS,
     clamp, abMod, fmtMod, exprMod, rollDie, trimNum, parseDice, termsToExpr, roll, d20Expr, critExpr, avgExpr, maxExpr, cleanExpr,
     proficiencyBonus, racialBonus, raceTotal, asiPoints, pointBuyCost, weaponProficient, racialSkills, backgroundSkills,
-    expertiseSlots, derive, encounter, encounterMultiplier, crLabel, inTemplate, templateCorners, templateBBox,
+    expertiseSlots, derive, encounter, encounterMultiplier, fitsParty, fillEncounter, crLabel, inTemplate, templateCorners, templateBBox,
     templateCells, tokenCells, cellsHit, distanceFt, edgePoint, CONE_HALF,
     EFFECT_TYPES, ATTACK_FILTERS, DAMAGE_TYPES, featEffects, describeEffect, cleanDmg,
     RESETS, RESET_LABEL, cleanRegain, restRecovery, STYLES, LIFE_SPELLS, SRD_USE, optionCount, expandOptions, SCHOOLS, SIZES, SHAPES, CR_LIST, CR_XP, scaleExpr, featureLevels, homebrewClass, spellFromHomebrew, monsterFromHomebrew, crValue,
@@ -2893,7 +2974,7 @@ const Core = (() => {
     bookPrompt, bookSample, parseBookAnswer, bookEntry, bookKindOf, bookLists, itemMechanics, itemSpells, priceCp, slug,
     atLevel, calc, dieAt, withDie, growText, advText, classParts, castTypeOf, multiclassNeeds, subCasting, raceFromHomebrew, backgroundFromHomebrew, raceTraitIds, cleanTable, SENSES, MOVES,
     tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
-    zoneShift, daysOn, nextGame, gameStep, icsEvent, GAME_STAYS,
+    zoneShift, daysOn, nextGame, gameStep, icsEvent, GAME_STAYS, inviteFrom,
     _setRng: (f) => { rng = f; },
   };
 })();
