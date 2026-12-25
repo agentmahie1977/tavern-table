@@ -88,6 +88,19 @@ module.exports = async function campTests({ go, snap, check, D, P, dana, pip }) 
   check('campaigns: and its pages hear it is', r.status === 404 && r.j.code === 'not_found', r.j);
   check('campaigns: deleting it twice is no harm', (await camp(D, { id, del: 1 })).status === 404);
 
+  // a table that was at home so far and comes in with a backup: its campaigns name a DM who has no account here
+  r = await go('POST', '/api/restore', { cookie: D, body: { campaigns: [{ id: 'cfromhome', name: 'From home' }], tables: { main: { 'campaigns/cfromhome': { name: 'From home', dm: ['p-olddevice'], created: 5 } }, cfromhome: { 'scenes/s1': { name: 'Old map' }, 'encounters/e1': { name: 'Old fight', mons: [] } } } } });
+  check('campaigns: one from another table comes in', r.status === 200, [r.status, r.j]);
+  check('campaigns: whoever is a DM here runs it', ((await snap(D, 'cfromhome'))['encounters/e1'] || {}).name === 'Old fight');
+  await yes('and draws a map in it', w(D, 'cfromhome', 'set', 'scenes/s2', { name: 'New map' }));
+  await yes('and plays music in it', w(D, 'cfromhome', 'set', 'music/m1', { name: 'Rain', syn: 'rain', play: { on: 1, at: 5 } }));
+  await no('a player stops that', w(P, 'cfromhome', 'upd', 'music/m1', { play: { on: 0 } }));
+  check('campaigns: a player sees no secrets of it', !(await snap(P, 'cfromhome'))['encounters/e1']);
+  await yes('it gets a DM who is here', w(D, 'cfromhome', 'upd', 'campaigns/cfromhome', { dm: [pip] }));
+  await yes('who then runs the music', w(P, 'cfromhome', 'upd', 'music/m1', { play: { on: 0 } }));
+  await no('and nobody else', w(D, 'cfromhome', 'upd', 'music/m1', { play: { on: 1 } }));
+  await camp(D, { id: 'cfromhome', del: 1 });
+
   // a player can't fill the server with them; the owner tidies up
   const many = [];
   for (let i = 0; i < 10; i++) many.push((await camp(P, { name: 'No. ' + i })).j.id);

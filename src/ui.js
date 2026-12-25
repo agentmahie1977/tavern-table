@@ -2934,7 +2934,7 @@ const UI = (() => {
           <div class="card"><div class="card-title"><h3>You</h3>${S.me.isOwner ? html`<span class="badge brass">Table owner</span>` : ''}</div>
           <label class="field"><span>Your name at the table</span><input type="text" id="pNick" value="${S.me.nick}" maxlength="40" placeholder="What friends call you" autocomplete="off"></label>
           <div class="field"><span>Your color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="pcol" data-c="${col}" aria-pressed="${S.me.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
-          ${S.accountsMode ? html`<div class="field"><span>Role</span><p class="prose" style="margin:0">${S.dm ? 'Dungeon Master' : 'Player'} <span class="small muted">· in this campaign${S.dm ? '' : '. Its DM can make you a DM too, on the campaign’s page'}</span></p></div>` : html`<div class="field"><span>Role on this device</span><div class="seg"><button type="button" data-act="role" data-r="player" aria-pressed="${!S.dm}">Player</button><button type="button" data-act="role" data-r="dm" aria-pressed="${S.dm}">Dungeon Master</button></div></div>`}
+          ${S.accountsMode || Store.visiting() ? html`<div class="field"><span>Role</span><p class="prose" style="margin:0">${S.dm ? 'Dungeon Master' : 'Player'} <span class="small muted">· in this campaign${S.dm ? '' : '. Its DM can make you a DM too, on the campaign’s page'}</span></p></div>` : html`<div class="field"><span>Role on this device</span><div class="seg"><button type="button" data-act="role" data-r="player" aria-pressed="${!S.dm}">Player</button><button type="button" data-act="role" data-r="dm" aria-pressed="${S.dm}">Dungeon Master</button></div></div>`}
           ${mine.length ? html`<label class="field"><span>Playing as</span><select id="pChar"><option value="">Nobody yet</option>${mine.map((c) => html`<option value="${c.id}" ${S.myChar === c.id ? 'selected' : ''}>${c.name}</option>`)}</select></label>` : ''}
           <button type="button" class="chip" data-act="names" aria-pressed="${!!showNames}">${showNames ? 'Token names always shown' : 'Token names on hover'}</button></div>
           <div class="card"><div class="card-title"><h3>This device</h3></div><div class="field"><span>Look</span><div class="seg">${[['dark', 'Dark'], ['light', 'Light'], ['auto', 'As my device']].map(([k, l]) => html`<button type="button" data-act="theme" data-v="${k}" aria-pressed="${theme() === k}">${l}</button>`)}</div></div>
@@ -2955,10 +2955,15 @@ const UI = (() => {
         if (App.act(a) || inviteAct(a)) return;
         if (a === 'pcol') return Store.setColor(b.dataset.c);
         if (a === 'role') {
-          Store.setRole(b.dataset.r === 'dm');
-          renderTabs();
-          if (!S.dm && (tab === 'encounter' || sideTab === 'encounter')) show('heroes');
-          return;
+          const dm = b.dataset.r === 'dm';
+          const take = () => {
+            Store.setRole(dm);
+            renderTabs();
+            if (!S.dm && (tab === 'encounter' || sideTab === 'encounter')) show('heroes');
+          };
+          // a table that only a password keeps: nobody becomes a second DM by a slip of the finger
+          const now = dm && !S.dm && !S.me.isOwner ? [...new Set(S.peers.filter((p) => !p.isMe && p.presence && p.presence.dm === 1 && p.presence.pk !== S.me.pk).map((p) => p.presence.nm || 'Someone'))] : [];
+          return now.length ? confirmSheet('Be a DM here too?', `${now.join(' and ')} ${now.length > 1 ? 'are' : 'is'} the DM now. A DM sees everything that’s hidden and controls the music, the maps and the monsters.`, 'Be a DM', take, false) : take();
         }
         if (a === 'names') {
           showNames = !showNames;

@@ -239,6 +239,25 @@ const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name
     }
     await until(ann, () => new Set(Store.S.peers.map((p) => p.presence && p.presence.pk).filter(Boolean)).size === 3);
   });
+  await step('claude.ai: the page’s owner is the DM, whatever a friend’s own device says, and the music is the DM’s', async () => {
+    await bob.evaluate(() => {
+      Store.LS.set('tt.role', 'dm'); // what he is at his own table
+      window.old = 1;
+      location.reload();
+    });
+    await until(bob, () => typeof Store !== 'undefined' && Store.S.loaded && !!Store.Data.rules && !window.old);
+    const look = (p) => p.evaluate(() => {
+      UI.kit.openPeople();
+      const role = !!document.querySelector('.sheet [data-act=role]');
+      const says = /Its DM can make you a DM too/.test(document.querySelector('.sheet').textContent);
+      UI.kit.Sheet.close(true);
+      UI.kit.show('tools');
+      document.querySelector('.tool-tab[data-t=music]').click();
+      return [Store.S.dm, role, says, !!document.querySelector('[data-act=mu-mute]'), !!document.querySelector('[data-act=mu-add], [data-act=mu-play], [data-act=mu-amb]')].map(Number).join('');
+    });
+    const r = [await look(ann), await look(bob), await look(cat)].join();
+    if (r !== '11011,00110,00110') throw new Error('DM, a switch, how to become one, own volume, buttons: ' + r);
+  });
   await step('claude.ai: cards, shops and music work there too', async () => {
     await ann.evaluate(() => {
       Store.Act.put('decks', 'd1', { name: 'Cards', cards: [{ id: 'a', n: 'A' }, { id: 'b', n: 'B' }], left: ['a', 'b'], disc: [], open: 1, vis: 'all' });

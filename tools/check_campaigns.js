@@ -39,7 +39,8 @@ const step = async (name, fn) => {
     const v = await fn();
     results.push(['ok', name, v === undefined ? '' : JSON.stringify(v).slice(0, 160)]);
   } catch (e) {
-    results.push(['FAIL', name, String(e.message || e).split('\n').slice(0, 3).join(' ').slice(0, 330)]);
+    const line = (String(e.stack).match(/check_campaigns\.js:(\d+)/g) || []).map((x) => x.split(':')[1]).slice(0, 2).join(', called from ');
+    results.push(['FAIL', name, `line ${line}: ` + String(e.message || e).split('\n').slice(0, 3).join(' ').slice(0, 330)]);
     if (SHOTS) for (const p of pages) await p.screenshot({ path: path.join(SHOTS, `camp-fail-${results.length}-${p.label}.png`) }).catch(() => {});
     for (const p of pages) await p.evaluate(() => UI.kit.Sheet.cur && UI.kit.Sheet.close(true)).catch(() => {});
   }
@@ -512,6 +513,100 @@ async function online() {
     expect(/disconnected/.test(await host.textContent('.sheet')), 'no question');
     await host.click('.sheet [data-close] >> nth=0');
     expect(await host.evaluate(() => Store.S.camp !== 'main'), 'it switched');
+  });
+
+  // who may do what with the music: `tries` is every change a page could send, whatever its buttons say
+  const musicTab = async (p) => {
+    await p.evaluate(() => {
+      Camps.close();
+      UI.kit.Sheet.cur && UI.kit.Sheet.close(true);
+      UI.kit.show('tools');
+    });
+    await p.click('.tool-tab[data-t=music]');
+    await p.waitForSelector('#muVol');
+  };
+  const buttons = (p) => p.$$eval('[data-act^=mu-]', (l) => [...new Set(l.map((b) => b.dataset.act))].join());
+  const tries = (p) => p.evaluate(async () => {
+    const A = Store.Act;
+    const ok = async (x) => (await x) !== false;
+    const r = [];
+    if (await ok(A.patch('music', 'rain', { play: { on: 0, at: 0, pos: 0 } }))) r.push('stop');
+    if (await ok(A.patch('music', 'rain', { vol: 1 }))) r.push('louder');
+    if (await ok(A.setGame({ pl: { x1: { mode: 'shuffle', seen: [] } } }))) r.push('playlist');
+    if (await ok(Store.saveCampaign(Store.S.camp, { dm: [Store.S.me.pk] }).catch(() => false))) r.push('be the DM');
+    return r.join();
+  });
+  const rain = (p) => p.evaluate(() => {
+    const m = Store.S.music.get('rain');
+    return m && [m.play.on, m.vol].join();
+  });
+  const meet = async (p, to) => {
+    await p.goto('about:blank');
+    await p.goto(to);
+    await live(p);
+    if (await p.waitForSelector('#nickFirst', { timeout: 800 }).catch(() => null)) await p.keyboard.press('Escape');
+    await until(p, () => !Store.S.offline && Store.S.peers.some((x) => !x.isMe) && Store.S.music.has('rain'));
+  };
+  const bob = await person('bob', 1280, 860);
+  await step('a campaign that names no DM: a friend who is a DM at their own table is a player here', async () => {
+    await list(host);
+    await host.click(card('Main campaign') + ' [data-act=play]');
+    await reloads(host, () => host.click('.sheet [data-act=ok]'));
+    await until(host, () => Store.S.camp === 'main' && Store.S.p2p && Store.S.p2p.status === 'online', null, 15000);
+    await host.evaluate(() => Store.Act.put('music', 'rain', { name: 'Rain', syn: 'rain', vol: 0.5, loop: 1, play: { on: 1, at: Store.now(), pos: 0 } }));
+    link = await host.evaluate(() => Store.inviteLink());
+    await bob.goto(base);
+    await live(bob);
+    await bob.evaluate(() => Store.createAccount('Bob', '1234'));
+    await reloads(bob, () => bob.evaluate(() => location.reload()));
+    await until(bob, () => Store.S.dm && Store.S.me.acct && Store.LS.get('tt.role') === 'dm');
+    await meet(bob, link);
+    expect(await bob.evaluate(() => !Store.S.dm && !document.querySelector('.side-tab[data-tab=encounter]')), 'he is the DM');
+    await bob.evaluate(() => UI.kit.openPeople());
+    const t = await bob.textContent('.sheet');
+    expect(!(await bob.$('.sheet [data-act=role]')) && /Role\s*Player/.test(t) && /Its DM can make you a DM too/.test(t), t.slice(0, 300));
+  });
+  await step('the music is the DM’s: a friend hears it and sets how loud it is here, and the host’s page refuses the rest', async () => {
+    await musicTab(bob);
+    expect((await buttons(bob)) === 'mu-mute' && /Only the DM controls the music/.test(await bob.textContent('.my-vol + .hint')), await buttons(bob));
+    const r = await tries(bob);
+    expect(r === '' && (await rain(host)) === '1,0.5', `went through: ${r}; ${await rain(host)}`);
+    await until(bob, () => Store.S.music.get('rain').play.on === 1 && !Store.S.dm);
+    await shot(bob, 'music-player');
+  });
+  await step('made a DM on the campaign’s page he runs the music, until he is a player again', async () => {
+    await list(host);
+    await host.click(card('Main campaign') + ' [data-act=page] >> nth=0');
+    await page(host);
+    await host.click('.o-players .row:has-text("Bob") [data-act=dm-on]');
+    await host.click('.sheet [data-act=ok]');
+    await until(bob, () => Store.S.dm && !!document.querySelector('[data-act=mu-add]'));
+    await bob.click('#npBox [data-act=mu-play]');
+    await until(host, () => !Store.S.music.get('rain').play.on);
+    await reloads(bob, () => bob.evaluate(() => location.reload()));
+    await until(bob, () => Store.S.dm && !Store.S.offline && Store.S.music.has('rain'));
+    await bob.evaluate(() => Music.play('rain', 0));
+    await until(host, () => Store.S.music.get('rain').play.on);
+    await host.click('.o-players .row:has-text("Bob") [data-act=dm-off]');
+    await until(bob, () => !Store.S.dm);
+    const r = await tries(bob);
+    expect(r === '' && (await rain(host)) === '1,0.5', `went through: ${r}; ${await rain(host)}`);
+    // at his own table he is the DM as before
+    await reloads(bob, () => bob.evaluate(() => Store.leaveOnline()));
+    await until(bob, () => Store.S.mode === 'local' && Store.S.dm);
+  });
+  await step('the host’s phone, signed in to the same account, is a DM as well', async () => {
+    const id = await host.evaluate(() => Store.createAccount('Dana', '4321'));
+    await reloads(host, () => host.evaluate(() => location.reload()));
+    await until(host, () => Store.S.p2p && Store.S.p2p.status === 'online' && Store.S.me.acct && Store.S.dm, null, 15000);
+    const phone = await person('the host’s phone', 390, 800);
+    await meet(phone, link);
+    expect(await phone.evaluate(() => !Store.S.dm), 'a DM before signing in');
+    expect(await phone.evaluate((x) => Store.signIn(x, '4321'), id), 'signing in');
+    await reloads(phone, () => phone.evaluate(() => location.reload()));
+    await until(phone, () => Store.S.dm && !Store.S.offline && Store.S.music.has('rain'));
+    await phone.evaluate(() => Music.stopList(null));
+    await until(host, () => !Store.S.music.get('rain').play.on);
   });
 }
 

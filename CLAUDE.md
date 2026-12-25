@@ -127,6 +127,11 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 - Each campaign has its own DM: whoever is in `dm`, and where that names nobody (older campaigns), whoever has the table's DM role. `S.dm` is about
   the open campaign. In accounts mode `runs()` (server.js) / `runs_it()` (php/api.php) decide; what belongs to every campaign (global paths) still needs
   the table's DM role. Everyone with an account may start one (10 each, 50 in all) and is its DM. The owner may change and delete any.
+- Who has the table's DM role: in accounts mode the account's `dm`; in solo and at a server with only a password whoever says so in People and
+  settings (at a password server it asks first when there is a DM already). At a friend's online table and on claude.ai nobody chooses it
+  (`Store.visiting()`): it's the host / the page's owner, on every device they're signed in on (`S.p2p.host`, from the host's `hello`), and whoever
+  the campaign names. A visitor's page never writes `tt.role`: that is what they are at their own table.
+- In `dm`, names without an account at this server don't count (a campaign that came with a backup from another table), else nobody could run it.
 - A deleted campaign: server.js moves its folder to `table-data/deleted/`, php/api.php and the other modes remove it for good.
 - Invite links: `?c=<campaign>#invite`, with `=<code>` where new accounts need one; `#join=<room>` for "Play online". `Core.inviteFrom()` reads a pasted one.
 - Encounters: `encounters/<id>` = `{name, sum, note, mons: [{i, n, hp?}], updated, played?}`. What's in the builder and not saved yet stays on the
@@ -218,6 +223,11 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 - One song at a time: starting one stops the others, except tracks with `mix` ("plays along") and the app's own sounds. A sound effect is
   a track with `mix`, no `loop`, up to 30 s; uploads up to 20 s become one. The DM's page notices the end of a track (`trackend`, told a moment
   later, never in the middle of `Jukebox.sync()`) and goes on with the playlist: `game/state.pl[<hash of its name>] = {mode, seen}`.
+- Only the DM controls the music: `music/*` and `game/state.pl` are refused to everyone else by both servers and by the online host (`makeHub`, which
+  also refuses `campaigns/*`), and never passed on for view-only visitors on claude.ai. Players have their own volume, "sound off" and closing the window.
+- A player's YouTube window has no buttons (`Tunes.frameUrl(t, {bare: true})`, YouTube's own `controls=0` and `disablekb=1`; nothing may be laid over it).
+  A tap on the video still pauses it, so `goOn()` in jukebox.js plays on after a second and says why; the 4th time in 30 s it stays (the phone wants it
+  off). A DM's window keeps its buttons and a pause in it is only for them. Changing role makes the window again.
 - Everyone is sent `game/state`, so no playlist names in it; both servers send players only what plays, without `list`. A scene's `track` is
   an id or `l:<playlist>`.
 - Only `https://` addresses are played. YouTube's rules for its player: at least 200×200, nothing over it, one at a time. A site that refuses

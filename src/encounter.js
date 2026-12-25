@@ -170,7 +170,7 @@ const Encounters = (() => {
   };
 
   function render() {
-    if (!S.dm) return html`<div class="empty"><h3>Encounters are for the DM</h3><p class="hint">Switch your role to DM in People and settings to build encounters.</p></div>`;
+    if (!S.dm) return html`<div class="empty"><h3>Encounters are for the DM</h3><p class="hint">The DM of this campaign builds the fights. A DM can make you one too, on the campaign’s page.</p></div>`;
     ready();
     if (!D.monstersById) {
       if (!loading) {

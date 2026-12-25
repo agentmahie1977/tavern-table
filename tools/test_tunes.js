@@ -67,6 +67,8 @@ eq(T.tuneOf({ url: 'http://example.com/a.mp3' }).k, '');
 ok(T.framed({ url: `https://youtu.be/${V}` }) && T.framed({ url: 'https://soundcloud.com/a/b' }) && !T.framed({ url: 'https://example.com/a.mp3' }));
 const f = new URL(T.frameUrl({ k: 'yt', id: V }, { origin: 'https://a.example', start: 12.7 }));
 eq([f.origin + f.pathname, f.searchParams.get('origin'), f.searchParams.get('start'), f.searchParams.get('enablejsapi'), f.searchParams.get('mute')], ['https://www.youtube.com/embed/' + V, 'https://a.example', '12', '1', null]);
+const b = new URL(T.frameUrl({ k: 'yt', id: V }, { bare: true })).searchParams;
+eq([b.get('controls'), b.get('disablekb'), f.searchParams.get('controls'), f.searchParams.get('disablekb')], ['0', '1', null, null], 'a player’s window has no buttons, the DM’s does');
 ok(/embed\/videoseries\?.*listType=playlist&list=PLabc/.test(T.frameUrl({ k: 'ytl', list: 'PLabc' }, { cue: 1 })) && /autoplay=0/.test(T.frameUrl({ k: 'ytl', list: 'PLabc' }, { cue: 1 })));
 ok(T.frameUrl({ k: 'sc', url: 'https://soundcloud.com/a/b' }).startsWith('https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fa%2Fb&auto_play=true'));
 

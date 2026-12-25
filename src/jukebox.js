@@ -85,7 +85,7 @@ const Jukebox = (() => {
     if (!mine || (set.mute && !S.dm)) want.clear();
     live.forEach((x, id) => {
       const m = want.get(id);
-      if (!m || x.key !== srcKey(m)) {
+      if (!m || x.key !== srcKey(m) || (x.frame && x.dm !== !!S.dm)) { // (a DM's window has buttons, a player's doesn't)
         live.delete(id);
         x.stop();
       } else x.follow(m);
@@ -492,7 +492,8 @@ const Jukebox = (() => {
     mu.innerHTML = UI.kit.icon(set.mute ? 'mute' : 'vol').__html;
     mu.setAttribute('aria-label', set.mute ? 'Sound on' : 'Sound off for me');
     const n = Win.el.querySelector('.tune-note');
-    const text = x.s === 'tap' ? 'Tap the video to hear it.' : x.s === 'err' ? x.note : x.s === 'paused' ? 'Paused, only for you.' : '';
+    const text = x.s === 'tap' ? 'Tap the video to hear it.' : x.s === 'err' ? x.note : x.hint > now() ? 'Only the DM can stop it. The speaker turns it off for you.'
+      : x.s === 'paused' ? 'Paused, only for you. Tap the video to go on.' : '';
     n.textContent = text;
     n.hidden = !text;
   }
@@ -505,6 +506,7 @@ const Jukebox = (() => {
     if (Win.talk) Win.talk.end();
     const f = makeFrame(url, kind === 'yt' ? 'YouTube' : 'SoundCloud');
     Win.kind = kind;
+    Win.dm = x.dm;
     Win.talk = talk(f, kind, x.hear);
     Win.el.querySelector('.tune-box').replaceChildren(f);
     place();
@@ -526,7 +528,7 @@ const Jukebox = (() => {
   }
   function framePlayer(id, m, kind) {
     const tune = Tunes.tuneOf(m);
-    const x = { s: 'load', note: '', frame: 1 };
+    const x = { s: 'load', note: '', frame: 1, dm: !!S.dm, hint: 0 };
     const yt = kind === 'yt';
     const isSet = !yt && /\/sets\//.test(tune.url);
     let st = -1; // YouTube's numbers: -1 not started, 0 over, 1 playing, 2 paused, 3 loading, 5 ready to go
@@ -539,6 +541,7 @@ const Jukebox = (() => {
     let fixed = 0;
     let wait = 0;
     let held = false; // the phone paused it, not the person
+    let stops = []; // when a player paused it
     const cmd = (...a) => Win.x === x && Win.talk && Win.talk.cmd(...a);
     const jump = (p) => (yt ? cmd('seekTo', p, true) : cmd('seekTo', Math.round(p * 1000)));
     const play = () => cmd(yt ? 'playVideo' : 'play');
@@ -561,7 +564,10 @@ const Jukebox = (() => {
       if (st !== 1 || onAir || isSet || !d) return;
       const p = spotOf(x.m, d);
       if (p == null) return end();
-      if (Math.abs(p - x.time().t) < (exact ? 1 : 3)) return;
+      if (Math.abs(p - x.time().t) < (exact ? 1 : 3)) {
+        if (now() - fixed > 20) fixes = 0; // it kept up: whatever moves it next is something new
+        return;
+      }
       if (!exact && (fixes > 3 || now() - fixed < 6)) return;
       fixes++;
       fixed = now();
@@ -592,8 +598,19 @@ const Jukebox = (() => {
         held = away();
         set2('paused');
         if (held && document.visibilityState === 'visible') x.wake();
+        else if (!held && !x.dm) goOn();
       }
       else if (s === 5) play();
+    };
+    // What plays is up to the DM: a player who taps the video hears it go on a moment later, where the others are, and
+    // is told what does turn it off. When it is stopped over and over, something on this device needs that: it stays so.
+    const goOn = () => {
+      stops = stops.filter((at) => now() - at < 30).concat([now()]);
+      if (stops.length > 3) return;
+      x.hint = now() + 6;
+      paintWin();
+      setTimeout(paintWin, 6100);
+      setTimeout(() => live.get(id) === x && x.s === 'paused' && !held && play(), 1000);
     };
     const tapPlease = () => {
       needTap(x);
@@ -662,14 +679,14 @@ const Jukebox = (() => {
       if (inClaude()) return broken('videos and links from other sites don’t play inside Claude. They do on the table’s own website.');
       const from = spotOf(m, Number(m.dur) || 0);
       if (from == null) return over(x);
-      if (yt && Win.kind === 'yt' && Win.talk && Win.talk.on) {
+      if (yt && Win.kind === 'yt' && Win.dm === x.dm && Win.talk && Win.talk.on) {
         clearTimeout(Win.end);
         Win.x = x;
         Win.talk.hear = x.hear;
         cmd('loadVideoById', { videoId: tune.id, startSeconds: Math.floor(from) });
         return begin();
       }
-      loadWin(kind, Tunes.frameUrl(tune, { origin: web ? location.origin : '', start: from, mute: !levelOf(m) }), x);
+      loadWin(kind, Tunes.frameUrl(tune, { origin: web ? location.origin : '', start: from, mute: !levelOf(m), bare: !x.dm }), x);
       patience(15000, () => broken(`${yt ? 'YouTube' : 'SoundCloud'} can’t be reached from this device.`));
     };
     x.follow = (n) => {
@@ -845,6 +862,13 @@ const Jukebox = (() => {
   }, 3000);
   Store.on('music', sync);
   Store.on('warm', sync);
+  // somebody becomes the DM, or a player again
+  let asDm = null;
+  Store.on('me', () => {
+    if (asDm === !!S.dm) return;
+    asDm = !!S.dm;
+    sync();
+  });
   Store.on('maps', () => S.music.size && sync());
   // the volume was changed in another window of this browser
   window.addEventListener('storage', (e) => {

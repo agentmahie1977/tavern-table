@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="tt-build" content="accac512438b 9ff378b73bb1"><meta name="tt-host" content="php">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="tt-build" content="2ca723871d37 9ff378b73bb1"><meta name="tt-host" content="php">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="app/icon.svg" sizes="any" type="image/svg+xml">
@@ -5474,6 +5474,11 @@ const Tunes = (() => {
     if (x.origin) p.set('origin', x.origin);
     if (x.start) p.set('start', String(Math.floor(x.start)));
     if (x.mute) p.set('mute', '1');
+    if (x.bare) {
+      // a player's window: YouTube's own switches for no buttons and no keys (the DM says what plays)
+      p.set('controls', '0');
+      p.set('disablekb', '1');
+    }
     if (t.k === 'ytl') {
       p.set('listType', 'playlist');
       p.set('list', t.list);
@@ -5640,7 +5645,7 @@ const Store = (() => {
     server: false, // served by tools/server.js (self-hosted)
     offline: false, // self-hosted: lost the connection, reconnecting
     cold: null, // { at }: the table can't be reached, so this is what this device kept of it (read-only)
-    p2p: null, // online play: { role: 'host' | 'guest', code, status }
+    p2p: null, // online play: { role: 'host' | 'guest', code, status } (a guest: host = who the host is)
     camp: 'main', // current campaign id
     campName: '',
     chosen: true, // this device has opened a campaign before (or a link named one); if not, and there are several, it asks
@@ -6761,9 +6766,17 @@ const Store = (() => {
       }, 40);
     };
     const broadcast = (m) => clients.forEach((c) => c.send(m));
-    // the first words: who you are here, and everything on the table
+    // Who runs this campaign: the host, on any device they're signed in on, and whoever the campaign names.
+    // (Friends are who their page says they are, which it does a moment after it opens: the first tap can be faster.)
+    const runsIt = async (c) => {
+      for (let i = 0; !c.owner && !c.presence.pk && i < 30; i++) await new Promise((r) => setTimeout(r, 100));
+      const { dm } = B.peek('campaigns/' + camp) || {};
+      const pk = c.presence.pk;
+      return c.owner || (!!pk && (pk === S.me.pk || (Array.isArray(dm) && dm.includes(pk))));
+    };
+    // the first words: who you are here, whose table it is, and everything on it
     const greet = (id, c) => {
-      c.send({ t: 'hello', peer: id, owner: c.owner, now: Date.now(), camp });
+      c.send({ t: 'hello', peer: id, owner: c.owner, now: Date.now(), camp, host: S.me.pk || undefined });
       c.send({ t: 'snap', docs: B.all() });
     };
     return {
@@ -6799,6 +6812,8 @@ const Store = (() => {
             if (col === 'game' && m.t !== 'upd' && !(m.t === 'set' && p === 'game/about')) return { code: 'permission_denied' };
             if (col === 'campaigns' && (m.t === 'del' || p !== 'campaigns/' + camp)) return { code: 'permission_denied' };
             if (col === 'accounts' && (m.t === 'del' || (m.t === 'set' && B.peek(p)))) return { code: 'permission_denied' };
+            // the music is the DM's, and so is saying who else is one
+            if ((col === 'music' || col === 'campaigns' || (p === 'game/state' && 'pl' in m.d)) && !(await runsIt(c))) return { code: 'permission_denied' };
           }
           // "only if these parts are still what I saw": two people drawing from one deck, or buying the last one
           if (m.t === 'upd' && m.was !== undefined) {
@@ -6844,6 +6859,7 @@ const Store = (() => {
       conn.owner = !!m.owner;
       conn.live = true;
       setClock(m.now);
+      if (conn.onHost) conn.onHost(m.host);
       if (conn.onCamp) conn.onCamp(m.camp);
       first();
       if (conn.onHello) conn.onHello(m);
@@ -7475,6 +7491,7 @@ const Store = (() => {
     if (!['set', 'upd', 'del'].includes(o.t)) return false;
     if (o.p.startsWith('game/') && (o.t !== 'upd' || o.p !== 'game/state')) return false;
     if (o.t !== 'del' && !isObj(o.d)) return false;
+    if (o.p === 'game/state' && 'pl' in o.d) return false; // the music is the DM's
     return true;
   }
   function relayTick(peers) {
@@ -8308,7 +8325,7 @@ const Store = (() => {
     const c = S.camps.get(S.camp) || {};
     const t = {
       code: S.p2p.code, camp: S.camp, q: location.search, at: Date.now(), name: Store.campaignName(), desc: String(c.desc || '').slice(0, 300),
-      pic: String(c.pic || '').length < 100 ? c.pic || '' : '', dm: S.peers.filter((p) => p.presence && p.presence.dm === 1 && !p.isMe).map((p) => p.presence.nm).filter(Boolean).join(', '), hero: (S.chars.get(S.myChar) || {}).name || '', role: S.dm ? 'dm' : '',
+      pic: String(c.pic || '').length < 100 ? c.pic || '' : '', dm: S.peers.filter((p) => p.presence && p.presence.dm === 1 && !p.isMe).map((p) => p.presence.nm).filter(Boolean).join(', '), hero: (S.chars.get(S.myChar) || {}).name || '', role: S.dm ? 'dm' : '', host: S.p2p.host || '',
     };
     const old = joinedTables().find((x) => x.code === t.code);
     if (old && !t.dm) t.dm = old.dm || '';
@@ -8382,15 +8399,23 @@ const Store = (() => {
     } else if (!cl && !opts.forceLocal && joinCodeFromUrl()) {
       // a friend opened a join link: play at the host's table
       const code = joinCodeFromUrl();
-      S.p2p = { role: 'guest', code, trouble: null };
-      S.camp = (joinedTables().find((x) => x.code === code) || {}).camp || 'main';
+      const before = joinedTables().find((x) => x.code === code) || {};
+      S.p2p = { role: 'guest', code, trouble: null, host: before.host || '' };
+      S.camp = before.camp || 'main';
       let conn = null;
       try {
         conn = await peerGuestConn(code, (t) => {
           S.p2p.trouble = t;
           emit('me');
         });
-        // the host says which of its campaigns this is
+        // the host says who they are, and which of their campaigns this is
+        conn.onHost = (pk) => {
+          if (typeof pk !== 'string' || pk === S.p2p.host) return;
+          S.p2p.host = pk;
+          if (!applyRole()) return;
+          basePresence();
+          emit('me');
+        };
         conn.onCamp = (cid) => {
           if (typeof cid !== 'string' || !CAMP_RE.test(cid) || cid === S.camp) return;
           S.camp = cid;
@@ -8567,7 +8592,7 @@ const Store = (() => {
     // the first account on this device takes over its heroes: it gets the id they already belong to
     const id = !S.accounts.has(S.me.pk) && !S.me.acct ? S.me.pk : uid('u');
     const salt = uid('s');
-    const ok = await W.set('accounts/' + id, { name, salt, hash: hashPin(pin, salt), color: S.me.color, dm: S.dm ? 1 : 0, playing: S.myChar ? { [S.camp]: S.myChar } : {}, created: Date.now() });
+    const ok = await W.set('accounts/' + id, { name, salt, hash: hashPin(pin, salt), color: S.me.color, dm: S.dm && !visiting() ? 1 : 0, playing: S.myChar ? { [S.camp]: S.myChar } : {}, created: Date.now() });
     if (ok === false) throw new Error('The account couldn’t be saved. Check your connection.');
     LS.set('tt.acct', id);
     LS.set('tt.nick', name);
@@ -8580,7 +8605,7 @@ const Store = (() => {
     // the account's own settings win over whatever this device had
     LS.set('tt.nick', a.name || '');
     if (a.color && /^#[0-9a-f]{3,8}$/i.test(String(a.color))) LS.set('tt.color', a.color);
-    LS.set('tt.role', a.dm ? 'dm' : 'player');
+    if (!visiting()) LS.set('tt.role', a.dm ? 'dm' : 'player');
     LS.set('tt.char', (a.playing && a.playing[S.camp]) || null);
     return true;
   }
@@ -8635,7 +8660,7 @@ const Store = (() => {
       LS.set('tt.color', a.color);
       changed = true;
     }
-    if (a.dm != null && !WATCH) LS.set('tt.role', a.dm ? 'dm' : 'player');
+    if (a.dm != null && !WATCH && !visiting()) LS.set('tt.role', a.dm ? 'dm' : 'player');
     if (applyRole()) changed = true;
     const pl = a.playing && a.playing[S.camp];
     if (pl && pl !== S.myChar && S.chars.has(pl)) {
@@ -8654,12 +8679,18 @@ const Store = (() => {
   /* ---------------------------------------------- who runs a campaign */
   const campDms = (cid) => {
     const c = S.camps.get(cid || S.camp);
-    return c && Array.isArray(c.dm) ? c.dm.filter((x) => typeof x === 'string') : [];
+    // (a campaign that came from another table can name people who have no account here: as at the server, they don't count)
+    const here = (x) => typeof x === 'string' && (!S.accountsMode || !S.accounts.size || S.accounts.has(x));
+    return c && Array.isArray(c.dm) ? c.dm.filter(here) : [];
   };
+  // At somebody else's table: a friend's online table, or a page on claude.ai that isn't yours. There its owner is the DM,
+  // and whoever the campaign names. What you are at your own table doesn't count, and nobody takes the role by themselves:
+  // a DM gives it to them, on the campaign's page. (The host's other devices, signed in to the same account, aren't visitors.)
+  const visiting = () => !S.me.isOwner && (S.p2p ? S.p2p.role === 'guest' && !(S.p2p.host && S.p2p.host === S.me.pk) : S.mode === 'remote' && !S.server && !!S.me.uid);
   // Has this person the DM role at this table, whatever the campaign? (Everyone's homebrew is theirs to tidy, and
   // campaigns that name nobody are theirs to run.)
   function tableDm() {
-    if (WATCH) return false;
+    if (WATCH || visiting()) return false;
     const a = S.me.acct && S.accounts.get(S.me.acct);
     if (a && a.dm != null) return !!a.dm;
     if (S.accountsMode) return !!S.authUser.dm;
@@ -8671,8 +8702,8 @@ const Store = (() => {
     if (WATCH) return false;
     const dms = campDms();
     if (S.accountsMode) return dms.length ? dms.includes(S.me.pk) : tableDm();
-    // Elsewhere everyone is trusted and can take the role in People and settings. On this device alone there's nobody
-    // else, and a host may have become somebody else since (signed out, a new account): the names don't bind them.
+    // Where only a password keeps the table, everyone is trusted and can take the role in People and settings. On this device
+    // alone there's nobody else, and a host may have become somebody else since (signed out, a new account): the names don't bind them.
     if (S.mode !== 'local' && dms.length && (!S.me.isOwner || dms.some((id) => id === S.me.pk || S.accounts.has(id)))) return dms.includes(S.me.pk);
     return tableDm();
   }
@@ -9123,7 +9154,7 @@ const Store = (() => {
     },
     campOf, // one of that list, with whatever changed since
     campaignInfo: (id) => campOf({ id: id || S.camp, name: !id || id === S.camp ? S.game.cname || S.campName : '' }),
-    tableDm,
+    tableDm, visiting,
     // someone's hero, as it is in another campaign
     async heroIn(cid, id) {
       const p = 'chars/' + id;
@@ -9259,7 +9290,7 @@ const Store = (() => {
     inviteLink: () => (S.p2p ? location.origin + location.pathname + location.search + '#join=' + S.p2p.code
       : S.server ? location.origin + location.pathname + '?c=' + S.camp + (S.accountsMode ? '#invite' + (S.invite ? '=' + encodeURIComponent(S.invite) : '') : '') : ''),
     setRole(dm) {
-      if (S.accountsMode) return; // the table owner and the campaign decide who is a DM
+      if (S.accountsMode || visiting()) return; // the table owner and the campaign decide who is a DM
       S.dm = !!dm;
       LS.set('tt.role', dm ? 'dm' : 'player');
       saveToAccount({ dm: dm ? 1 : 0 });
@@ -16775,7 +16806,7 @@ const UI = (() => {
           <div class="card"><div class="card-title"><h3>You</h3>${S.me.isOwner ? html`<span class="badge brass">Table owner</span>` : ''}</div>
           <label class="field"><span>Your name at the table</span><input type="text" id="pNick" value="${S.me.nick}" maxlength="40" placeholder="What friends call you" autocomplete="off"></label>
           <div class="field"><span>Your color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="pcol" data-c="${col}" aria-pressed="${S.me.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
-          ${S.accountsMode ? html`<div class="field"><span>Role</span><p class="prose" style="margin:0">${S.dm ? 'Dungeon Master' : 'Player'} <span class="small muted">· in this campaign${S.dm ? '' : '. Its DM can make you a DM too, on the campaign’s page'}</span></p></div>` : html`<div class="field"><span>Role on this device</span><div class="seg"><button type="button" data-act="role" data-r="player" aria-pressed="${!S.dm}">Player</button><button type="button" data-act="role" data-r="dm" aria-pressed="${S.dm}">Dungeon Master</button></div></div>`}
+          ${S.accountsMode || Store.visiting() ? html`<div class="field"><span>Role</span><p class="prose" style="margin:0">${S.dm ? 'Dungeon Master' : 'Player'} <span class="small muted">· in this campaign${S.dm ? '' : '. Its DM can make you a DM too, on the campaign’s page'}</span></p></div>` : html`<div class="field"><span>Role on this device</span><div class="seg"><button type="button" data-act="role" data-r="player" aria-pressed="${!S.dm}">Player</button><button type="button" data-act="role" data-r="dm" aria-pressed="${S.dm}">Dungeon Master</button></div></div>`}
           ${mine.length ? html`<label class="field"><span>Playing as</span><select id="pChar"><option value="">Nobody yet</option>${mine.map((c) => html`<option value="${c.id}" ${S.myChar === c.id ? 'selected' : ''}>${c.name}</option>`)}</select></label>` : ''}
           <button type="button" class="chip" data-act="names" aria-pressed="${!!showNames}">${showNames ? 'Token names always shown' : 'Token names on hover'}</button></div>
           <div class="card"><div class="card-title"><h3>This device</h3></div><div class="field"><span>Look</span><div class="seg">${[['dark', 'Dark'], ['light', 'Light'], ['auto', 'As my device']].map(([k, l]) => html`<button type="button" data-act="theme" data-v="${k}" aria-pressed="${theme() === k}">${l}</button>`)}</div></div>
@@ -16796,10 +16827,15 @@ const UI = (() => {
         if (App.act(a) || inviteAct(a)) return;
         if (a === 'pcol') return Store.setColor(b.dataset.c);
         if (a === 'role') {
-          Store.setRole(b.dataset.r === 'dm');
-          renderTabs();
-          if (!S.dm && (tab === 'encounter' || sideTab === 'encounter')) show('heroes');
-          return;
+          const dm = b.dataset.r === 'dm';
+          const take = () => {
+            Store.setRole(dm);
+            renderTabs();
+            if (!S.dm && (tab === 'encounter' || sideTab === 'encounter')) show('heroes');
+          };
+          // a table that only a password keeps: nobody becomes a second DM by a slip of the finger
+          const now = dm && !S.dm && !S.me.isOwner ? [...new Set(S.peers.filter((p) => !p.isMe && p.presence && p.presence.dm === 1 && p.presence.pk !== S.me.pk).map((p) => p.presence.nm || 'Someone'))] : [];
+          return now.length ? confirmSheet('Be a DM here too?', `${now.join(' and ')} ${now.length > 1 ? 'are' : 'is'} the DM now. A DM sees everything that’s hidden and controls the music, the maps and the monsters.`, 'Be a DM', take, false) : take();
         }
         if (a === 'names') {
           showNames = !showNames;
@@ -20599,7 +20635,7 @@ const Jukebox = (() => {
     if (!mine || (set.mute && !S.dm)) want.clear();
     live.forEach((x, id) => {
       const m = want.get(id);
-      if (!m || x.key !== srcKey(m)) {
+      if (!m || x.key !== srcKey(m) || (x.frame && x.dm !== !!S.dm)) { // (a DM's window has buttons, a player's doesn't)
         live.delete(id);
         x.stop();
       } else x.follow(m);
@@ -21006,7 +21042,8 @@ const Jukebox = (() => {
     mu.innerHTML = UI.kit.icon(set.mute ? 'mute' : 'vol').__html;
     mu.setAttribute('aria-label', set.mute ? 'Sound on' : 'Sound off for me');
     const n = Win.el.querySelector('.tune-note');
-    const text = x.s === 'tap' ? 'Tap the video to hear it.' : x.s === 'err' ? x.note : x.s === 'paused' ? 'Paused, only for you.' : '';
+    const text = x.s === 'tap' ? 'Tap the video to hear it.' : x.s === 'err' ? x.note : x.hint > now() ? 'Only the DM can stop it. The speaker turns it off for you.'
+      : x.s === 'paused' ? 'Paused, only for you. Tap the video to go on.' : '';
     n.textContent = text;
     n.hidden = !text;
   }
@@ -21019,6 +21056,7 @@ const Jukebox = (() => {
     if (Win.talk) Win.talk.end();
     const f = makeFrame(url, kind === 'yt' ? 'YouTube' : 'SoundCloud');
     Win.kind = kind;
+    Win.dm = x.dm;
     Win.talk = talk(f, kind, x.hear);
     Win.el.querySelector('.tune-box').replaceChildren(f);
     place();
@@ -21040,7 +21078,7 @@ const Jukebox = (() => {
   }
   function framePlayer(id, m, kind) {
     const tune = Tunes.tuneOf(m);
-    const x = { s: 'load', note: '', frame: 1 };
+    const x = { s: 'load', note: '', frame: 1, dm: !!S.dm, hint: 0 };
     const yt = kind === 'yt';
     const isSet = !yt && /\/sets\//.test(tune.url);
     let st = -1; // YouTube's numbers: -1 not started, 0 over, 1 playing, 2 paused, 3 loading, 5 ready to go
@@ -21053,6 +21091,7 @@ const Jukebox = (() => {
     let fixed = 0;
     let wait = 0;
     let held = false; // the phone paused it, not the person
+    let stops = []; // when a player paused it
     const cmd = (...a) => Win.x === x && Win.talk && Win.talk.cmd(...a);
     const jump = (p) => (yt ? cmd('seekTo', p, true) : cmd('seekTo', Math.round(p * 1000)));
     const play = () => cmd(yt ? 'playVideo' : 'play');
@@ -21075,7 +21114,10 @@ const Jukebox = (() => {
       if (st !== 1 || onAir || isSet || !d) return;
       const p = spotOf(x.m, d);
       if (p == null) return end();
-      if (Math.abs(p - x.time().t) < (exact ? 1 : 3)) return;
+      if (Math.abs(p - x.time().t) < (exact ? 1 : 3)) {
+        if (now() - fixed > 20) fixes = 0; // it kept up: whatever moves it next is something new
+        return;
+      }
       if (!exact && (fixes > 3 || now() - fixed < 6)) return;
       fixes++;
       fixed = now();
@@ -21106,8 +21148,19 @@ const Jukebox = (() => {
         held = away();
         set2('paused');
         if (held && document.visibilityState === 'visible') x.wake();
+        else if (!held && !x.dm) goOn();
       }
       else if (s === 5) play();
+    };
+    // What plays is up to the DM: a player who taps the video hears it go on a moment later, where the others are, and
+    // is told what does turn it off. When it is stopped over and over, something on this device needs that: it stays so.
+    const goOn = () => {
+      stops = stops.filter((at) => now() - at < 30).concat([now()]);
+      if (stops.length > 3) return;
+      x.hint = now() + 6;
+      paintWin();
+      setTimeout(paintWin, 6100);
+      setTimeout(() => live.get(id) === x && x.s === 'paused' && !held && play(), 1000);
     };
     const tapPlease = () => {
       needTap(x);
@@ -21176,14 +21229,14 @@ const Jukebox = (() => {
       if (inClaude()) return broken('videos and links from other sites don’t play inside Claude. They do on the table’s own website.');
       const from = spotOf(m, Number(m.dur) || 0);
       if (from == null) return over(x);
-      if (yt && Win.kind === 'yt' && Win.talk && Win.talk.on) {
+      if (yt && Win.kind === 'yt' && Win.dm === x.dm && Win.talk && Win.talk.on) {
         clearTimeout(Win.end);
         Win.x = x;
         Win.talk.hear = x.hear;
         cmd('loadVideoById', { videoId: tune.id, startSeconds: Math.floor(from) });
         return begin();
       }
-      loadWin(kind, Tunes.frameUrl(tune, { origin: web ? location.origin : '', start: from, mute: !levelOf(m) }), x);
+      loadWin(kind, Tunes.frameUrl(tune, { origin: web ? location.origin : '', start: from, mute: !levelOf(m), bare: !x.dm }), x);
       patience(15000, () => broken(`${yt ? 'YouTube' : 'SoundCloud'} can’t be reached from this device.`));
     };
     x.follow = (n) => {
@@ -21359,6 +21412,13 @@ const Jukebox = (() => {
   }, 3000);
   Store.on('music', sync);
   Store.on('warm', sync);
+  // somebody becomes the DM, or a player again
+  let asDm = null;
+  Store.on('me', () => {
+    if (asDm === !!S.dm) return;
+    asDm = !!S.dm;
+    sync();
+  });
   Store.on('maps', () => S.music.size && sync());
   // the volume was changed in another window of this browser
   window.addEventListener('storage', (e) => {
@@ -24366,6 +24426,7 @@ const Music = (() => {
     const q = kept.length > 8 ? T.q : '';
     return html`<div id="npBox" class="stack">${on.map(nowCard)}${on.length ? '' : html`<p class="hint">${may ? 'Nothing is playing. What you play here, everyone at the table hears.' : 'Nothing is playing. The DM chooses the music.'}</p>`}</div>
       <div class="my-vol"><button type="button" class="btn btn-icon btn-sm" data-act="mu-mute" aria-pressed="${!!X.mute}" aria-label="${X.mute ? 'Music on for me' : 'Music off for me'}">${icon(X.mute ? 'mute' : 'vol')}</button>${Jukebox.fixedVol ? html`<span class="hint">Only for you. On iPhone and iPad the buttons on the side set how loud it is.</span>` : html`<label class="field grow"><span>${X.mute ? 'Off on this device' : 'Volume on this device'}</span><input type="range" id="muVol" min="0" max="1" step="0.05" value="${X.music}"></label>`}</div>
+      ${!may && on.length ? html`<p class="hint">Only the DM controls the music. This is just how loud it is for you.</p>` : ''}
       ${may ? html`<div class="btn-row"><button type="button" class="btn btn-primary" data-act="mu-add">${icon('plus')} Add music</button>${on.length ? html`<button type="button" class="btn btn-ghost" data-act="mu-stop">Stop everything</button>` : ''}</div>
         ${ups.length ? html`<div class="list" aria-live="polite">${ups.map((u) => html`<div class="row"><span class="main"><span class="title">${u.name}</span><span class="sub">${u.err || `Adding… ${Math.round(u.p * 100)}%`}</span></span></div>`)}</div>` : ''}
         ${fx.length ? html`<div class="field"><span class="fx-head">Sound effects <button type="button" class="btn btn-ghost btn-sm" data-act="mu-fxedit" aria-pressed="${T.edit}">${T.edit ? 'Done' : 'Edit'}</button></span><div class="chips">${fx.map((m) => html`<button type="button" class="chip" data-act="${T.edit ? 'mu-edit' : 'mu-fx'}" data-id="${m.id}">${T.edit ? icon('edit') : ''} ${m.name}</button>`)}</div></div>` : ''}
@@ -26891,7 +26952,7 @@ const Encounters = (() => {
   };
 
   function render() {
-    if (!S.dm) return html`<div class="empty"><h3>Encounters are for the DM</h3><p class="hint">Switch your role to DM in People and settings to build encounters.</p></div>`;
+    if (!S.dm) return html`<div class="empty"><h3>Encounters are for the DM</h3><p class="hint">The DM of this campaign builds the fights. A DM can make you one too, on the campaign’s page.</p></div>`;
     ready();
     if (!D.monstersById) {
       if (!loading) {

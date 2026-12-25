@@ -286,13 +286,16 @@ function campaign_exists($cid) {
   return $cid === 'main' || q1('SELECT 1 FROM campaigns WHERE id = ?', array($cid)) !== null;
 }
 // Who runs a campaign: the people it names, or (one that names nobody) whoever has the DM role.
-// So someone can be the DM of their own campaign and a player in all the others.
+// So someone can be the DM of their own campaign and a player in all the others. Names without an account here don't
+// count (a campaign that came in with a backup from another table): it would have no DM at all.
 function runs_it($user, $cid) {
   static $seen = array(); // asked for every document of a snapshot
   $k = $cid . '|' . $user['id'];
   if (!isset($seen[$k])) {
     $c = get_doc('main', 'campaigns/' . $cid);
-    $l = is_obj($c) && is_array(prop($c, 'dm')) ? $c->dm : array();
+    $l = array_filter(is_obj($c) && is_array(prop($c, 'dm')) ? $c->dm : array(), function ($id) use ($user) {
+      return is_string($id) && ($id === $user['id'] || user_by_id($id));
+    });
     $seen[$k] = $l ? in_array($user['id'], $l, true) : !empty($user['dm']);
   }
   return $seen[$k];

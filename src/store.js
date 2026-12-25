@@ -24,7 +24,7 @@ const Store = (() => {
     server: false, // served by tools/server.js (self-hosted)
     offline: false, // self-hosted: lost the connection, reconnecting
     cold: null, // { at }: the table can't be reached, so this is what this device kept of it (read-only)
-    p2p: null, // online play: { role: 'host' | 'guest', code, status }
+    p2p: null, // online play: { role: 'host' | 'guest', code, status } (a guest: host = who the host is)
     camp: 'main', // current campaign id
     campName: '',
     chosen: true, // this device has opened a campaign before (or a link named one); if not, and there are several, it asks
@@ -1145,9 +1145,17 @@ const Store = (() => {
       }, 40);
     };
     const broadcast = (m) => clients.forEach((c) => c.send(m));
-    // the first words: who you are here, and everything on the table
+    // Who runs this campaign: the host, on any device they're signed in on, and whoever the campaign names.
+    // (Friends are who their page says they are, which it does a moment after it opens: the first tap can be faster.)
+    const runsIt = async (c) => {
+      for (let i = 0; !c.owner && !c.presence.pk && i < 30; i++) await new Promise((r) => setTimeout(r, 100));
+      const { dm } = B.peek('campaigns/' + camp) || {};
+      const pk = c.presence.pk;
+      return c.owner || (!!pk && (pk === S.me.pk || (Array.isArray(dm) && dm.includes(pk))));
+    };
+    // the first words: who you are here, whose table it is, and everything on it
     const greet = (id, c) => {
-      c.send({ t: 'hello', peer: id, owner: c.owner, now: Date.now(), camp });
+      c.send({ t: 'hello', peer: id, owner: c.owner, now: Date.now(), camp, host: S.me.pk || undefined });
       c.send({ t: 'snap', docs: B.all() });
     };
     return {
@@ -1183,6 +1191,8 @@ const Store = (() => {
             if (col === 'game' && m.t !== 'upd' && !(m.t === 'set' && p === 'game/about')) return { code: 'permission_denied' };
             if (col === 'campaigns' && (m.t === 'del' || p !== 'campaigns/' + camp)) return { code: 'permission_denied' };
             if (col === 'accounts' && (m.t === 'del' || (m.t === 'set' && B.peek(p)))) return { code: 'permission_denied' };
+            // the music is the DM's, and so is saying who else is one
+            if ((col === 'music' || col === 'campaigns' || (p === 'game/state' && 'pl' in m.d)) && !(await runsIt(c))) return { code: 'permission_denied' };
           }
           // "only if these parts are still what I saw": two people drawing from one deck, or buying the last one
           if (m.t === 'upd' && m.was !== undefined) {
@@ -1228,6 +1238,7 @@ const Store = (() => {
       conn.owner = !!m.owner;
       conn.live = true;
       setClock(m.now);
+      if (conn.onHost) conn.onHost(m.host);
       if (conn.onCamp) conn.onCamp(m.camp);
       first();
       if (conn.onHello) conn.onHello(m);
@@ -1859,6 +1870,7 @@ const Store = (() => {
     if (!['set', 'upd', 'del'].includes(o.t)) return false;
     if (o.p.startsWith('game/') && (o.t !== 'upd' || o.p !== 'game/state')) return false;
     if (o.t !== 'del' && !isObj(o.d)) return false;
+    if (o.p === 'game/state' && 'pl' in o.d) return false; // the music is the DM's
     return true;
   }
   function relayTick(peers) {
@@ -2692,7 +2704,7 @@ const Store = (() => {
     const c = S.camps.get(S.camp) || {};
     const t = {
       code: S.p2p.code, camp: S.camp, q: location.search, at: Date.now(), name: Store.campaignName(), desc: String(c.desc || '').slice(0, 300),
-      pic: String(c.pic || '').length < 100 ? c.pic || '' : '', dm: S.peers.filter((p) => p.presence && p.presence.dm === 1 && !p.isMe).map((p) => p.presence.nm).filter(Boolean).join(', '), hero: (S.chars.get(S.myChar) || {}).name || '', role: S.dm ? 'dm' : '',
+      pic: String(c.pic || '').length < 100 ? c.pic || '' : '', dm: S.peers.filter((p) => p.presence && p.presence.dm === 1 && !p.isMe).map((p) => p.presence.nm).filter(Boolean).join(', '), hero: (S.chars.get(S.myChar) || {}).name || '', role: S.dm ? 'dm' : '', host: S.p2p.host || '',
     };
     const old = joinedTables().find((x) => x.code === t.code);
     if (old && !t.dm) t.dm = old.dm || '';
@@ -2766,15 +2778,23 @@ const Store = (() => {
     } else if (!cl && !opts.forceLocal && joinCodeFromUrl()) {
       // a friend opened a join link: play at the host's table
       const code = joinCodeFromUrl();
-      S.p2p = { role: 'guest', code, trouble: null };
-      S.camp = (joinedTables().find((x) => x.code === code) || {}).camp || 'main';
+      const before = joinedTables().find((x) => x.code === code) || {};
+      S.p2p = { role: 'guest', code, trouble: null, host: before.host || '' };
+      S.camp = before.camp || 'main';
       let conn = null;
       try {
         conn = await peerGuestConn(code, (t) => {
           S.p2p.trouble = t;
           emit('me');
         });
-        // the host says which of its campaigns this is
+        // the host says who they are, and which of their campaigns this is
+        conn.onHost = (pk) => {
+          if (typeof pk !== 'string' || pk === S.p2p.host) return;
+          S.p2p.host = pk;
+          if (!applyRole()) return;
+          basePresence();
+          emit('me');
+        };
         conn.onCamp = (cid) => {
           if (typeof cid !== 'string' || !CAMP_RE.test(cid) || cid === S.camp) return;
           S.camp = cid;
@@ -2951,7 +2971,7 @@ const Store = (() => {
     // the first account on this device takes over its heroes: it gets the id they already belong to
     const id = !S.accounts.has(S.me.pk) && !S.me.acct ? S.me.pk : uid('u');
     const salt = uid('s');
-    const ok = await W.set('accounts/' + id, { name, salt, hash: hashPin(pin, salt), color: S.me.color, dm: S.dm ? 1 : 0, playing: S.myChar ? { [S.camp]: S.myChar } : {}, created: Date.now() });
+    const ok = await W.set('accounts/' + id, { name, salt, hash: hashPin(pin, salt), color: S.me.color, dm: S.dm && !visiting() ? 1 : 0, playing: S.myChar ? { [S.camp]: S.myChar } : {}, created: Date.now() });
     if (ok === false) throw new Error('The account couldn’t be saved. Check your connection.');
     LS.set('tt.acct', id);
     LS.set('tt.nick', name);
@@ -2964,7 +2984,7 @@ const Store = (() => {
     // the account's own settings win over whatever this device had
     LS.set('tt.nick', a.name || '');
     if (a.color && /^#[0-9a-f]{3,8}$/i.test(String(a.color))) LS.set('tt.color', a.color);
-    LS.set('tt.role', a.dm ? 'dm' : 'player');
+    if (!visiting()) LS.set('tt.role', a.dm ? 'dm' : 'player');
     LS.set('tt.char', (a.playing && a.playing[S.camp]) || null);
     return true;
   }
@@ -3019,7 +3039,7 @@ const Store = (() => {
       LS.set('tt.color', a.color);
       changed = true;
     }
-    if (a.dm != null && !WATCH) LS.set('tt.role', a.dm ? 'dm' : 'player');
+    if (a.dm != null && !WATCH && !visiting()) LS.set('tt.role', a.dm ? 'dm' : 'player');
     if (applyRole()) changed = true;
     const pl = a.playing && a.playing[S.camp];
     if (pl && pl !== S.myChar && S.chars.has(pl)) {
@@ -3038,12 +3058,18 @@ const Store = (() => {
   /* ---------------------------------------------- who runs a campaign */
   const campDms = (cid) => {
     const c = S.camps.get(cid || S.camp);
-    return c && Array.isArray(c.dm) ? c.dm.filter((x) => typeof x === 'string') : [];
+    // (a campaign that came from another table can name people who have no account here: as at the server, they don't count)
+    const here = (x) => typeof x === 'string' && (!S.accountsMode || !S.accounts.size || S.accounts.has(x));
+    return c && Array.isArray(c.dm) ? c.dm.filter(here) : [];
   };
+  // At somebody else's table: a friend's online table, or a page on claude.ai that isn't yours. There its owner is the DM,
+  // and whoever the campaign names. What you are at your own table doesn't count, and nobody takes the role by themselves:
+  // a DM gives it to them, on the campaign's page. (The host's other devices, signed in to the same account, aren't visitors.)
+  const visiting = () => !S.me.isOwner && (S.p2p ? S.p2p.role === 'guest' && !(S.p2p.host && S.p2p.host === S.me.pk) : S.mode === 'remote' && !S.server && !!S.me.uid);
   // Has this person the DM role at this table, whatever the campaign? (Everyone's homebrew is theirs to tidy, and
   // campaigns that name nobody are theirs to run.)
   function tableDm() {
-    if (WATCH) return false;
+    if (WATCH || visiting()) return false;
     const a = S.me.acct && S.accounts.get(S.me.acct);
     if (a && a.dm != null) return !!a.dm;
     if (S.accountsMode) return !!S.authUser.dm;
@@ -3055,8 +3081,8 @@ const Store = (() => {
     if (WATCH) return false;
     const dms = campDms();
     if (S.accountsMode) return dms.length ? dms.includes(S.me.pk) : tableDm();
-    // Elsewhere everyone is trusted and can take the role in People and settings. On this device alone there's nobody
-    // else, and a host may have become somebody else since (signed out, a new account): the names don't bind them.
+    // Where only a password keeps the table, everyone is trusted and can take the role in People and settings. On this device
+    // alone there's nobody else, and a host may have become somebody else since (signed out, a new account): the names don't bind them.
     if (S.mode !== 'local' && dms.length && (!S.me.isOwner || dms.some((id) => id === S.me.pk || S.accounts.has(id)))) return dms.includes(S.me.pk);
     return tableDm();
   }
@@ -3507,7 +3533,7 @@ const Store = (() => {
     },
     campOf, // one of that list, with whatever changed since
     campaignInfo: (id) => campOf({ id: id || S.camp, name: !id || id === S.camp ? S.game.cname || S.campName : '' }),
-    tableDm,
+    tableDm, visiting,
     // someone's hero, as it is in another campaign
     async heroIn(cid, id) {
       const p = 'chars/' + id;
@@ -3643,7 +3669,7 @@ const Store = (() => {
     inviteLink: () => (S.p2p ? location.origin + location.pathname + location.search + '#join=' + S.p2p.code
       : S.server ? location.origin + location.pathname + '?c=' + S.camp + (S.accountsMode ? '#invite' + (S.invite ? '=' + encodeURIComponent(S.invite) : '') : '') : ''),
     setRole(dm) {
-      if (S.accountsMode) return; // the table owner and the campaign decide who is a DM
+      if (S.accountsMode || visiting()) return; // the table owner and the campaign decide who is a DM
       S.dm = !!dm;
       LS.set('tt.role', dm ? 'dm' : 'player');
       saveToAccount({ dm: dm ? 1 : 0 });

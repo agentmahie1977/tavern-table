@@ -94,10 +94,11 @@ const isGlobal = (p) => /^(homebrew|accounts|art|library|campaigns)\//.test(p);
 // nobody else is sent it (others hear it as missing)
 const isPrivate = (p, d) => ACCOUNTS && !!d && d.vis === 'me' && p.startsWith('homebrew/');
 // Who runs a campaign: the people it names, or (one that names nobody) whoever has the DM role.
-// So someone can be the DM of their own campaign and a player in all the others.
+// So someone can be the DM of their own campaign and a player in all the others. Names without an account here don't
+// count (a campaign that came in with a backup from another table): it would have no DM at all.
 const campDms = (cid) => {
   const c = table('main').docs.get('campaigns/' + cid);
-  return c && Array.isArray(c.dm) ? c.dm : [];
+  return c && Array.isArray(c.dm) ? c.dm.filter((id) => userById(id)) : [];
 };
 const runs = (user, cid) => (campDms(cid).length ? campDms(cid).includes(user.id) : !!user.dm);
 // What one signed-in person may see of a document: the document, a cut-down copy, or null (they hear it as

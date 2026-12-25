@@ -68,7 +68,7 @@ const SOUNDCLOUD = `<!doctype html><body style="margin:0;background:#f50"><scrip
   addEventListener('message', (e) => { if (e.source !== parent) return; const m = JSON.parse(e.data);
     if (m.method === 'addEventListener') { want.add(m.value); if (m.value === 'ready') say('ready'); }
     if (m.method === 'play' && !on) { on = true; t0 = performance.now(); if (want.has('play')) say('play', {}); }
-    if (m.method === 'pause') { base = now(); on = false; }
+    if (m.method === 'pause') { base = now(); if (on && want.has('pause')) say('pause', {}); on = false; }
     if (m.method === 'seekTo') { base = m.value / 1000; t0 = performance.now(); }
     if (m.method === 'setVolume') vol = m.value;
     if (m.method === 'getDuration') say('getDuration', LEN * 1000); });
@@ -197,7 +197,8 @@ const paste = async (p, text) => {
         const v = await fn();
         results.push(['ok', name, (v === undefined ? '' : JSON.stringify(v).slice(0, 160)) + ` ${((Date.now() - t) / 1000).toFixed(1)}s`]);
       } catch (e) {
-        results.push(['FAIL', name, String(e.message || e).split('\n').slice(0, 7).join(' ').slice(0, 900)]);
+        const line = (String(e.stack).match(/check_music\.js:(\d+)/g) || []).map((x) => x.split(':')[1]).slice(0, 2).join(', called from ');
+        results.push(['FAIL', name, `line ${line}: ` + String(e.message || e).split('\n').slice(0, 7).join(' ').slice(0, 900)]);
         if (SHOTS) for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(SHOTS, `fail-${results.length}-${i}.png`) }).catch(() => {});
         for (const p of pages) await p.evaluate(() => UI.kit.Sheet.cur && UI.kit.Sheet.close()).catch(() => {});
       }
@@ -695,6 +696,75 @@ async function twoPeople({ open, step, shot, file }) {
     const [a, b] = [await yt(dm), await yt(pl)];
     expect(a.st === 1 && b.st === 1 && Math.abs(a.t - b.t) < 3, JSON.stringify([a, b]));
     await shot(pl, 'player-video');
+  });
+  // a finger on the video or on a player's own button, not a message from our page
+  const press = (p, re, what) => frame(p, re).evaluate((w) => dispatchEvent(new MessageEvent('message', { source: parent, data: JSON.stringify(/youtube/.test(location.href) ? { event: 'command', func: w + 'Video' } : { method: w }) })), what);
+  const note = (p) => p.evaluate(() => document.querySelector('#tune .tune-note').textContent);
+  const opts = (p) => {
+    const q = new URL(frame(p, /youtube/).url()).searchParams;
+    return [q.get('controls'), q.get('disablekb')].join();
+  };
+  await step('only the DM’s window has YouTube’s buttons; a player who taps the video doesn’t stop the music', async () => {
+    expect(opts(pl) === '0,1' && opts(dm) === ',', opts(pl) + ' and ' + opts(dm));
+    await press(pl, /youtube/, 'pause');
+    await until(pl, () => st('Tavern song').s === 'paused');
+    expect(/Only the DM can stop it/.test(await note(pl)), await note(pl));
+    await shot(pl, 'player-tap');
+    await until(pl, () => plays('Tavern song'), null, 2500);
+    const s = await spots('Tavern song');
+    expect(s.apart < 3.2 && (await dm.evaluate(() => plays('Tavern song') && trk('Tavern song').play.on === 1)), JSON.stringify(s));
+    // over and over: something on this phone wants it off (a call, another app). It isn't fought, and a tap brings it back
+    for (let i = 0; i < 2; i++) {
+      await press(pl, /youtube/, 'pause');
+      await until(pl, () => st('Tavern song').s === 'paused');
+      await until(pl, () => plays('Tavern song'), null, 2500);
+    }
+    await press(pl, /youtube/, 'pause');
+    await wait(1700);
+    expect(await pl.evaluate(() => st('Tavern song').s === 'paused'), 'it is fought');
+    await wait(4600);
+    expect(/^Paused, only for you/.test(await note(pl)), await note(pl));
+    await press(pl, /youtube/, 'play');
+    await until(pl, () => plays('Tavern song'));
+    // the DM's own button stops it for the DM, and it stays
+    await press(dm, /youtube/, 'pause');
+    await wait(1700);
+    expect(await dm.evaluate(() => st('Tavern song').s === 'paused'), 'the DM’s own pause didn’t hold');
+    await press(dm, /youtube/, 'play');
+    await until(dm, () => plays('Tavern song'));
+  });
+  await step('SoundCloud: the same for its buttons, and someone who jumps ahead is brought back', async () => {
+    await dm.evaluate(() => Store.Act.put('music', 'sc1', { name: 'Harp', url: 'https://soundcloud.com/some-one/harp', vol: 0.6, loop: 1, play: { on: 0, at: 0, pos: 0 } }));
+    await until(dm, () => !!trk('Harp'));
+    await dm.evaluate(() => Music.play('sc1', 0));
+    await until(pl, () => plays('Harp') && Store.S.music.size === 1);
+    await press(pl, /soundcloud/, 'pause');
+    await until(pl, () => st('Harp').s === 'paused');
+    await until(pl, () => plays('Harp'), null, 2500);
+    await frame(pl, /soundcloud/).evaluate(() => dispatchEvent(new MessageEvent('message', { source: parent, data: JSON.stringify({ method: 'seekTo', value: 20000 }) })));
+    expect(await frame(pl, /soundcloud/).evaluate(() => state().t > 19), 'the jump didn’t happen');
+    await frame(pl, /soundcloud/).waitForFunction(() => state().t < 17, null, { timeout: 9000 });
+    const s = await spots('Harp');
+    expect(s.apart < 3.2, JSON.stringify(s));
+    await dm.evaluate(() => Store.Act.remove('music', 'sc1'));
+    return s;
+  });
+  await step('a player who is made a DM gets the buttons, and loses them again', async () => {
+    await dm.evaluate(() => Music.play(trk('Tavern song').id, 5));
+    await until(pl, () => plays('Tavern song'));
+    const ids = await Promise.all([dm, pl].map((p) => p.evaluate(() => Store.S.me.pk)));
+    const run = (l) => dm.evaluate((x) => Store.saveCampaign('main', { dm: x }), l);
+    await run(ids);
+    await until(pl, () => Store.S.dm && !!document.querySelector('[data-act=mu-add]') && plays('Tavern song'), null, 12000);
+    expect(opts(pl) === ',', 'as a DM: ' + opts(pl));
+    await pl.click('.np [data-act=mu-play]');
+    await until(dm, () => !trk('Tavern song').play.on);
+    await pl.evaluate(() => Music.play(trk('Tavern song').id, 5));
+    await until(dm, () => plays('Tavern song'));
+    await run([ids[0]]);
+    await until(pl, () => !Store.S.dm && !document.querySelector('[data-act=mu-add]') && plays('Tavern song'), null, 12000);
+    expect(opts(pl) === '0,1', 'as a player again: ' + opts(pl));
+    expect((await pl.evaluate(() => Store.Act.patch('music', trk('Tavern song').id, { play: { on: 0, at: 0, pos: 0 } }))) === false && (await dm.evaluate(() => trk('Tavern song').play.on === 1)), 'the server let a player stop it');
   });
   await step('an uploaded file reaches the player, and only once', async () => {
     const got = [];

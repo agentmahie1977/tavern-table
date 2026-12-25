@@ -169,6 +169,11 @@ const Tunes = (() => {
     if (x.origin) p.set('origin', x.origin);
     if (x.start) p.set('start', String(Math.floor(x.start)));
     if (x.mute) p.set('mute', '1');
+    if (x.bare) {
+      // a player's window: YouTube's own switches for no buttons and no keys (the DM says what plays)
+      p.set('controls', '0');
+      p.set('disablekb', '1');
+    }
     if (t.k === 'ytl') {
       p.set('listType', 'playlist');
       p.set('list', t.list);

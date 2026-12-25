@@ -39,7 +39,8 @@ opens faster, and your heroes open without internet too, to read and to roll dic
 **Campaigns** (tap the campaign's name, top left)
 - All your campaigns on one page, as cards: picture, who runs it, who plays, the next game, when you last played
 - A page for each campaign: what it's about, heroes, players, the next game, notes for everyone and notes only the DM sees, and an invite link
-- Everyone can start a campaign and is its DM; in a friend's campaign they're a player. A DM can make someone else DM too
+- Everyone can start a campaign and is its DM; in a friend's campaign they're a player, until its DM makes them a DM too
+  (on the campaign's page)
 - Each campaign has its own maps, heroes, encounters, chat, journal and dates; homebrew is shared by all of them, and maps and heroes can be copied across
 
 **The map**
@@ -61,7 +62,8 @@ opens faster, and your heroes open without internet too, to read and to roll dic
 - Chat with whispers, slash commands, macros, inline rolls, secret rolls, 3D dice and the full dice language
 - Journal with pages for some or everyone, DM notes, links and tags; cards and hands; roll tables
 - Music for everyone at once: YouTube videos and playlists, links to sound files, a shelf of free music, Tabletop Audio's
-  ambiences and your own files. Playlists, one-tap sound effects, music per scene; each person has their own volume
+  ambiences and your own files. Playlists, one-tap sound effects, music per scene. Only the DM controls it; each person
+  sets how loud it is on their own device
 - The next game: date and time at the top of the table, in everyone's own time zone, and who can come
 - Encounter builder: it shows how hard the fight is while you add monsters, offers the ones that fit your party, or fills the fight for you.
   Saved fights wait in a list and start with one tap

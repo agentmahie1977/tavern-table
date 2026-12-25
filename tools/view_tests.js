@@ -96,7 +96,14 @@ module.exports = async function viewTests({ w, ok, no, check, read, snap, D, P, 
   await see('track that isn’t playing', 'music/m1', none);
   await ok('DM plays it', w(D, 'upd', 'music/m1', { play: { on: 1, at: 5 } }));
   await see('track that is playing, without its playlist’s name', 'music/m1', (x) => x && x.play.on === 1 && x.url && x.who === 'Ann' && !('list' in x), (x) => x && x.list === 'Act 3: the betrayal');
+  // the music is the DM's alone
   await no('player stops the music for everyone', w(P, 'upd', 'music/m1', { play: { on: 0 } }));
+  await no('player moves it to another spot', w(P, 'upd', 'music/m1', { play: { on: 1, at: 99, pos: 30 } }));
+  await no('player makes it louder for everyone', w(P, 'upd', 'music/m1', { vol: 1 }));
+  await no('player puts on something else', w(P, 'set', 'music/m2', { name: 'Mine', by: pip, url: 'https://example.com/b.mp3', play: { on: 1, at: 5 } }));
+  await no('player writes over it', w(P, 'set', 'music/m1', { name: 'Mine', by: pip, url: 'https://example.com/b.mp3', play: { on: 1, at: 5 } }));
+  await no('player deletes it', w(P, 'del', 'music/m1'));
+  await no('player changes how the playlist goes on', w(P, 'upd', 'game/state', { pl: { x1: { mode: 'shuffle', seen: [] } } }));
   await ok('DM stores a file', w(D, 'set', 'files/f1', { name: 'Dragon', by: dana }));
   await see('art library', 'files/f1', none);
   // cards
