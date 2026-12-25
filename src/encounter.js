@@ -35,6 +35,7 @@ const Encounters = (() => {
   let part = 'add'; // on a narrow screen: choosing monsters, or the fight
   const find = { mon: '', saved: '', limit: 60 };
   let sideTop = 0; // how far the fight is scrolled, when it stands beside the monsters
+  let side = null; // and the part of the page it stands in
   let loading = '';
   let filters = false; // the rest of the filters are open
 
@@ -54,6 +55,7 @@ const Encounters = (() => {
   const redraw = () => K.renderPanel('encounter', true);
   const toTop = () => {
     sideTop = 0;
+    if (side) side.scrollTop = 0;
     const el = $('#p-encounter');
     if (el) el.scrollTop = 0;
   };
@@ -595,10 +597,11 @@ const Encounters = (() => {
     keep();
     redraw();
   }
-  // drawing the panel again puts the fight back to its top when it scrolls by itself
+  // when this part of the panel is new, the fight is back at its top: it scrolls by itself
   function after() {
     const x = $('#p-encounter .enc-side');
-    if (!x) return;
+    if (!x || x === side) return;
+    side = x;
     x.scrollTop = sideTop;
     x.addEventListener('scroll', () => (sideTop = x.scrollTop), { passive: true });
   }

@@ -392,13 +392,18 @@ async function panels() {
   await tap(t, 'a new line in the chat', (i) => Store.Act.log({ kind: 'chat', who: 'Tam', text: 'Line ' + i }), 9);
   await p.evaluate(() => UI.kit.show('heroes'));
   await wait(300);
-  await tap(t, 'open a hero’s sheet', () => document.querySelector('#p-heroes [data-act="open-hero"]').click(), 5, () => {
+  await tap(t, 'open a hero’s sheet', () => {
+    const b = document.querySelector('#p-heroes [data-act="open-hero"]');
+    window.__open = b.dataset.id;
+    b.click();
+  }, 5, () => {
     const b = document.querySelector('#p-heroes [data-act="hero-back"]');
     b && b.click();
   });
   await wait(300);
-  await tap(t, 'a hero loses hit points, sheet open', (i) => {
-    const c = [...Store.S.chars.values()][0];
+  await tap(t, 'this hero loses hit points, sheet open', (i) => Store.Act.patchChar(window.__open, { hp: 30 - i }), 9);
+  await tap(t, 'another hero loses hit points, sheet open', (i) => {
+    const c = [...Store.S.chars.values()].find((x) => x.id !== window.__open);
     Store.Act.patchChar(c.id, { hp: 30 - i });
   }, 9);
   await tap(t, 'a book page with 300 monsters: type a letter', (i) => {

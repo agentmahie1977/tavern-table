@@ -124,7 +124,7 @@ const Chat = (() => {
     if (e.hid && !S.dm) return html`<div class="entry sys"><div><div class="lbl">A message was hidden.</div></div></div>`;
     const mayHide = e.id && !e.mine && (S.dm || e.by === S.me.pk) && !S.readOnly;
     const more = mayHide ? html`<button type="button" class="ent-x" data-act="msg-hide" data-id="${e.id}" title="${e.hid ? 'Show this message again' : 'Hide this message'}" aria-label="${e.hid ? 'Show this message again' : 'Hide this message'}">${icon(e.hid ? 'eye' : 'eye-off')}</button>` : '';
-    const head = html`<div class="who">${avatar(e)}<b>${e.who || 'Someone'}</b><span>${when}${to ? ` · ${to}` : ''}${e.ooc ? ' · out of character' : ''}</span>${more}</div>`;
+    const head = html`<div class="${ST.ava ? 'who' : 'who dot'}">${avatar(e)}<b>${e.who || 'Someone'}</b><span>${when}${to ? ` · ${to}` : ''}${e.ooc ? ' · out of character' : ''}</span>${more}</div>`;
     const cls = [e.priv || e.to || e.mine ? 'priv' : '', e.hid ? 'hid' : ''].join(' ');
     const wrap = (inner, k) => html`<div class="entry ${cls} ${k || ''}" style="--c:${col}"><div>${head}${inner}</div></div>`;
     switch (e.kind) {
@@ -987,6 +987,7 @@ const Chat = (() => {
     const hide = LS.get('tt.barOff', []);
     const list = ST.bar && !S.readOnly ? macroList().filter((m) => m.bar && !hide.includes(m.id)).slice(0, 30) : [];
     el.hidden = !list.length;
+    document.body.classList.toggle('has-macros', !!list.length);
     K.setHTML(el, list.map((m) => html`<button type="button" class="mbtn" data-m="${m.id}" style="--c:${safeColor(m.color) || '#e0a02f'}">${m.name || 'Macro'}</button>`));
     document.getElementById('board').classList.toggle('has-bar', !el.hidden);
   }

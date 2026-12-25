@@ -239,7 +239,7 @@ const Camps = (() => {
     const hp = Store.heroHp(ch);
     const who = own ? 'Yours' : free ? 'Waiting for a player' : nameOf(ch.owner) || (ch.owner ? 'A player' : 'Nobody’s');
     const may = !S.readOnly && (S.dm || own);
-    return html`<div class="hero-card ${S.myChar === ch.id ? 'me' : ''}"><button type="button" class="hero-open" data-act="hero" data-id="${ch.id}">${disc(ch.name, ch.color, ch.portrait, 'lg')}
+    return html`<div class="hero-card ${S.myChar === ch.id ? 'me' : ''} ${free && !S.readOnly ? 'free' : ''}"><button type="button" class="hero-open" data-act="hero" data-id="${ch.id}">${disc(ch.name, ch.color, ch.portrait, 'lg')}
         <span class="main"><span class="title">${ch.name || 'Hero'}</span><span class="sub">${K.heroLine(ch)}</span><span class="sub">${who}${d && d.ac ? ` · AC ${d.ac}` : ''}${hp && hp.max ? ` · HP ${hp.hp}/${hp.max}` : ''}</span>${hp && hp.max ? hpBar(hp.hp, hp.max) : ''}</span></button>
       ${free && !S.readOnly ? html`<button type="button" class="btn btn-sm btn-primary" data-act="hero-take" data-id="${ch.id}">Take this hero</button>` : ''}
       ${may ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm hero-more" data-act="hero-more" data-id="${ch.id}" aria-label="More about ${ch.name || 'this hero'}">${icon('more')}</button>` : ''}</div>`;

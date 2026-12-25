@@ -249,6 +249,7 @@ const UI = (() => {
         <div class="sheet-head"><h2></h2><button type="button" class="btn btn-ghost btn-icon btn-sm" data-close aria-label="Close">${icon('x').__html}</button></div>
         <div class="sheet-body"></div></div>`;
       host.appendChild(wrap);
+      document.body.classList.add('has-sheet');
       wrap.querySelector('h2').textContent = o.title;
       wrap.querySelector('.sheet').setAttribute('aria-label', o.title);
       const body = wrap.querySelector('.sheet-body');
@@ -317,6 +318,7 @@ const UI = (() => {
       Sheet.cur = null;
       c.unsubs.forEach((u) => u());
       c.wrap.remove();
+      document.body.classList.remove('has-sheet');
       if (!silent && c.o.onClose) c.o.onClose();
     },
   };
@@ -473,9 +475,46 @@ const UI = (() => {
     const wide = sideWide || (H.view === 'build' && currentPanel() === 'heroes') || (currentPanel() === 'encounter' && Encounters.building());
     if (!main || main.classList.contains('side-wide') === wide) return;
     main.classList.toggle('side-wide', wide);
+    document.body.classList.toggle('wide-side', wide);
     const b = $('#sideWide');
     if (b) b.setAttribute('aria-pressed', String(sideWide));
     Board.refresh();
+  }
+  /* ---- a panel is written again after every change, but what stays the same stays on the screen: then the browser
+     lays out one card instead of the whole sheet. A part with something typed into it counts as changed, so the
+     field starts over, as it does when everything is new. */
+  const fresh = document.createElement('template');
+  const FIELD = 'input, textarea, select';
+  const typedIn = (f) => {
+    if (f.type === 'checkbox' || f.type === 'radio') return f.checked !== f.defaultChecked;
+    if (f.tagName === 'SELECT') return f.selectedIndex !== Math.max(0, [...f.options].map((o) => o.defaultSelected).lastIndexOf(true));
+    return f.value !== f.defaultValue || !!(f.validity && f.validity.badInput);
+  };
+  const stays = (a, b) => a.isEqualNode(b) && !(a.nodeType === 1 && ((a.matches(FIELD) && typedIn(a)) || [...a.querySelectorAll(FIELD)].some(typedIn)));
+  // the same box around different things: then it's worth looking inside
+  const sameBox = (a, b) => a.nodeType === 1 && b.nodeType === 1 && a.tagName === b.tagName && a.tagName !== 'SELECT' && !!a.firstElementChild && !!b.firstElementChild &&
+    a.attributes.length === b.attributes.length && [...a.attributes].every((t) => b.getAttribute(t.name) === t.value);
+  function renew(from, to, deep) {
+    const a = [...from.childNodes];
+    const b = [...to.childNodes];
+    let i = 0;
+    let x = a.length;
+    let y = b.length;
+    while (i < x && i < y && stays(a[i], b[i])) i++;
+    while (x > i && y > i && stays(a[x - 1], b[y - 1])) {
+      x--;
+      y--;
+    }
+    if (x === y) { // as many as before: each against the one in its place
+      for (; i < x; i++) {
+        if (deep && sameBox(a[i], b[i])) renew(a[i], b[i], deep - 1);
+        else if (!stays(a[i], b[i])) a[i].replaceWith(b[i]);
+      }
+      return;
+    }
+    const at = a[x] || null;
+    a.slice(i, x).forEach((n) => n.remove());
+    b.slice(i, y).forEach((n) => from.insertBefore(n, at));
   }
   function renderPanel(id, force) {
     const p = panels[id];
@@ -493,8 +532,18 @@ const UI = (() => {
     const s = html`<div class="panel-in">${p.render()}</div>`.__html;
     if (s === p.last && p.el.firstChild) return p.fill && p.fill();
     p.last = s;
-    const st = p.el.scrollTop;
     const [fid, caret] = focusInfo(p.el);
+    if (p.renew && p.el.firstChild) {
+      fresh.innerHTML = s;
+      keepFolds(fresh.content);
+      renew(p.el, fresh.content, 4);
+      fresh.innerHTML = '';
+      if (fid && !(document.activeElement && document.activeElement.id === fid)) restoreFocus(p.el, fid, caret);
+      if (p.after) p.after();
+      if (id === 'heroes' || id === 'encounter') sizeSide();
+      return;
+    }
+    const st = p.el.scrollTop;
     // a list that keeps itself up to date (fill) moves over as it is
     const kept = p.fill && p.el.querySelector('[data-kept]');
     p.el.innerHTML = s;
@@ -3159,16 +3208,20 @@ const UI = (() => {
     if (TABS.some((t) => t.id === POP && t.id !== 'table')) {
       tab = sideTab = POP;
       document.getElementById('app').classList.add('pop');
+      document.body.classList.add('no-side');
     }
-    if (Store.WATCH) document.getElementById('app').classList.add('watch');
+    if (Store.WATCH) {
+      document.getElementById('app').classList.add('watch');
+      document.body.classList.add('no-side');
+    }
     if (hot && hot.tab) tab = hot.tab;
     if (hot && hot.sideTab) sideTab = hot.sideTab;
-    panel('heroes', { render: heroesRender, act: (a, b, e) => (H.view === 'build' ? Builder.act(a, b, e) : heroAct(a, b, e)), input: heroInput, change: heroChange, after: () => {
+    panel('heroes', { renew: true, render: heroesRender, act: (a, b, e) => (H.view === 'build' ? Builder.act(a, b, e) : heroAct(a, b, e)), input: heroInput, change: heroChange, after: () => {
       const st = panels.heroes.el.querySelector('.step[aria-current]');
       if (st) st.parentElement.scrollLeft = st.offsetLeft - st.parentElement.clientWidth / 2 + st.offsetWidth / 2;
     } });
-    panel('encounter', { render: () => Encounters.render(), act: (a, b) => Encounters.act(a, b), input: (t) => Encounters.input(t), change: (t) => Encounters.change(t), after: () => Encounters.after() });
-    panel('combat', { render: combatRender, act: combatAct, change: combatChange });
+    panel('encounter', { renew: true, render: () => Encounters.render(), act: (a, b) => Encounters.act(a, b), input: (t) => Encounters.input(t), change: (t) => Encounters.change(t), after: () => Encounters.after() });
+    panel('combat', { renew: true, render: combatRender, act: combatAct, change: combatChange });
     let dragged = null;
     panels.combat.el.addEventListener('dragstart', (e) => {
       const r = e.target.closest && e.target.closest('[data-ini]');

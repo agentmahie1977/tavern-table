@@ -521,9 +521,9 @@ details.fold > .fold-in { padding: 0 0 16px; display: grid; gap: 12px; }
 .hero-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
 .hero-card { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--panel); min-width: 0; }
 .hero-card.me { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-.hero-card:has(.hero-open:hover) { background: var(--raise); }
+.hero-card:hover { background: var(--raise); }
 .hero-card > .btn-primary { flex: 1 1 100%; }
-.hero-card:has(> .btn-primary) .hero-open { flex-basis: calc(100% - 44px); }
+.hero-card.free .hero-open { flex-basis: calc(100% - 44px); }
 .hero-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; }
 .hero-open .disc { width: 60px; height: 60px; font-size: 20px; }
 .hero-open .main { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -614,7 +614,7 @@ body.camps-on #tune { --side: 0px; }
 .entry .who { font-size: 13.5px; color: var(--ink-3); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .entry .who b { color: var(--ink); font-weight: 700; font-size: 15px; }
 .entry .who .disc { width: 28px; height: 28px; font-size: 12px; }
-.entry .who:not(:has(.disc)) b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; background: var(--c); }
+.entry .who.dot b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; background: var(--c); }
 .entry .lbl { font-weight: 700; margin-top: 3px; }
 .entry .res { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 6px; margin-top: 5px; }
 .entry .res > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; column-gap: 10px; padding: 7px 11px; min-height: 50px; background: var(--raise); border-radius: var(--r); }
@@ -1086,7 +1086,7 @@ kbd { font: 700 13.5px/1.4 var(--font-ui); background: var(--raise); border: 1px
 .card > p, .choice > p, .feature > p, .chosen > p, .build-body > p, .panel-in > p.hint, .sheet-body > p, .fold-in > p, .stack > p, .lvl-block p.hint { margin: 0; }
 .row .main .title.wrap { white-space: normal; overflow-wrap: anywhere; }
 @media (min-width: 960px) {
-  body:has(#main.side-wide) #toasts { right: auto; left: calc(var(--rail) + 8px); width: min(340px, calc(100% - 800px)); min-width: 240px; }
+  .wide-side #toasts { right: auto; left: calc(var(--rail) + 8px); width: min(340px, calc(100% - 800px)); min-width: 240px; }
 }
 .tune-row { display: grid; grid-template-columns: minmax(90px, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end; }
 .tune-row > .small { align-self: center; }
@@ -1270,14 +1270,14 @@ button.mini-pic { border: 1px solid var(--line-2); cursor: pointer; padding: 0; 
 #tune[data-c^="t"] { top: 108px; }
 #tune[data-c^="b"] { bottom: 12px; }
 #tune[data-c="br"] { bottom: 88px; }
-body:has(#macroBar:not([hidden])) #tune[data-c="bl"] { bottom: 58px; }
-body:has(#main.side-wide) #tune { --side: min(760px, calc(100vw - 300px)); }
-body:has(#app.watch) #tune, body:has(#app.pop) #tune { --side: 0px; }
+.has-macros #tune[data-c="bl"] { bottom: 58px; }
+.wide-side #tune { --side: min(760px, calc(100vw - 300px)); }
+.no-side #tune { --side: 0px; }
 @media (min-width: 960px) {
   .tune-t.tune-r #toasts { top: 360px; }
   /* with a sheet open the window goes to the edge and the sheet stands beside it */
-  body:has(.sheet) #tune[data-c$="l"] { left: 12px; }
-  body:has(.sheet) #tune[data-c$="r"] { right: 12px; }
+  .has-sheet #tune[data-c$="l"] { left: 12px; }
+  .has-sheet #tune[data-c$="r"] { right: 12px; }
   .tune-on .sheet { --sw: min(640px, calc(100vw - 400px)); width: var(--sw); }
   .tune-on .sheet.wide { --sw: min(820px, calc(100vw - 400px)); }
   .tune-l .sheet { left: max(50%, calc(384px + var(--sw) / 2)); }
@@ -1294,8 +1294,8 @@ body:has(#app.watch) #tune, body:has(#app.pop) #tune { --side: 0px; }
   .tune-t #toasts { top: calc(312px + env(safe-area-inset-top, 0px)); }
 }
 @media (max-width: 959px) and (min-height: 561px) {
-  body:has(.sheet) #tune[data-c^="t"] { top: calc(8px + env(safe-area-inset-top, 0px)); }
-  body:has(.sheet) #tune[data-c^="b"] { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .has-sheet #tune[data-c^="t"] { top: calc(8px + env(safe-area-inset-top, 0px)); }
+  .has-sheet #tune[data-c^="b"] { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
   .tune-on .sheet { top: auto; max-height: calc(100% - 262px - env(safe-area-inset-top, 0px)); animation: none; }
   .tune-b .sheet { bottom: calc(252px + env(safe-area-inset-bottom, 0px)); }
   .tune-t.tune-l .initstrip { left: 216px; }
@@ -1308,7 +1308,7 @@ body:has(#app.watch) #tune, body:has(#app.pop) #tune { --side: 0px; }
 /* a phone held sideways: beside it instead of under it */
 @media (max-width: 959px) and (max-height: 560px) {
   #tune { --w: 200px; }
-  body:has(.sheet) #tune { top: 8px; bottom: auto; }
+  .has-sheet #tune { top: 8px; bottom: auto; }
   .tune-l #side .panel { margin-left: 216px; }
   .tune-r #side .panel { margin-right: 216px; }
   .tune-t #side .panel-in { padding-top: 16px; }

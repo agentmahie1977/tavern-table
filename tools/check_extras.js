@@ -194,6 +194,121 @@ const expect = (cond, msg) => {
     expect(late, 'the rules text was there before, so this proves nothing');
     await r.context().close();
   });
+  /* ------------------------------------------------- panels that keep what didn't change */
+  await step('after every change a panel is exactly what a new drawing would be', async () => {
+    const r = await p.evaluate(async () => {
+      const { panels, show, renderPanel } = UI.kit;
+      const A = Store.Act;
+      const nap = () => new Promise((k) => requestAnimationFrame(() => setTimeout(k, 15)));
+      let seed = 7;
+      const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+      const plain = (h) => h.replace(/ open=""/g, ''); // folds stay as the person left them
+      const bad = [];
+      const seen = new Set();
+      let drawn = 0;
+      const look = async (id, what) => {
+        await nap();
+        renderPanel(id, true);
+        const t = document.createElement('template');
+        t.innerHTML = panels[id].last;
+        drawn++;
+        if (plain(panels[id].el.innerHTML) !== plain(t.innerHTML)) bad.push(id + ' after ' + what);
+      };
+      const id = A.saveChar(null, { name: 'Quill', race: 'human', cls: 'wizard', level: 5, owner: Store.S.me.pk, base: { str: 8, dex: 14, con: 13, int: 15, wis: 12, cha: 10 }, spells: ['fireball', 'shield', 'light'], coins: { gp: 9 }, inv: [{ id: 'a', n: 'Rope', q: 1 }, { id: 'b', n: 'Torch', q: 5 }] });
+      while (!Store.S.chars.has(id)) await nap();
+      const ch = () => Store.S.chars.get(id);
+      show('heroes');
+      await look('heroes', 'the list');
+      document.querySelector(`#p-heroes [data-act=open-hero][data-id="${id}"]`).click();
+      await look('heroes', 'opening');
+      const conds = ['blinded', 'prone', 'poisoned'];
+      const HERO = {
+        hp: () => A.patchChar(id, { hp: rnd(24) }),
+        'no hit points': () => A.patchChar(id, { hp: 0, death: { s: rnd(3), f: rnd(3) } }),
+        'temporary hit points': () => A.patchChar(id, { tmp: rnd(9) }),
+        inspiration: () => A.patchChar(id, { insp: !ch().insp }),
+        coins: () => A.patchChar(id, { coins: { gp: rnd(500) } }),
+        'one more item': () => A.patchChar(id, { inv: ch().inv.concat({ id: 'x' + seed, n: ['Dagger', 'Bell', 'Potion of healing'][rnd(3)], q: 1 + rnd(4) }) }),
+        'one item less': () => A.patchChar(id, { inv: ch().inv.filter((x, i, l) => i !== rnd(l.length || 1)) }),
+        'items turned around': () => A.patchChar(id, { inv: ch().inv.slice().reverse() }),
+        'a condition': () => A.patchChar(id, { conds: conds.filter(() => rnd(2)) }),
+        exhaustion: () => A.patchChar(id, { exh: rnd(6) }),
+        concentration: () => A.patchChar(id, { conc: rnd(2) ? { n: 'Shield' } : { n: '' } }),
+        notes: () => A.patchChar(id, { notes: 'Clue ' + rnd(99) }),
+        level: () => A.patchChar(id, { level: 1 + rnd(20) }),
+        'another class': () => A.patchChar(id, { cls: ['wizard', 'fighter', 'cleric', 'rogue'][rnd(4)] }),
+        color: () => A.patchChar(id, { color: ['#aa3333', '#33aa33'][rnd(2)] }),
+        spells: () => A.patchChar(id, { spells: ['fireball', 'shield', 'light', 'fly', 'sleep'].filter(() => rnd(2)) }),
+      };
+      const names = Object.keys(HERO);
+      for (let i = 0; i < 90; i++) {
+        const k = i < names.length ? names[i] : names[rnd(names.length)];
+        HERO[k]();
+        await look('heroes', k);
+      }
+      // the turn order
+      show('combat');
+      const ini = [];
+      for (let i = 0; i < 40; i++) {
+        const k = rnd(5);
+        if (k < 2 || !ini.length) ini.push(A.initSet(null, { name: 'Rat ' + i, val: rnd(25), dex: 1, kind: 'custom', ts: i }));
+        else if (k === 2) A.initRemove(ini.splice(rnd(ini.length), 1)[0]);
+        else if (k === 3) A.initSet(ini[rnd(ini.length)], { val: rnd(25) });
+        else A.setGame({ combat: 1, turn: ini[rnd(ini.length)], round: 1 + rnd(4) });
+        await look('combat', 'step ' + i);
+      }
+      await A.setGame({ combat: 0, turn: '', round: 1 });
+      // a fight: monsters in, out, more, fewer, another search
+      show('encounter');
+      await look('encounter', 'the list');
+      const E = panels.encounter.el;
+      const open = E.querySelector('[data-act=new], [data-act=enc-new]');
+      if (open) open.click();
+      await look('encounter', 'a new fight');
+      for (let i = 0; i < 45; i++) {
+        const l = [...E.querySelectorAll('button[data-act]')].filter((b) => /^(add|cnt|step|fits|filters|all|clear|again|hard|mode|more-mons|fill|part|hp)$/.test(b.dataset.act) && !b.disabled);
+        const q = E.querySelector('input[type=search]');
+        let what = 'a search';
+        if (q && rnd(4) === 0) {
+          q.value = ['go', 'dragon', '', 'wolf'][rnd(4)];
+          q.dispatchEvent(new Event('input', { bubbles: true }));
+        } else if (l.length) {
+          const b = l[rnd(l.length)];
+          what = b.dataset.act;
+          b.click();
+        }
+        seen.add(what);
+        await look('encounter', what);
+      }
+      UI.kit.Sheet.close(true);
+      show('heroes');
+      return { seen: [...seen], drawn, bad: [...new Set(bad)] };
+    });
+    expect(!r.bad.length, 'not the same: ' + r.bad.slice(0, 6).join(', '));
+    expect(r.drawn > 130, 'too few drawings: ' + r.drawn);
+    return r.drawn + ' drawings, in a fight: ' + r.seen.join(' ');
+  });
+  await step('one lost hit point leaves the rest of the sheet alone; a typed number is used once', async () => {
+    await p.evaluate(async () => {
+      const c = [...Store.S.chars.values()].find((x) => x.name === 'Quill');
+      await Store.Act.patchChar(c.id, { cls: 'wizard', level: 5, hp: 20, tmp: 0, conds: [], conc: { n: '' } });
+    });
+    await until(p, () => /^20/.test(document.querySelector('#p-heroes .hp-big').textContent));
+    await p.evaluate(() => {
+      window.__skills = document.getElementById('sec-skill');
+      window.__notes = document.getElementById('heroNotes');
+      const f = document.querySelector('#p-heroes details[data-fold]');
+      window.__fold = f;
+      if (f) f.open = true;
+    });
+    await p.fill('#hpAmt', '7');
+    await p.click('#p-heroes [data-act=hp-dmg]');
+    await until(p, () => /^13/.test(document.querySelector('#p-heroes .hp-big').textContent));
+    const r = await p.evaluate(() => ({ typed: document.getElementById('hpAmt').value, skills: window.__skills.isConnected, notes: window.__notes.isConnected, fold: !window.__fold || (window.__fold.isConnected && window.__fold.open) }));
+    expect(r.typed === '', 'the 7 is still in the box');
+    expect(r.skills && r.notes, 'the whole sheet was written again');
+    expect(r.fold, 'an open part of the sheet closed');
+  });
   await step('phone: a tap puts a thing down', async () => {
     await q.evaluate(() => UI.show('table'));
     await q.tap('[data-act=toolbox]');

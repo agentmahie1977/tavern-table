@@ -93,7 +93,8 @@ ratings, initiative tracking, and a shared dice log.
     one card or the last potion, lost first words, a lobby that drops out, a changed network, the host reloading mid-move, the host gone for good.
   - `check_inventory.js` — the inventory on a phone. The Playwright checks take `CHROMIUM_PATH` / `CHROMIUM_ARGS` when Playwright has no browser of its own.
   - `check_app.js [--php]` — the app: opening without the server, coming back, new versions, signing out, a table that doesn't answer.
-  - `check_extras.js` — random treasure and shops, the next game, ready-made pictures (on `docs/`).
+  - `check_extras.js` — random treasure and shops, the next game, ready-made pictures, the printed sheet, and panels that keep what didn't change
+    (on `docs/`).
   - `check_music.js [--phone | --server | --php]` — the music: website on a computer, on a phone, a DM and a player at each server. YouTube,
     SoundCloud, archive.org and sound files are stand-ins in the script, so it needs no internet.
   - `check_campaigns.js [--server | --php | --online]` — the Campaigns section: on this device (computer and phone), a DM and players at each
@@ -133,6 +134,9 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 - A token that didn't change is skipped (`el._doc`), its place and its look are apart (`el._at`, `el._sig`). Who moves a token's element by hand calls
   `byHand(el)`.
 - On the map no blur, no `overflow: hidden` on tokens, no endless animation: each makes every step of a move or zoom dearer.
+- The hero, encounter and combat panels keep what stays the same (`renew()` in ui.js): a lost hit point writes one card, not the sheet. So never put a
+  listener on a single element in there (it would be added again each time); `act`, `input` and `change` of the panel hear everything.
+- No `:has()` in style.css: it is worked out again whenever a panel is written. A class on `body` says it (`has-sheet`, `wide-side`, `no-side`, `has-macros`).
 - Lists that grow (the chat) are kept line by line (`fill` + `data-kept` in a panel). A hidden panel stays laid out (`content-visibility`).
 - `Intl` formatters are made once and only when first needed. `Geo.eye()` answers for single squares; what a token or light sees is kept until the
   walls near it change (`Geo.sameWalls`).
