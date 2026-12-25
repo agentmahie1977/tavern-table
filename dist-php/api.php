@@ -447,6 +447,19 @@ function allowed($cid, $p, $op, $cur, $next, $user) {
     return true;
   }
   if ($col === 'shops') return $cur && $next && prop($cur, 'vis') === 'all' && prop($cur, 'open') && same_but($cur, $next, array('items'));
+  if ($col === 'dates') {
+    // the DM sets the date; everyone else says whether they can come, and only for themselves
+    if (!$cur || !$next || !same_but($cur, $next, array('ans')) || !is_obj(prop($next, 'ans'))) return false;
+    $was = is_obj(prop($cur, 'ans')) ? $cur->ans : new stdClass();
+    $a = prop($next->ans, $me);
+    if ($a !== null) {
+      if (!is_obj($a) || !in_array(prop($a, 'v'), array('y', 'm', 'n'), true) || !same_but(new stdClass(), $a, array('v', 'n', 'at'))) return false;
+      $n = prop($a, 'n');
+      $at = prop($a, 'at');
+      if (($n !== null && (!is_string($n) || strlen($n) > 240)) || ($at !== null && !is_int($at) && !is_float($at))) return false;
+    }
+    return same_but($was, $next->ans, array((string) $me));
+  }
   if ($col === 'scenes') {
     // players open and close ordinary doors, nothing else
     if (!$cur || !$next || !same_but($cur, $next, array('open')) || !is_obj(prop($next, 'open'))) return false;

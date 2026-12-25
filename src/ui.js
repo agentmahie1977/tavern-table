@@ -126,16 +126,17 @@ const UI = (() => {
   // claude.ai pages save through the downloads capability; elsewhere a normal download link
   // on claude.ai the page sits in a frame that can't print, open windows, reach other players directly or play sound from other sites
   const inClaude = () => !!(window.claude && typeof window.claude.use === 'function');
-  async function saveFile(filename, text) {
+  async function saveFile(filename, text, type) {
+    const blob = new Blob([text], { type: type || 'application/json' });
     try {
       const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
       if (dl) {
-        await dl.save({ filename, data: new Blob([text], { type: 'application/json' }) });
+        await dl.save({ filename, data: blob });
         return;
       }
     } catch (e) { /* fall back to a link */ }
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.href = URL.createObjectURL(blob);
     a.download = filename;
     document.body.appendChild(a);
     a.click();
@@ -212,6 +213,21 @@ const UI = (() => {
     } catch (e) { /* number inputs throw */ }
     return [a.id, caret];
   }
+  // The phone's back button (or gesture) does this instead of leaving the table. Gives a function that takes it back.
+  // Only browsers with CloseWatcher (Android); an iPhone has no back button.
+  function onBack(fn) {
+    if (typeof CloseWatcher !== 'function') return () => {};
+    try {
+      const w = new CloseWatcher();
+      w.onclose = fn;
+      return () => {
+        w.onclose = null;
+        w.destroy();
+      };
+    } catch (e) {
+      return () => {};
+    }
+  }
   const Sheet = {
     cur: null,
     open(o) {
@@ -242,7 +258,7 @@ const UI = (() => {
       };
       cur.draw = draw;
       draw();
-      (o.live || []).forEach((ev) => cur.unsubs.push(Store.on(ev, () => {
+      (o.live ? o.live.concat('pics') : []).forEach((ev) => cur.unsubs.push(Store.on(ev, () => {
         if (cur.typing) return;
         draw();
       })));
@@ -273,6 +289,7 @@ const UI = (() => {
       wrap.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') Sheet.close();
       });
+      cur.unsubs.push(onBack(() => Sheet.cur === cur && Sheet.close()));
       setTimeout(() => {
         const s = wrap.querySelector('.sheet');
         if (s && !s.contains(document.activeElement)) s.focus({ preventScroll: true });
@@ -400,6 +417,22 @@ const UI = (() => {
     if (id === 'log') unseenLog = false;
     applyPanels();
     renderTabs();
+    watchBack();
+  }
+  // back on a phone: from a hero to the list of heroes, from any part to the map, and only then out of the app
+  let unback = null;
+  function watchBack() {
+    if (unback) unback();
+    unback = null;
+    if (isWide() || tab === 'table') return;
+    unback = onBack(() => {
+      unback = null;
+      if (tab === 'heroes' && H.view === 'sheet') {
+        H.view = 'list';
+        renderPanel('heroes', true);
+        watchBack();
+      } else show('table');
+    });
   }
   function applyPanels() {
     const p = currentPanel();
@@ -495,12 +528,13 @@ const UI = (() => {
     const hostDown = S.p2p && S.p2p.role === 'host' && S.p2p.status !== 'online';
     const connCls = 'conn ' + (S.mode === 'local' ? 'solo' : S.loaded && !S.offline && !hostDown ? 'live' : '');
     if (conn.className !== connCls) conn.className = connCls;
-    const connTitle = S.mode === 'local' ? 'Solo mode: this device only' : S.offline ? 'Reconnecting…' : S.loaded ? 'Live' : 'Connecting…';
+    const connTitle = S.mode === 'local' ? 'Solo mode: this device only' : S.cold ? 'No connection' : S.offline ? 'Reconnecting…' : S.loaded ? 'Live' : 'Connecting…';
     if (conn.title !== connTitle) conn.title = connTitle;
     const pill = $('#statusPill');
     let st = '';
     if (S.mode === 'local') st = 'Solo · this device';
     else if (S.p2p && S.p2p.role === 'host') st = { online: 'Hosting online', starting: 'Going online…', reconnecting: 'Reconnecting…' }[S.p2p.status] || 'Not online';
+    else if (S.cold) st = App.coldPill();
     else if (S.offline) st = 'Reconnecting…';
     else if (S.readOnly) st = 'View only';
     else if (S.stale && !S.loaded) st = 'Can’t reach the table';
@@ -585,11 +619,11 @@ const UI = (() => {
         <span class="num small" style="text-align:right">${hp.hp != null ? `${hp.hp}/${hp.max}` : ''}<br><span class="muted">AC ${d ? d.ac : '—'}</span></span></button>
         ${ch.claim && !ch.owner && !S.readOnly ? html`<button type="button" class="btn btn-sm btn-primary" data-act="hero-take" data-id="${ch.id}">Take this hero</button>` : ''}</div>`;
     });
-    return html`<div class="panel-head"><h2>Heroes</h2><button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} New hero</button></div>
+    return html`<div class="panel-head"><h2>Heroes</h2>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} New hero</button>`}</div>
       ${every.length > 3 || q ? html`<div class="btn-row"><input type="search" id="heroQ" value="${HL.q}" placeholder="Search heroes" aria-label="Search heroes" autocomplete="off" style="flex:1;min-width:140px"><select id="heroSort" aria-label="Sort heroes">${[['mine', 'Mine first'], ['name', 'By name'], ['level', 'By level'], ['new', 'Newest changes']].map(([k, l]) => html`<option value="${k}" ${HL.sort === k ? 'selected' : ''}>${l}</option>`)}</select></div>` : ''}
       ${all.length ? html`<div class="list">${rows}</div>` : every.length ? html`<p class="hint">No hero matches that.</p>` : html`<div class="empty"><h3>No heroes at this table yet</h3>
         <p class="hint">Build a 5e character from the SRD races and classes, or your own homebrew. Their token, hit points and spells come with them to the map.</p>
-        <button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} Create a hero</button></div>`}
+        ${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} Create a hero</button>`}</div>`}
       <div class="btn-row">${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hero-import">${icon('upload')} Open a hero file</button>`}<button type="button" class="btn btn-ghost btn-sm" data-act="hero-blank">Print a blank sheet</button></div>
       <p class="hint">Rolls from a hero’s sheet show up for everyone in the chat.</p>
       ${Hero.partyCard()}`;
@@ -927,7 +961,7 @@ const UI = (() => {
           ${t ? html`<div class="card"><div class="card-title"><h3>${t.name}</h3><span class="badge ${t.hp <= 0 ? 'red' : ''}">${healthWord(t.hp, t.max)}</span></div>
             <div class="hp-box"><div class="hp-big">${t.hp}<small> / ${t.max}</small></div>${hpBar(t.hp, t.max)}</div>
             <div class="hp-ctrl"><input type="number" id="sbHp" inputmode="numeric" min="0" placeholder="0" aria-label="Amount"><button type="button" class="btn btn-danger btn-sm" data-act="m-hurt">Damage</button><button type="button" class="btn btn-heal btn-sm" data-act="m-heal">Heal</button></div></div>` : ''}
-          ${Store.monImg(m.i) ? html`<div class="btn-row">${disc(m.n, '#e2654f', Store.monImg(m.i), 'lg monster')}</div>` : ''}<div class="sb-sub">${monsterLine(m)}</div><hr class="sb-rule">
+          ${Store.monPic(m) ? html`<div class="btn-row">${disc(m.n, '#e2654f', Store.monPic(m), 'lg monster')}</div>` : ''}<div class="sb-sub">${monsterLine(m)}</div><hr class="sb-rule">
           <div>${line('Armor Class', `${m.ac}${m.acn ? ` (${m.acn})` : ''}`)}${line('Hit Points', `${m.hp} (${m.hd})`)}${line('Speed', m.speed)}</div><hr class="sb-rule">
           <div class="sb-abil">${ab}</div><hr class="sb-rule">
           <div>${line('Saving Throws', saves)}${line('Skills', skills)}${line('Damage Vulnerabilities', m.vul)}${line('Damage Resistances', m.res)}${line('Damage Immunities', m.imm)}${line('Condition Immunities', m.cimm)}${line('Senses', m.senses)}${line('Languages', m.lang || '—')}${line('Challenge', `${Core.crLabel(m.cr)} (${m.xp.toLocaleString()} XP) · Proficiency ${fmtMod(m.pb)}`)}</div>
@@ -1377,7 +1411,7 @@ const UI = (() => {
         <input type="search" id="monQ" value="${Enc.q}" placeholder="Search monsters" aria-label="Search monsters" autocomplete="off">
         <div class="grid3"><label class="field"><span>CR from</span><select id="crMin">${['', ...CRS].map((v) => crOpt(v, Enc.crMin))}</select></label><label class="field"><span>CR to</span><select id="crMax">${['', ...CRS].map((v) => crOpt(v, Enc.crMax))}</select></label>
           <label class="field"><span>Type</span><select id="monType"><option value="">Any</option>${types.map((t) => html`<option value="${t}" ${Enc.type === t ? 'selected' : ''}>${titleCase(t)}</option>`)}</select></label></div>
-        <div class="list">${list.slice(0, Enc.limit).map((m) => html`<div class="row mon-row">${Store.monImg(m.i) ? disc(m.n, '#e2654f', Store.monImg(m.i), 'sm monster') : ''}<span class="cr">${Core.crLabel(m.cr)}</span><button type="button" class="main" data-act="sb" data-i="${m.i}" style="background:none;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;min-width:0"><span class="title" style="display:block">${m.n}</span><span class="sub" style="display:block">${m.size} ${m.type} · ${m.xp.toLocaleString()} XP · AC ${m.ac} · HP ${m.hp}</span></button>
+        <div class="list">${list.slice(0, Enc.limit).map((m) => html`<div class="row mon-row">${Store.monPic(m) ? disc(m.n, '#e2654f', Store.monPic(m), 'sm monster') : ''}<span class="cr">${Core.crLabel(m.cr)}</span><button type="button" class="main" data-act="sb" data-i="${m.i}" style="background:none;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;min-width:0"><span class="title" style="display:block">${m.n}</span><span class="sub" style="display:block">${m.size} ${m.type} · ${m.xp.toLocaleString()} XP · AC ${m.ac} · HP ${m.hp}</span></button>
           <button type="button" class="btn btn-sm btn-icon" data-act="add" data-i="${m.i}" aria-label="Add ${m.n}">${icon('plus')}</button></div>`)}</div>
         ${list.length > Enc.limit ? html`<button type="button" class="btn btn-ghost" data-act="more-mons">Show ${Math.min(60, list.length - Enc.limit)} more</button>` : ''}
       </div>
@@ -1583,7 +1617,7 @@ const UI = (() => {
       const ch = S.chars.get(e.char || (t && t.char));
       return { name: ch ? ch.name : e.name, color: (ch && safeColor(ch.color)) || '#8fb0a5', img: ch && ch.portrait, monster: false, hp: ch ? Store.heroHp(ch) : null };
     }
-    return { name: (t && t.name) || e.name, color: (t && safeColor(t.color)) || '#e2654f', monster: e.kind === 'monster', hp: t && t.max ? { hp: t.hp, max: t.max } : null, hidden: e.hidden || (t && t.hidden) };
+    return { name: (t && t.name) || e.name, color: (t && safeColor(t.color)) || '#e2654f', img: e.kind === 'note' ? null : t ? Board.tokInfo(t).img : Pics.auto(e.name), monster: e.kind === 'monster', hp: t && t.max ? { hp: t.hp, max: t.max } : null, hidden: e.hidden || (t && t.hidden) };
   }
   function startCombat() {
     const list = initOrder(false);
@@ -2274,7 +2308,7 @@ const UI = (() => {
           <p class="hint">Write MOD for the caster’s spellcasting modifier. Leave a box empty if the spell doesn’t do that.</p>
           ${fArea('higher', 'At higher levels (text)', 'Optional', 2000)}</div>`;
       case 'monster':
-        return html`${head}<div class="card"><div class="field"><span>Picture</span><div class="btn-row">${f.img ? disc(f.name, '#e2654f', f.img, 'lg') : ''}<label class="btn btn-sm">${icon('upload')} ${f.img ? 'Change picture' : 'Add a picture'}<input type="file" id="hb-img-file" accept="image/*" class="sr"></label>${f.img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-tog" data-path="img">Remove</button>` : ''}</div></div></div>
+        return html`${head}<div class="card"><div class="field"><span>Picture</span><div class="btn-row">${f.img || Pics.auto(f.name) ? disc(f.name, '#e2654f', f.img || Pics.auto(f.name), 'lg') : ''}<button type="button" class="btn btn-sm" data-act="hb-pic">${icon('image')} Choose a picture</button><label class="btn btn-sm">${icon('upload')} Add your own<input type="file" id="hb-img-file" accept="image/*" class="sr"></label>${f.img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-tog" data-path="img">Remove</button>` : ''}</div></div></div>
           <div class="card"><div class="grid3">${fSel('size', 'Size', Core.SIZES.map((x) => [x, x]))}${fText('type', 'Type', 'beast, undead, fey…', 40)}${fText('align', 'Alignment', 'unaligned', 40)}</div>
           <div class="grid3">${fNum('ac', 'Armor class')}${fText('acn', 'Armor note', 'natural armor', 60)}${fSel('cr', 'Challenge', Core.CR_LIST.map((c) => [String(c), Core.crLabel(c) + ' (' + Core.CR_XP[Core.CR_LIST.indexOf(c)].toLocaleString() + ' XP)']))}</div>
           <div class="grid3">${fNum('hp', 'Hit points')}${fText('hd', 'Hit dice', '4d8+4', 20)}${fText('speed', 'Speed', '30 ft., fly 60 ft.', 80)}</div>
@@ -2908,6 +2942,12 @@ const UI = (() => {
         if (f && base && JSON.stringify(base) !== JSON.stringify(f)) return confirmSheet('Leave this class without saving?', 'You changed this class but haven’t saved it. If you start a subclass now, those changes are lost. Save the class first to keep them.', 'Leave without saving', go);
         return go();
       }
+      case 'hb-pic':
+        return Table.readyPicture({ group: HB.draft ? Pics.shelfOf(HB.draft.img || Pics.forName(HB.draft.name) || '') || Pics.groupFor(HB.draft.type) : 'monsters' }, (id) => {
+          if (!HB.draft) return;
+          HB.draft.img = id;
+          renderPanel('homebrew', true);
+        });
       case 'hb-tog':
         if (f && path === 'img') f.img = '';
         else if (f) setPath(f, path, !getPath(f, path));
@@ -3043,7 +3083,7 @@ const UI = (() => {
         return html`<p class="hint">Campaigns are saved ${where}. Switching reloads the page.${S.p2p && S.p2p.role === 'host' ? ' While you host online, each campaign has its own invite link.' : ''}</p>
           <div class="list">${st.list.map((c) => html`<div class="row"><span class="main"><span class="title" style="display:block">${c.name}</span></span>
             ${c.id === S.camp ? html`<span class="badge brass">Open now</span>` : html`<button type="button" class="btn btn-sm" data-act="open" data-id="${c.id}">Open</button>`}</div>`)}</div>
-          ${S.canWrite ? html`<div class="card"><label class="field"><span>Rename this campaign</span><input type="text" id="campRename" value="${st.rename}" maxlength="60" autocomplete="off"></label>
+          ${S.canWrite && !S.readOnly ? html`<div class="card"><label class="field"><span>Rename this campaign</span><input type="text" id="campRename" value="${st.rename}" maxlength="60" autocomplete="off"></label>
             <div class="btn-row end"><button type="button" class="btn btn-sm" data-act="rename">${icon('check')} Rename</button></div></div>
           <div class="card"><label class="field"><span>Start a new campaign</span><input type="text" id="campNew" value="${st.newName}" maxlength="60" placeholder="Campaign name" autocomplete="off"></label>
             <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="create" ${st.busy ? 'disabled' : ''}>${icon('plus')} Create and open</button></div></div>` : ''}
@@ -3111,7 +3151,7 @@ const UI = (() => {
     Sheet.open({
       title: 'People and settings',
       wide: true,
-      live: ['peers', 'me', 'chars', 'game', 'accounts'],
+      live: ['peers', 'me', 'chars', 'game', 'accounts', 'app', 'kept'],
       render() {
         const mine = myChars();
         const seen = new Set();
@@ -3123,7 +3163,7 @@ const UI = (() => {
           people.push(p);
         });
         const me = (S.me.acct && S.accounts.get(S.me.acct)) || (S.accountsMode ? { name: S.me.nick } : null);
-        return html`<div class="card"><div class="card-title"><h3>Account</h3>${me ? html`<button type="button" class="btn btn-sm" data-act="signout">Sign out</button>` : html`<button type="button" class="btn btn-sm btn-primary" data-act="account">Sign in or create</button>`}</div>
+        return html`${App.card()}<div class="card"><div class="card-title"><h3>Account</h3>${me ? html`<button type="button" class="btn btn-sm" data-act="signout">Sign out</button>` : html`<button type="button" class="btn btn-sm btn-primary" data-act="account">Sign in or create</button>`}</div>
           <p class="prose" style="margin:0">${me ? html`Signed in as <b>${me.name}</b>. Your settings and heroes follow you to any device.${S.accountsMode ? ' Your name and color here are what others see; you sign in with the name you registered.' : ''}` : 'Not signed in: settings stay on this device only.'}</p>
           ${S.accountsMode ? (S.me.isOwner ? accountsAdminHtml() : '') : S.dm && S.accounts.size ? html`<details class="fold"><summary>Accounts at this table <span class="small muted">${S.accounts.size}</span></summary><div class="fold-in"><div class="list">${[...S.accounts.entries()].map(([id, a]) => html`<div class="row"><span class="main"><span class="title" style="display:block">${a.name}</span><span class="sub" style="display:block">${plural([...S.chars.values()].filter((c) => c.owner === id).length, 'hero')}${a.dm ? ' · DM' : ''}</span></span>
             <input type="password" id="rp-${id}" inputmode="numeric" maxlength="6" placeholder="New PIN" aria-label="New PIN for ${a.name}" style="width:110px"><button type="button" class="btn btn-sm" data-act="reset-pin" data-id="${id}">Reset PIN</button></div>`)}</div></div></details>` : ''}</div>
@@ -3131,7 +3171,7 @@ const UI = (() => {
             <p class="hint">One file with the whole table: accounts, heroes, inventories, homebrew, campaigns, maps, tokens, fog and the dice log. Restore it here or on another device.</p>
             <div class="btn-row"><button type="button" class="btn btn-sm" data-act="backup">Download backup</button><button type="button" class="btn btn-sm" data-act="restore">Restore backup</button></div></div>` : ''}
           <div class="card"><div class="card-title"><h3>Campaign</h3>${S.p2p && S.p2p.role === 'guest' ? '' : html`<button type="button" class="btn btn-sm" data-act="campaigns">${icon('book')} Switch or start another</button>`}</div>
-          <p class="prose" style="margin:0"><b>${Store.campaignName()}</b>. Each campaign has its own maps, heroes, encounters, dice log and homebrew.</p></div>
+          <p class="prose" style="margin:0"><b>${Store.campaignName()}</b>. Each campaign has its own maps, heroes, encounters, dice log and homebrew.</p>${S.dm || Dates.list().length ? html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="dates">${icon('calendar')} Next game</button></div>` : ''}</div>
           <div class="card"><div class="card-title"><h3>You</h3>${S.me.isOwner ? html`<span class="badge brass">Table owner</span>` : ''}</div>
           <label class="field"><span>Your name at the table</span><input type="text" id="pNick" value="${S.me.nick}" maxlength="40" placeholder="What friends call you" autocomplete="off"></label>
           <div class="field"><span>Your color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="pcol" data-c="${col}" aria-pressed="${S.me.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
@@ -3154,10 +3194,12 @@ const UI = (() => {
             <p class="hint">${S.accountsMode ? 'Anyone who can open this address can create an account, so only share it with your group.' : S.me.isOwner ? 'This computer is running the table. Keep the server window open while you play; closing it ends the game for everyone (nothing is lost, just start it again).' : 'The table runs on the DM’s computer. If it stops, your screen says Reconnecting… until it is back.'}</p></div>` : html`<div class="card"><div class="card-title"><h3>Invite friends</h3></div>
             <p class="prose">Share this page from its share menu with each friend’s email and give them edit access (Editor), so they can move tokens and roll. Keep the public link off, since edit access for invited friends only holds while the page isn’t shared by link. Each friend signs in with their own Claude account.</p>
             <p class="hint">Friends with view-only access can still watch the table live. While your page is open, their own moves and rolls are passed through it when possible.</p></div>`}
-          ${S.dm ? html`<div class="card"><div class="card-title"><h3>DM tools</h3></div><div class="chips"><button type="button" class="chip" data-act="opt-draw" aria-pressed="${!(S.game.opts && S.game.opts.draw === 0)}">Players may draw and add pictures</button><button type="button" class="chip" data-act="opt-ac" aria-pressed="${!!(S.game.opts && S.game.opts.acBadge)}">Show me AC on tokens</button><button type="button" class="chip" data-act="opt-pause" aria-pressed="${!!S.game.pause}">Players can’t move now</button></div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes and maps</button><button type="button" class="btn btn-danger btn-sm" data-act="clear-log">Clear dice log</button></div></div>` : ''}
-          <div class="card"><div class="card-title"><h3>About the rules</h3></div><p class="hint">This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at <a href="https://dnd.wizards.com/resources/systems-reference-document" target="_blank" rel="noopener">dnd.wizards.com</a>. The SRD 5.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Encounter difficulty uses the XP thresholds and multipliers from the 5e encounter-building rules.</p></div>`;
+          ${S.dm ? html`<div class="card"><div class="card-title"><h3>DM tools</h3></div><div class="chips"><button type="button" class="chip" data-act="opt-draw" aria-pressed="${!(S.game.opts && S.game.opts.draw === 0)}">Players may draw and add pictures</button><button type="button" class="chip" data-act="opt-ac" aria-pressed="${!!(S.game.opts && S.game.opts.acBadge)}">Show me AC on tokens</button><button type="button" class="chip" data-act="opt-pics" aria-pressed="${Pics.on()}">Tokens get a picture from their name</button><button type="button" class="chip" data-act="opt-pause" aria-pressed="${!!S.game.pause}">Players can’t move now</button></div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes and maps</button><button type="button" class="btn btn-danger btn-sm" data-act="clear-log">Clear dice log</button></div></div>` : ''}
+          <div class="card"><div class="card-title"><h3>About the rules</h3></div><p class="hint">This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at <a href="https://dnd.wizards.com/resources/systems-reference-document" target="_blank" rel="noopener">dnd.wizards.com</a>. The SRD 5.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Encounter difficulty uses the XP thresholds and multipliers from the 5e encounter-building rules.</p>
+            <p class="hint">The ready-made creature pictures are icons by Lorc, Delapouite and other artists from <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, used and recolored under the <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">Creative Commons Attribution 3.0 license</a>. The things for the map were drawn for this app.</p></div>`;
       },
       act(a, b) {
+        if (App.act(a)) return;
         if (a === 'pcol') return Store.setColor(b.dataset.c);
         if (a === 'role') {
           Store.setRole(b.dataset.r === 'dm');
@@ -3185,9 +3227,14 @@ const UI = (() => {
         }
         if (a === 'opt-draw') return Store.Act.setGame({ opts: Object.assign({}, S.game.opts, { draw: S.game.opts && S.game.opts.draw === 0 ? 1 : 0 }) });
         if (a === 'opt-ac') return Store.Act.setGame({ opts: Object.assign({}, S.game.opts, { acBadge: S.game.opts && S.game.opts.acBadge ? 0 : 1 }) });
+        if (a === 'opt-pics') {
+          Store.Act.setGame({ opts: Object.assign({}, S.game.opts, { pics: Pics.on() ? 0 : 1 }) });
+          return schedule('encounter', 'combat', 'log');
+        }
         if (a === 'opt-pause') return Store.Act.setGame({ pause: S.game.pause ? 0 : 1 });
         if (a === 'scenes') return Scenes.open();
         if (a === 'campaigns') return openCampaigns();
+        if (a === 'dates') return Dates.open();
         if (a === 'account') return openAccount();
         if (a === 'signout') return Promise.resolve(Store.signOut()).then(() => location.reload());
         if (a === 'reset-pw') {
@@ -3245,6 +3292,9 @@ const UI = (() => {
     if (v) Store.LS.set('tt.theme', v);
     const t = v || Store.LS.get('tt.theme', 'dark');
     document.documentElement.classList.toggle('light', t === 'light' || (t === 'auto' && darkMq.matches));
+    // the bar around an installed app gets the color of our own top bar
+    const bar = document.querySelector('meta[name="theme-color"]');
+    if (bar) bar.content = getComputedStyle(document.documentElement).getPropertyValue('--felt-deep').trim() || bar.content;
     return t;
   }
   if (darkMq.addEventListener) darkMq.addEventListener('change', () => theme());
@@ -3399,6 +3449,7 @@ const UI = (() => {
 
     Store.on('chars', () => schedule('heroes', 'encounter', 'combat'));
     Store.on('data', () => schedule('heroes', 'encounter', 'combat'));
+    Store.on('pics', () => schedule('heroes', 'encounter', 'combat', 'log'));
     Store.on('encs', () => schedule('encounter'));
     Store.on('homebrew', () => schedule('homebrew', 'heroes'));
     Store.on('library', () => schedule('homebrew'));
@@ -3451,7 +3502,7 @@ const UI = (() => {
     if (!(S.p2p && S.p2p.role === 'guest')) {
       Store.campaigns().then(() => {
         renderTop();
-        if (S.dm && S.canWrite && S.campName && S.game.cname !== S.campName && S.loaded) Store.Act.setGame({ cname: S.campName });
+        if (S.dm && S.canWrite && !S.readOnly && S.campName && S.game.cname !== S.campName && S.loaded) Store.Act.setGame({ cname: S.campName });
       });
     }
     renderTop();
@@ -3459,7 +3510,7 @@ const UI = (() => {
     // everyone signs in once per device (automated test browsers skip this unless the address has ?acct)
     if (S.accountsMode || Store.WATCH || POP) return; // signed in on the server already, with a name
     const testSkip = navigator.webdriver && !/[?&]acct\b/.test(location.search);
-    const wantAcct = () => S.loaded && !S.me.acct && !testSkip;
+    const wantAcct = () => S.loaded && !S.cold && !S.me.acct && !testSkip;
     if (wantAcct()) setTimeout(openAccount, 300);
     else if (!S.loaded && !testSkip) Store.on('loaded', () => wantAcct() && !Sheet.cur && openAccount());
     else if (S.mode === 'remote' && !S.me.nick) setTimeout(askName, 600);

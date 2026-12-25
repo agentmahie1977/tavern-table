@@ -669,7 +669,7 @@ const Core = (() => {
       abil: ab.map((v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? 10 : int(v, 1, 30))), cr, xp: CR_XP[CR_LIST.indexOf(cr)], pb: cr < 5 ? 2 : cr < 9 ? 3 : cr < 13 ? 4 : cr < 17 ? 5 : cr < 21 ? 6 : cr < 25 ? 7 : cr < 29 ? 8 : 9,
       senses: txt(f.senses, 120), lang: txt(f.lang, 120), vul: txt(f.vul, 120), res: txt(f.res, 160), imm: txt(f.imm, 160), cimm: txt(f.cimm, 160),
       traits: rows(f.traits), actions: rows(f.actions), legend: rows(f.legend), react: rows(f.react), hb: true,
-      img: typeof f.img === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(f.img) && f.img.length < 120000 ? f.img : null,
+      img: typeof f.img === 'string' && /^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|pic:[a-z0-9-]{1,42}(\.[0-9a-f]{6})?)$/.test(f.img) && f.img.length < 120000 ? f.img : null,
     };
     if (Object.keys(saves).length) m.saves = saves;
     if (f.skills) m.skills = txt(f.skills, 200);
@@ -2819,6 +2819,68 @@ const Core = (() => {
     return { kind, doc, notes, gaps };
   }
 
+  /* ------------------------------------------------- when we play next */
+  const GAME_STAYS = 6 * 36e5; // a game counts as "now" until this long after it began
+  // how far a time zone is ahead of UTC at a moment, in ms (summer time included); no zone: this device's
+  function zoneShift(t, tz) {
+    try {
+      const p = {};
+      new Intl.DateTimeFormat('en-US', Object.assign({ hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }, tz ? { timeZone: tz } : null))
+        .formatToParts(new Date(t)).forEach((x) => (p[x.type] = Number(x.value)));
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000;
+    } catch (e) {
+      return -new Date(t).getTimezoneOffset() * 60000;
+    }
+  }
+  // the same time on the clock, some days on: 19:00 stays 19:00 when summer time starts or ends
+  function daysOn(t, days, tz) {
+    const wall = t + zoneShift(t, tz) + days * 864e5;
+    return wall - zoneShift(wall - zoneShift(t, tz), tz);
+  }
+  const gameStep = (d) => (d && d.rep === 'week' ? 7 : d && d.rep === '2week' ? 14 : 0);
+  // when a date is due: itself, or for a repeating one the next that isn't over yet. 0: over for good.
+  function nextGame(d, now) {
+    const first = Number(d && d.at) || 0;
+    if (!first) return 0;
+    const step = gameStep(d);
+    let t = first;
+    if (step) {
+      let n = Math.max(0, Math.floor((now - GAME_STAYS - first) / (step * 864e5)) - 1);
+      for (t = daysOn(first, n * step, d.tz); t + GAME_STAYS <= now; ) t = daysOn(first, ++n * step, d.tz);
+    }
+    return t + GAME_STAYS > now ? t : 0;
+  }
+  // a calendar file for phones and computers, with a reminder an hour before
+  function icsEvent(o) {
+    const z = (n, l) => String(n).padStart(l || 2, '0');
+    const utc = (t) => {
+      const d = new Date(t);
+      return z(d.getUTCFullYear(), 4) + z(d.getUTCMonth() + 1) + z(d.getUTCDate()) + 'T' + z(d.getUTCHours()) + z(d.getUTCMinutes()) + '00';
+    };
+    const txt = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
+    const step = gameStep(o);
+    // a repeating one is written as clock time in its own zone, or it would shift by an hour with summer time
+    const when = (k, t) => (step && o.tz ? `${k};TZID=${o.tz}:${utc(t + zoneShift(t, o.tz))}` : `${k}:${utc(t)}Z`);
+    const l = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Tavern Table//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', 'UID:' + String(o.id || 'game').replace(/[^\w-]/g, '') + '-' + o.at + '@tavern-table', 'DTSTAMP:' + utc(o.now || o.at) + 'Z', when('DTSTART', o.at), when('DTEND', o.at + (o.len || 4 * 36e5)), 'SUMMARY:' + txt(o.title), o.note ? 'DESCRIPTION:' + txt(o.note) : '', step ? 'RRULE:FREQ=WEEKLY;INTERVAL=' + step / 7 : '', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + txt(o.title), 'TRIGGER:-PT1H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean);
+    // lines longer than 75 bytes go on in the next one, after a space
+    const enc = new TextEncoder();
+    const fold = (s) => {
+      let out = '';
+      let n = 0;
+      for (const ch of s) {
+        const b = enc.encode(ch).length;
+        if (n + b > 74) {
+          out += '\r\n ';
+          n = 1;
+        }
+        out += ch;
+        n += b;
+      }
+      return out;
+    };
+    return l.map(fold).join('\r\n') + '\r\n';
+  }
+
   return {
     ABILS, ABIL_NAME, ABIL_SHORT, SIZE_CELLS, STANDARD_ARRAY, POINT_COST, XP_THRESH, MINUS,
     clamp, abMod, fmtMod, exprMod, rollDie, trimNum, parseDice, termsToExpr, roll, d20Expr, critExpr, avgExpr, maxExpr, cleanExpr,
@@ -2831,6 +2893,7 @@ const Core = (() => {
     bookPrompt, bookSample, parseBookAnswer, bookEntry, bookKindOf, bookLists, itemMechanics, itemSpells, priceCp, slug,
     atLevel, calc, dieAt, withDie, growText, advText, classParts, castTypeOf, multiclassNeeds, subCasting, raceFromHomebrew, backgroundFromHomebrew, raceTraitIds, cleanTable, SENSES, MOVES,
     tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
+    zoneShift, daysOn, nextGame, gameStep, icsEvent, GAME_STAYS,
     _setRng: (f) => { rng = f; },
   };
 })();

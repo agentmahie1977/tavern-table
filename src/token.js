@@ -16,6 +16,15 @@ const Tokens = (() => {
   // what a monster's tokens start with, kept with its picture
   const DEF = ['size', 'tint', 'aura', 'bars', 'light', 'nmShow', 'bare', 'vision', 'dv', 'elev', 'tip', 'marks', 'color'];
 
+  // where the picture chooser opens for this token
+  const shelfFor = (t) => {
+    const m = t.mon && Store.Data.monstersById && Store.Data.monstersById.get(t.mon);
+    const own = (t.ref && Pics.shelfOf(t.ref.mapId)) || Pics.shelfOf(Pics.forName(t.name) || (m && Pics.forName(m.n)) || '');
+    return own || (m ? Pics.groupFor(m.type) : 'people');
+  };
+  // a monster under another name: its picture would give it away, so it is only offered to the DM
+  const hint = (t, info) => (!t.ref && info.mon && Pics.on() && !Store.monImg(t.mon) && Pics.forName(info.mon.n) !== Pics.forName(t.name) ? Pics.forName(info.mon.n) : null);
+
   function sheet(t0) {
     const id = t0.id;
     const st = { mark: '🎯' };
@@ -47,9 +56,9 @@ const Tokens = (() => {
             <div class="chips">${chip('flip', t.flip, 'Mirrored')}${S.dm ? chip('top', t.top, 'Always on top') : ''}${S.dm ? chip('lock', t.lock, 'Locked in place') : ''}${t.ref || sides.length ? chip('bare', t.bare, 'No round frame') : ''}</div>
             ${pc ? '' : html`<div class="field"><span>Color</span><div class="swatches">${['#e2654f', '#c9b48a', ...Store.PALETTE].map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="color" data-c="${c}" aria-pressed="${t.color === c}" aria-label="Color ${c}"></button>`)}</div></div>`}
             <div class="field"><span>Tint over the picture</span><div class="swatches"><button type="button" class="chip" data-act="tint" data-c="" aria-pressed="${!t.tint}">None</button>${['#ff3b30', '#34c759', '#3b82f6', '#a855f7', '#111111', '#ffffff'].map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="tint" data-c="${c}" aria-pressed="${t.tint === c}" aria-label="Tint ${c}"></button>`)}</div></div>
-            <div class="field"><span>Picture of this token</span><div class="btn-row">${t.ref ? html`<span class="mini-pic">${Table.picImg(t.ref)}</span>` : ''}${S.dm ? html`<button type="button" class="btn btn-sm" data-act="pic">${icon('image')} ${t.ref ? 'Change' : 'Choose'}</button>${t.ref ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="pic-x">Remove</button>` : ''}` : html`<span class="small muted">The DM sets token pictures.</span>`}</div></div>
+            <div class="field"><span>Picture of this token</span><div class="btn-row">${t.ref ? html`<span class="mini-pic">${Table.picImg(t.ref)}</span>` : ''}${S.dm ? html`<button type="button" class="btn btn-sm" data-act="pic">${icon('image')} ${t.ref ? 'Change' : 'Choose'}</button>${t.ref ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="pic-x">Remove</button>` : ''}${hint(t, info) ? html`<button type="button" class="btn btn-sm" data-act="pic-as">Show it as ${info.mon.n}</button>` : ''}${!t.ref && (t.letters || Pics.auto(t.name)) ? chip('letters', t.letters, 'Letters, no picture') : ''}` : html`<span class="small muted">The DM sets token pictures.</span>`}</div></div>
             ${S.dm ? html`<div class="field"><span>Several faces (a disguise, a shapechanger, a door open and shut)</span><div class="btn-row">${sides.map((s, i) => html`<button type="button" class="mini-pic ${num(t.side) === i ? 'on' : ''}" data-act="side" data-i="${i}" aria-label="Face ${i + 1}">${Table.picImg(s)}</button>`)}<button type="button" class="btn btn-sm" data-act="side-add">${icon('plus')} Add a face</button>${sides.length > 1 ? html`<button type="button" class="btn btn-sm" data-act="side-rnd">Random</button>` : ''}${sides.length ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="side-x">Remove this face</button>` : ''}</div></div>` : ''}
-            ${t.mon && S.dm ? html`<div class="field"><span>Picture for every ${(info.mon && info.mon.n) || 'monster'}</span><div class="btn-row">${info.img ? disc(info.name, info.color, info.img, 'lg monster') : ''}<label class="btn btn-sm">${icon('upload')} Set picture<input type="file" id="tkImg" accept="image/*" class="sr"></label>${(S.art.get(t.mon) || {}).img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="img-clear">Remove</button>` : ''}</div></div>` : ''}
+            ${t.mon && S.dm ? html`<div class="field"><span>Picture for every ${(info.mon && info.mon.n) || 'monster'}</span><div class="btn-row">${Store.monPic(info.mon) ? disc(info.mon.n, info.color, Store.monPic(info.mon), 'lg monster') : ''}<button type="button" class="btn btn-sm" data-act="img-pick">${icon('image')} Choose</button><label class="btn btn-sm">${icon('upload')} Add your own<input type="file" id="tkImg" accept="image/*" class="sr"></label>${(S.art.get(t.mon) || {}).img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="img-clear">Remove</button>` : ''}</div></div>` : ''}
           </div></details>
           <details class="fold" data-fold="tk-num"><summary>Bars and markers</summary><div class="fold-in">
             ${pc ? '' : html`<div class="grid2">${n('max', 'Max HP', t.max || '', 'min="0" max="99999"')}${n('ac', 'AC', t.ac || '', 'min="0" max="40"')}</div>`}
@@ -90,9 +99,15 @@ const Tokens = (() => {
           case 'size': return set({ size: Number(b.dataset.s) });
           case 'color': return set({ color: b.dataset.c });
           case 'tint': return set({ tint: b.dataset.c });
-          case 'flip': case 'top': case 'lock': case 'bare': case 'blind': case 'sees': return flip(a);
+          case 'flip': case 'top': case 'lock': case 'bare': case 'letters': case 'blind': case 'sees': return flip(a);
           case 'pic': return Table.choosePicture((ref) => {
-            set({ ref: ref ? { mapId: ref.mapId, chunks: ref.chunks, mime: ref.mime } : null });
+            set({ ref: ref ? { mapId: ref.mapId, chunks: ref.chunks, mime: ref.mime || null } : null });
+            sheet(t);
+          }, { tab: 'ic', group: shelfFor(t) });
+          case 'pic-as': return set({ ref: { mapId: hint(t, Board.tokInfo(t)), chunks: 0 } });
+          case 'img-pick': return Table.readyPicture({ group: shelfFor(t) }, (img) => {
+            Store.W.set('art/' + t.mon, Object.assign({}, bareArt(t.mon), { img, by: S.me.pk, ts: Date.now() }));
+            toast('Picture set for every token of this monster.');
             sheet(t);
           });
           case 'pic-x': return set({ ref: null, bare: 0 });
@@ -100,7 +115,7 @@ const Tokens = (() => {
             if (ref) {
               const l = arr('sides');
               if (!l.length && t.ref) l.push(t.ref);
-              l.push({ mapId: ref.mapId, chunks: ref.chunks, mime: ref.mime });
+              l.push({ mapId: ref.mapId, chunks: ref.chunks, mime: ref.mime || null });
               set({ sides: l.slice(0, 20), side: l.length - 1 });
             }
             sheet(t);

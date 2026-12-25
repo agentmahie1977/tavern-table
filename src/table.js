@@ -18,6 +18,7 @@ const Table = (() => {
   const tagsOf = (s) => [...new Set(String(s || '').split(',').map((x) => x.trim().slice(0, 30)).filter(Boolean))].slice(0, 20);
   const pic = (ref) => {
     if (!ref || !ref.mapId) return null;
+    if (Pics.is(ref.mapId)) return Pics.url(ref.mapId);
     const m = S.maps.get(ref.mapId);
     if (!m) Store.fetchMap(ref);
     return m && m.status === 'ready' ? m.url : null;
@@ -50,16 +51,37 @@ const Table = (() => {
     const f = await K.pickFile('image/*');
     return f ? addFile(f, 'img') : null;
   }
-  // a picture for a page or card: from this device, or one already in the library
-  function choosePicture(done) {
-    const st = { q: '' };
-    Sheet.open({
+  // a picture for a page, card or token: ready-made, from this device, or one already in the library.
+  // o: tab ('ic' creatures | 'art' things), group (the shelf to open at), ready (only the ready-made ones)
+  function choosePicture(done, o) {
+    const opt = o || {};
+    const st = Pics.shelfState(opt.tab, opt.group);
+    const lib = !opt.ready && S.files.size > 0;
+    ['pictures', 'scenery'].forEach((f) => Pics.need(f, true));
+    const cur = Sheet.open({
       title: 'Choose a picture',
       wide: true,
       live: ['files', 'maps'],
-      render: () => html`<div class="btn-row"><button type="button" class="btn btn-primary" data-act="up">${icon('upload')} From this device</button><button type="button" class="btn btn-ghost" data-act="none">No picture</button></div>
-        ${S.files.size ? html`<input type="search" id="cpQ" value="${st.q}" placeholder="Search the art library" aria-label="Search the art library"><div class="pic-grid">${fileList('img', st.q).slice(0, 80).map((f) => html`<button type="button" class="pic" data-act="pick" data-id="${f.id}">${picImg(f)}<span>${f.name}</span></button>`)}</div>` : ''}`,
-      act(a, b) {
+      render: () => {
+        const q = st.q.trim();
+        const files = lib && (q || st.tab === 'lib') ? fileList('img', st.q).slice(0, 80) : [];
+        return html`${opt.ready ? '' : html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="up">${icon('upload')} From this device</button><button type="button" class="btn btn-ghost btn-sm" data-act="none">No picture</button></div>`}
+          <input type="search" id="cpQ" value="${st.q}" placeholder="Search: wolf, wizard, chest…" aria-label="Search the pictures" autocomplete="off">
+          ${q ? '' : html`<div class="seg full">${[['ic', 'Creatures'], ['art', 'Things'], ...(lib ? [['lib', 'Art library']] : [])].map(([k, l]) => html`<button type="button" data-act="tab" data-v="${k}" aria-pressed="${st.tab === k}">${l}</button>`)}</div>`}
+          ${files.length ? html`<div class="pic-grid">${files.map((f) => html`<button type="button" class="pic" data-act="pick" data-id="${f.id}">${picImg(f)}<span>${f.name}</span></button>`)}</div>` : ''}
+          ${q || st.tab !== 'lib' ? Pics.shelf(st) : ''}`;
+      },
+      act(a, b, e, draw) {
+        const id = Pics.shelfAct(a, b, st, draw);
+        if (typeof id === 'string') {
+          Sheet.close(true);
+          return done(Pics.ref(id));
+        }
+        if (id) return;
+        if (a === 'tab') {
+          st.tab = b.dataset.v;
+          return draw();
+        }
         if (a === 'none') {
           Sheet.close(true);
           return done(null);
@@ -79,7 +101,10 @@ const Table = (() => {
         }
       },
     });
+    cur.unsubs.push(Store.on('pics', cur.draw)); // also while the search box has the cursor
   }
+  // only a ready-made one, for a portrait or a monster: gives its name ("pic:wizard")
+  const readyPicture = (o, done) => choosePicture((r) => r && done(r.mapId), Object.assign({ tab: 'ic', ready: 1 }, o));
 
   /* ========================================================== journal */
   const J = { q: '', arch: false, as: '', open: LS.get('tt.jopen', {}) };
@@ -895,16 +920,25 @@ const Table = (() => {
     }
     return c;
   }
+  // the price of one: what the shop says, else the rules' (arrows and the like are listed by the bundle)
   const itemCp = (it) => {
     if (it.cp != null) return Number(it.cp) || 0;
     const o = Hero.itemInfo(it);
-    return Number(o.cp) || 0;
+    const cp = Number(o.cp) || 0;
+    return o.g && o.g.per && !it.m && !o.f ? Math.round(cp / o.g.per) : cp;
   };
+  // coins lying in a treasure: one entry, taken as a whole
+  const coinList = (c) => Hero.COINS.filter(([k]) => Hero.cleanQty((c || {})[k]) > 0);
+  const coinText = (c) => coinList(c).map(([k]) => Hero.cleanQty(c[k]).toLocaleString('en-US') + ' ' + k).join(' ') || 'no coins';
+  const coinsItem = (c) => ({ id: Store.uid('v'), n: 'Coins', q: 1, note: '', coins: Object.fromEntries(coinList(c).map(([k]) => [k, Hero.cleanQty(c[k])])) });
+  const addCoins = (a, b) => Object.fromEntries(Hero.COINS.map(([k]) => [k, Hero.cleanQty((a || {})[k]) + Hero.cleanQty((b || {})[k])]));
+  // gems and art keep their full worth when sold (a shop that buys nothing still buys nothing)
+  const rateFor = (it, rate) => (it.worth && rate ? 100 : rate);
   function shops() {
     const list = [...S.shops.values()].filter((x) => S.dm || vis(x)).sort(byName('name'));
-    return html`${S.dm ? html`<div class="btn-row"><button type="button" class="btn btn-primary btn-sm" data-act="sh-new" data-v="shop">${icon('plus')} New shop</button><button type="button" class="btn btn-sm" data-act="sh-new" data-v="chest">${icon('chest')} New treasure</button></div>` : ''}
+    return html`${S.dm ? html`<div class="btn-row"><button type="button" class="btn btn-primary btn-sm" data-act="sh-rnd" data-v="chest">${icon('d20')} Random treasure</button><button type="button" class="btn btn-primary btn-sm" data-act="sh-rnd" data-v="shop">${icon('d20')} Random shop</button><button type="button" class="btn btn-sm" data-act="sh-new" data-v="shop">${icon('plus')} Empty shop</button><button type="button" class="btn btn-sm" data-act="sh-new" data-v="chest">${icon('chest')} Empty treasure</button></div>` : ''}
       ${list.length ? html`<div class="list">${list.map((x) => html`<div class="row"><button type="button" class="main bare" data-act="sh-open" data-id="${x.id}"><span class="title">${x.name || 'Shop'}</span><span class="sub">${x.chest ? 'Treasure' : 'Shop'} · ${plural(listOf(x.items).length, 'item')}${x.open ? '' : ' · closed'}</span></button>${S.dm ? visChip('shops', x) : ''}</div>`)}</div>`
-        : html`<div class="empty"><h3>No shops yet</h3><p class="hint">${S.dm ? 'Stock a shop and players buy from it with their hero’s coins, or fill a treasure for them to share out.' : 'When the DM opens a shop, you can buy from it here.'}</p></div>`}`;
+        : html`<div class="empty"><h3>No shops yet</h3><p class="hint">${S.dm ? 'Tap Random treasure for a filled chest, or Random shop for a stocked store. Or start empty and add things yourself.' : 'When the DM opens a shop, you can buy from it here.'}</p></div>`}`;
   }
   function openShop(id) {
     const st = { sell: false, edit: false };
@@ -923,14 +957,16 @@ const Table = (() => {
         return html`${x.note ? html`<div class="prose md">${K.md(x.note)}</div>` : ''}
           ${h ? html`<p class="hint">${x.chest ? 'Taking for' : 'Buying for'} <b>${h.name}</b>${x.chest ? '' : ` · ${purseText(purse)} in their purse`}</p>` : html`<p class="hint">Make or choose your hero to take things from here.</p>`}
           <div class="list">${items.length ? items.map((it, i) => {
-            const cp = itemCp(it);
+            const cp = it.coins ? 0 : itemCp(it);
             const n = it.q == null ? null : Hero.cleanQty(it.q);
-            return html`<div class="row inv-row"><span class="main"><button type="button" class="linkish" data-act="look" data-i="${i}">${it.n}</button><span class="sub" style="display:block">${[x.chest ? '' : cp ? Hero.priceText(cp) : 'no price', n == null ? '' : n ? n + ' left' : 'sold out'].filter(Boolean).join(' · ')}</span></span>
-              ${S.dm && st.edit ? html`<input type="number" data-pr="${i}" id="pr${i}" min="0" step="0.01" value="${cp / 100}" aria-label="Price in gold" style="width:90px"><input type="number" data-qn="${i}" id="qn${i}" min="0" value="${n == null ? '' : n}" placeholder="∞" aria-label="How many" style="width:70px"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="rm" data-i="${i}" aria-label="Remove ${it.n}">${icon('trash')}</button>`
-                : html`<button type="button" class="btn btn-sm ${x.chest ? '' : 'btn-primary'}" data-act="buy" data-i="${i}" ${may && n !== 0 && (x.chest || cp <= purse) ? '' : 'disabled'}>${x.chest ? 'Take' : 'Buy'}</button>${x.chest && !S.readOnly && (S.dm || x.open) ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="party" data-i="${i}" ${n === 0 ? 'disabled' : ''}>To the party</button>` : ''}`}</div>`;
+            const per = Number(it.per) > 1 ? ' × ' + it.per : '';
+            const worth = x.chest && it.worth ? 'worth ' + Hero.priceText(it.worth) + (n > 1 ? ' each' : '') : '';
+            return html`<div class="row inv-row"><span class="main">${it.coins ? html`<span class="title coin-line">${icon('chest')} ${coinText(it.coins)}</span>` : html`<button type="button" class="linkish" data-act="look" data-i="${i}">${it.n}${per}</button>`}<span class="sub" style="display:block">${it.coins ? 'Coins' : [x.chest ? worth : cp ? Hero.priceText(cp) : 'no price', n == null ? '' : n ? n + ' left' : 'sold out', x.chest || it.worth ? it.note : ''].filter(Boolean).join(' · ')}</span></span>
+              ${S.dm && st.edit ? html`${it.coins ? '' : html`<input type="number" data-pr="${i}" id="pr${i}" min="0" step="0.01" value="${cp / 100}" aria-label="Price in gold" style="width:90px"><input type="number" data-qn="${i}" id="qn${i}" min="0" value="${n == null ? '' : n}" placeholder="∞" aria-label="How many" style="width:70px">`}<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="rm" data-i="${i}" aria-label="Remove ${it.n}">${icon('trash')}</button>`
+                : html`<button type="button" class="btn btn-sm ${x.chest ? '' : 'btn-primary'}" data-act="buy" data-i="${i}" ${may && n !== 0 && (x.chest || cp <= purse) ? '' : 'disabled'}>${x.chest ? 'Take' : 'Buy'}</button>${x.chest && !S.readOnly && (S.dm || x.open) ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="party" data-i="${i}" ${n === 0 ? 'disabled' : ''}>To the party</button>` : ''}${x.chest && it.coins && S.dm ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="split" data-i="${i}">Split</button>` : ''}`}</div>`;
           }) : html`<p class="hint">Nothing here yet.</p>`}</div>
-          ${h && !x.chest && rate ? html`<details class="fold" data-fold="sh-sell"><summary>Sell something (${rate}% of its price)</summary><div class="fold-in"><div class="list">${listOf(h.inv).filter((it) => itemCp(it) && Hero.cleanQty(it.q) > 0).map((it) => html`<div class="row"><span class="main"><span class="title">${it.n}</span><span class="sub">${Hero.cleanQty(it.q)} · ${Hero.priceText(Math.floor((itemCp(it) * rate) / 100)) || 'nothing'} each</span></span><button type="button" class="btn btn-sm" data-act="sell" data-id="${it.id}" ${may ? '' : 'disabled'}>Sell one</button></div>`)}</div></div></details>` : ''}
-          ${S.dm ? html`<div class="card"><div class="card-title"><h3>For the DM</h3></div><div class="btn-row"><button type="button" class="btn btn-sm btn-primary" data-act="add">${icon('plus')} Add items</button>${x.chest ? '' : html`<button type="button" class="btn btn-sm" data-act="stock">Stock it for me</button>`}<button type="button" class="btn btn-sm" data-act="edit" aria-pressed="${st.edit}">${st.edit ? 'Done' : 'Prices and numbers'}</button><button type="button" class="chip" data-act="open" aria-pressed="${!!x.open}">${x.open ? 'Open' : 'Closed'}</button><button type="button" class="chip" data-act="vis" aria-pressed="${vis(x)}">${vis(x) ? 'Players see it' : 'Hidden'}</button></div>
+          ${h && !x.chest && rate ? html`<details class="fold" data-fold="sh-sell"><summary>Sell something (${rate}% of its price)</summary><div class="fold-in"><div class="list">${listOf(h.inv).filter((it) => itemCp(it) && Hero.cleanQty(it.q) > 0).map((it) => html`<div class="row"><span class="main"><span class="title">${it.n}</span><span class="sub">${Hero.cleanQty(it.q)} · ${Hero.priceText(Math.floor((itemCp(it) * rateFor(it, rate)) / 100)) || 'nothing'} each</span></span><button type="button" class="btn btn-sm" data-act="sell" data-id="${it.id}" ${may ? '' : 'disabled'}>Sell one</button></div>`)}</div><p class="hint">Gems and art objects sell for their full worth.</p></div></details>` : ''}
+          ${S.dm ? html`<div class="card"><div class="card-title"><h3>For the DM</h3></div><div class="btn-row"><button type="button" class="btn btn-sm btn-primary" data-act="add">${icon('plus')} Add items</button>${x.chest ? html`<button type="button" class="btn btn-sm" data-act="fill">${icon('d20')} Fill it for me</button><button type="button" class="btn btn-sm" data-act="coins">Add coins</button>` : html`<button type="button" class="btn btn-sm" data-act="stock">${icon('d20')} Stock it for me</button>`}<button type="button" class="btn btn-sm" data-act="edit" aria-pressed="${st.edit}">${st.edit ? 'Done' : 'Prices and numbers'}</button><button type="button" class="chip" data-act="open" aria-pressed="${!!x.open}">${x.open ? 'Open' : 'Closed'}</button><button type="button" class="chip" data-act="vis" aria-pressed="${vis(x)}">${vis(x) ? 'Players see it' : 'Hidden'}</button></div>
             <div class="grid2"><label class="field"><span>Name</span><input type="text" id="shName" maxlength="60" value="${x.name || ''}"></label>${x.chest ? '' : html`<label class="field"><span>Buys at (% of price)</span><input type="number" id="shSell" min="0" max="100" value="${rate}"></label>`}</div>
             <label class="field"><span>What players read</span><textarea id="shNote" rows="2" maxlength="2000">${x.note || ''}</textarea></label>
             <div class="btn-row"><button type="button" class="btn btn-sm btn-ghost" data-act="chat">Tell the table</button><button type="button" class="btn btn-sm btn-danger" data-act="del">${icon('trash')} Delete</button></div></div>` : ''}`;
@@ -952,24 +988,43 @@ const Table = (() => {
             if (y.q != null) y.q = Hero.cleanQty(y.q) - 1;
             return { items: x.chest && y.q === 0 ? l.filter((z) => z !== y) : l };
           });
-          if (ok === false) toast(`${it.n} is gone already.`, 'warn');
+          if (ok === false) toast(it.coins ? 'Those coins are gone already.' : `${it.n} is gone already.`, 'warn');
           return ok;
         };
         const forHero = () => {
-          const n = Object.assign({}, it, { id: Store.uid('v'), q: 1, note: it.note || '' });
+          const n = Object.assign({}, it, { id: Store.uid('v'), q: Math.max(1, Hero.cleanQty(it.per) || 1), note: it.note || '' });
           delete n.cp;
+          delete n.per;
           return n;
         };
         const h = K.myHero();
         if (a === 'look' && it) return Hero.openItem(() => it, {});
+        if (a === 'split' && it && it.coins && S.dm) return splitCoins(it.coins, less, () => openShop(id));
         if (a === 'party' && it) {
           return less().then((ok) => {
             if (!ok) return;
+            if (it.coins) {
+              const c = it.coins;
+              // the party's purse is everyone's: count on top of its newest state
+              if (S.game.coins) A.swap('game', 'state', (now) => ({ coins: addCoins(now.coins, c) }));
+              else A.setGame({ coins: addCoins(null, c) });
+              if (window.Sound) Sound.blip('coin');
+              return say(`${coinText(c)} go to the party.`);
+            }
             A.partyAdd(Object.assign(forHero(), { by: S.me.pk }));
             toast(`${it.n} goes to the party.`);
           });
         }
         if (a === 'buy' && it && h) {
+          if (it.coins) {
+            return less().then((ok) => {
+              const cur = ok && S.chars.get(h.id);
+              if (!cur) return;
+              A.patchChar(h.id, { coins: addCoins(cur.coins, it.coins) });
+              if (window.Sound) Sound.blip('coin');
+              say(`${h.name} takes ${coinText(it.coins)}.`);
+            });
+          }
           const cp = x.chest ? 0 : itemCp(it);
           if (!pay(h.coins, cp)) return toast('Not enough coins.', 'warn');
           return less().then((ok) => {
@@ -977,14 +1032,14 @@ const Table = (() => {
             if (!c) return;
             Hero.addToHero(h.id, [forHero()], cp ? { coins: c } : null);
             if (window.Sound) Sound.blip('coin');
-            say(`${h.name} ${x.chest ? 'takes' : 'buys'} ${it.n}${cp ? ' for ' + Hero.priceText(cp) : ''}.`);
+            say(`${h.name} ${x.chest ? 'takes' : 'buys'} ${it.n}${Number(it.per) > 1 ? ' × ' + it.per : ''}${cp ? ' for ' + Hero.priceText(cp) : ''}.`);
           });
         }
         if (a === 'sell' && h) {
           const inv = Store.clone(listOf(h.inv));
           const s = inv.find((y) => y.id === b.dataset.id);
           if (!s) return;
-          const cp = Math.floor((itemCp(s) * (x.sell == null ? 50 : Number(x.sell) || 0)) / 100);
+          const cp = Math.floor((itemCp(s) * rateFor(s, x.sell == null ? 50 : Number(x.sell) || 0)) / 100);
           const coins = Object.assign({}, h.coins);
           let rest = cp;
           [['gp', 100], ['sp', 10], ['cp', 1]].forEach(([k, v]) => {
@@ -1008,6 +1063,12 @@ const Table = (() => {
           add.q = x.chest ? Hero.cleanQty(n.q) || 1 : null;
           A.patch('shops', id, { items: listOf(cur.items).concat([add]) });
           toast(`${n.n} added.`);
+        });
+        if (a === 'fill') return treasureSheet(id);
+        if (a === 'coins') return coinsSheet((c) => {
+          const cur = S.shops.get(id);
+          if (cur) A.patch('shops', id, { items: [coinsItem(c)].concat(listOf(cur.items)) });
+          openShop(id);
         });
         if (a === 'stock') return stockSheet(id);
         if (a === 'edit') {
@@ -1038,27 +1099,160 @@ const Table = (() => {
       },
     });
   }
+  function coinsSheet(done) {
+    const st = {};
+    Sheet.open({
+      title: 'Add coins',
+      render: () => html`<div class="coins">${Hero.COINS.map(([k, n]) => html`<label class="coin"><span>${k}</span><input type="number" id="ac-${k}" data-k="${k}" min="0" max="9999" inputmode="numeric" value="${st[k] || ''}" placeholder="0" aria-label="${n} pieces"></label>`)}</div><div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go">Put them in</button></div>`,
+      input: (t) => t.dataset.k && (st[t.dataset.k] = Hero.cleanQty(t.value)),
+      act() {
+        if (!coinList(st).length) return toast('Type how many coins first.', 'warn');
+        Sheet.close(true);
+        done(st);
+      },
+    });
+  }
+  // the same number of coins for everyone; what can't be divided goes to the party's purse
+  function splitCoins(c, less, after) {
+    const heroes = [...S.chars.values()].sort(byName('name'));
+    const on = new Set(heroes.filter((h) => h.owner && K.tokenForChar(h.id)).map((h) => h.id));
+    if (!on.size) heroes.forEach((h) => h.owner && on.add(h.id));
+    const share = () => Object.fromEntries(coinList(c).map(([k]) => [k, Math.floor(Hero.cleanQty(c[k]) / Math.max(1, on.size))]));
+    Sheet.open({
+      title: 'Split the coins',
+      live: ['chars'],
+      render: () => html`<p class="prose" style="margin:0"><b>${coinText(c)}</b></p><div class="chips">${heroes.map((h) => html`<button type="button" class="chip" data-act="who" data-id="${h.id}" aria-pressed="${on.has(h.id)}">${h.name || 'Hero'}</button>`)}</div>
+        <p class="hint">${on.size ? `${coinText(share())} each. What’s left over goes to the party.` : 'Choose who gets a share.'}</p><div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go" ${on.size ? '' : 'disabled'}>Share them out</button></div>`,
+      act(a, b, e, draw) {
+        if (a === 'who') {
+          on.has(b.dataset.id) ? on.delete(b.dataset.id) : on.add(b.dataset.id);
+          return draw();
+        }
+        const each = share();
+        const who = [...on].filter((id) => S.chars.has(id));
+        after();
+        less().then((ok) => {
+          if (!ok || !who.length) return;
+          const left = {};
+          coinList(c).forEach(([k]) => (left[k] = Hero.cleanQty(c[k]) - each[k] * who.length));
+          who.forEach((id) => A.patchChar(id, { coins: addCoins(S.chars.get(id).coins, each) }));
+          if (coinList(left).length) A.setGame({ coins: addCoins(S.game.coins, left) });
+          if (window.Sound) Sound.blip('coin');
+          say(`${who.map((id) => S.chars.get(id).name || 'Hero').join(', ')} get ${coinText(each)} each.${coinList(left).length ? ` The party keeps ${coinText(left)}.` : ''}`);
+        });
+      },
+    });
+  }
+
+  /* ---- random treasure and stock: loot.js picks, this turns the picks into things */
+  const lootReady = () => Promise.all(['rules', 'gear', 'compendium', 'spells'].map((n) => Store.loadData(n)));
+  const lootHb = () => [...S.hb.values()].filter((f) => f.kind === 'item' && !f.vis && Store.hbIn(f, S.camp)); // a private book's items stay out: players couldn't read them
+  const lootSrc = (hb) => ({ gear: D.gear.gear, magic: D.compendium.magic, spells: D.spells, hb: hb ? lootHb() : [] });
+  const partyLevel = () => {
+    const all = [...S.chars.values()];
+    const l = (all.some((c) => c.owner) ? all.filter((c) => c.owner) : all).map((c) => Math.max(1, Math.min(20, Number(c.level) || 1)));
+    return l.length ? Math.round(l.reduce((a, x) => a + x, 0) / l.length) : 1;
+  };
+  function lootItems(picks) {
+    return picks.map((p) => {
+      if (p.coins) return coinsItem(p.coins);
+      let it;
+      if (p.val) it = Object.assign(Hero.newItem({ name: p.val.n }, p.val.q, p.val.d || p.val.t), { worth: Math.round(p.val.gp * 100) });
+      else if (p.own) it = Hero.newItem({ name: p.own });
+      else if (p.hb) it = Hero.newItem({ hb: p.hb });
+      else if (p.magic) {
+        const bases = Hero.basesFor(p.magic);
+        it = Hero.newItem({ magic: p.magic, base: bases.length ? bases[Core.rollDie(bases.length) - 1] : '' });
+        if (p.spell) Object.assign(it, { n: cut(`Scroll of ${p.spell.n}`, 60), note: `${Number(p.spell.lvl) ? K.ord(Number(p.spell.lvl)) + '-level spell' : 'Cantrip'}: ${p.spell.n}` });
+      } else it = Hero.newItem({ gear: p.gear }, p.q);
+      if (p.cp != null) {
+        it.cp = p.cp;
+        it.q = p.q == null ? null : p.q;
+        if (p.gear && p.gear.per) it.per = p.gear.per;
+      }
+      return it;
+    });
+  }
+  const LOOT = { size: 'chest', coins: 1, gems: 1, gear: 1, potions: 1, magic: 1, hb: 1 };
+  const lootOpts = () => Object.assign({}, LOOT, LS.get('tt.loot', {}));
+  const loadFail = () => toast('The item lists didn’t load. Check your connection and try again.', 'warn');
+  // a filled chest in one tap; the same choices as last time
+  function randomTreasure() {
+    return lootReady().then(() => {
+      const o = Object.assign(lootOpts(), { level: partyLevel() });
+      const id = A.put('shops', null, { name: Loot.chestName(o.size), items: lootItems(Loot.treasure(o, lootSrc(o.hb))), chest: 1, rnd: 1, vis: 'dm', open: 1, note: '' });
+      openShopSoon(id);
+    }).catch(loadFail);
+  }
+  function treasureSheet(id) {
+    const x0 = S.shops.get(id) || {};
+    const st = Object.assign(lootOpts(), { level: partyLevel(), clear: x0.rnd || !listOf(x0.items).length ? 1 : 0 });
+    lootReady().catch(loadFail);
+    Sheet.open({
+      title: 'Fill it for me',
+      live: ['data'],
+      render: () => html`<div class="field"><span>How much</span><div class="chips">${Loot.SIZES.map(([k, l]) => html`<button type="button" class="chip" data-act="size" data-k="${k}" aria-pressed="${st.size === k}">${l}</button>`)}</div></div>
+        <label class="field"><span>Heroes’ level</span><input type="number" id="ltLvl" min="1" max="20" value="${st.level}"></label>
+        <div class="field"><span>What’s in it</span><div class="chips">${[['coins', 'Coins'], ['gems', 'Gems and art'], ['gear', 'Useful things'], ['potions', 'Potions and scrolls'], ['hb', 'Our homebrew items']].map(([k, l]) => html`<button type="button" class="chip" data-act="on" data-k="${k}" aria-pressed="${!!st[k]}">${l}</button>`)}</div></div>
+        <div class="field"><span>Magic items</span><div class="seg">${[[0, 'None'], [1, 'Sometimes'], [2, 'Plenty']].map(([k, l]) => html`<button type="button" data-act="mg" data-k="${k}" aria-pressed="${Number(st.magic) === k}">${l}</button>`)}</div></div>
+        <button type="button" class="chip" data-act="on" data-k="clear" aria-pressed="${!!st.clear}">Empty it first</button>
+        <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go" ${D.gear && D.compendium && D.spells && D.rules ? '' : 'disabled'}>${icon('d20')} Fill it</button></div>`,
+      act(a, b, e, redraw) {
+        if (a === 'size') st.size = b.dataset.k;
+        if (a === 'on') st[b.dataset.k] = st[b.dataset.k] ? 0 : 1;
+        if (a === 'mg') st.magic = Number(b.dataset.k);
+        if (a !== 'go') return redraw();
+        const x = S.shops.get(id);
+        if (!x) return;
+        const { size, coins, gems, gear, potions, magic, hb } = st;
+        LS.set('tt.loot', { size, coins, gems, gear, potions, magic, hb });
+        const add = lootItems(Loot.treasure(st, lootSrc(hb)));
+        A.patch('shops', id, { items: (st.clear ? [] : listOf(x.items)).concat(add), rnd: st.clear ? 1 : x.rnd || 0 });
+        openShop(id);
+      },
+      input: (t) => t.id === 'ltLvl' && (st.level = Math.max(1, Math.min(20, Math.round(Number(t.value) || 1)))),
+    });
+  }
+  // stock for a shop: a random choice for its trade, or the rules' whole price lists. No id: a new shop.
   function stockSheet(id) {
     const sets = [['weapon', 'Weapons'], ['armor', 'Armor and shields'], ['gear', 'Adventuring gear'], ['tool', 'Tools'], ['mount', 'Mounts and vehicles']];
-    const st = { on: new Set(['gear']), max: '' };
-    Store.loadData('gear').catch(() => {});
+    const lvl = partyLevel();
+    const st = { all: false, kind: 'general', how: 'some', top: lvl < 5 ? 1 : lvl < 11 ? 2 : 3, hb: 1, clear: 0, on: new Set(['gear']), max: '' };
+    lootReady().catch(loadFail);
     Sheet.open({
-      title: 'Stock the shop',
+      title: id ? 'Stock the shop' : 'Random shop',
       live: ['data'],
-      render: () => html`<div class="chips">${sets.map(([k, l]) => html`<button type="button" class="chip" data-act="k" data-k="${k}" aria-pressed="${st.on.has(k)}">${l}</button>`)}</div><label class="field"><span>Nothing dearer than (gold, empty for no limit)</span><input type="number" id="stMax" min="0" value="${st.max}"></label><p class="hint">Everything from the free rules’ price lists, at the listed price. Add homebrew and magic items by hand.</p><div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go" ${D.gear ? '' : 'disabled'}>Add them</button></div>`,
+      render: () => html`${id ? html`<div class="seg full"><button type="button" data-act="mode" data-k="" aria-pressed="${!st.all}">Random</button><button type="button" data-act="mode" data-k="1" aria-pressed="${st.all}">Whole price list</button></div>` : ''}
+        ${st.all ? html`<div class="chips">${sets.map(([k, l]) => html`<button type="button" class="chip" data-act="k" data-k="${k}" aria-pressed="${st.on.has(k)}">${l}</button>`)}</div><label class="field"><span>Nothing dearer than (gold, empty for no limit)</span><input type="number" id="stMax" min="0" value="${st.max}"></label><p class="hint">Everything from the free rules’ price lists, at the listed price.</p>`
+          : html`<div class="field"><span>What it sells</span><div class="chips">${Loot.SHOPS.map(([k, l]) => html`<button type="button" class="chip" data-act="kind" data-k="${k}" aria-pressed="${st.kind === k}">${l}</button>`)}</div></div>
+          <div class="field"><span>How full</span><div class="seg">${Loot.HOW.map(([k, l]) => html`<button type="button" data-act="how" data-k="${k}" aria-pressed="${st.how === k}">${l}</button>`)}</div></div>
+          ${['jewels', 'stable', 'tavern'].includes(st.kind) ? '' : html`<label class="field"><span>Best magic for sale</span><select id="stTop"><option value="-1">No magic at all</option>${Loot.RAR.map((r, i) => html`<option value="${i}" ${st.top === i ? 'selected' : ''}>${titleCase(r)}</option>`)}</select></label><div class="chips"><button type="button" class="chip" data-act="on" data-k="hb" aria-pressed="${!!st.hb}">Our homebrew items too</button></div>`}
+          ${id ? html`<div class="chips"><button type="button" class="chip" data-act="on" data-k="clear" aria-pressed="${!!st.clear}">Empty it first</button></div>` : ''}<p class="hint">Ordinary things cost what the rules say. Magic items get a price by how rare they are; you can change every price.</p>`}
+        <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go" ${D.gear && D.compendium && D.spells && D.rules ? '' : 'disabled'}>${st.all ? 'Add them' : html`${icon('d20')} ${id ? 'Stock it' : 'Open the shop'}`}</button></div>`,
       act(a, b, e, redraw) {
-        st.max = ($('#stMax') || {}).value || '';
-        if (a === 'k') {
-          st.on.has(b.dataset.k) ? st.on.delete(b.dataset.k) : st.on.add(b.dataset.k);
-          return redraw();
-        }
-        const x = S.shops.get(id);
+        const k = b.dataset.k;
+        if (a === 'mode') st.all = !!k;
+        if (a === 'kind' || a === 'how') st[a] = k;
+        if (a === 'on') st[k] = st[k] ? 0 : 1;
+        if (a === 'k') st.on.has(k) ? st.on.delete(k) : st.on.add(k);
+        if (a !== 'go') return redraw();
+        const x = id ? S.shops.get(id) : {};
+        if (!x) return;
         const have = new Set(listOf(x.items).map((y) => y.n));
-        const add = D.gear.gear.filter((g) => st.on.has(g.k) && g.cp && (st.max === '' || g.cp <= Number(st.max) * 100)).map((g) => Object.assign(Hero.newItem({ gear: g }), { cp: g.cp, q: null })).filter((y) => !have.has(y.n));
-        A.patch('shops', id, { items: listOf(x.items).concat(add) });
+        let add;
+        if (st.all) add = D.gear.gear.filter((g) => st.on.has(g.k) && g.cp && (st.max === '' || g.cp <= Number(st.max) * 100)).map((g) => Object.assign(Hero.newItem({ gear: g }), { cp: g.cp, q: null }, g.per ? { per: g.per } : null)).filter((y) => !have.has(y.n));
+        else {
+          add = lootItems(Loot.stock(st, lootSrc(st.hb)));
+          if (!st.clear) add = add.filter((y) => !have.has(y.n));
+        }
+        const items = (st.clear && !st.all ? [] : listOf(x.items)).concat(add);
+        if (!id) return openShopSoon(A.put('shops', null, { name: Loot.shopName(st.kind), items, chest: 0, vis: 'dm', open: 1, note: '' }));
+        A.patch('shops', id, { items });
         toast(`${plural(add.length, 'item')} added.`);
         openShop(id);
       },
+      change: (t) => t.id === 'stTop' && (st.top = Number(t.value)),
+      input: (t) => t.id === 'stMax' && (st.max = t.value),
     });
   }
 
@@ -1390,6 +1584,7 @@ const Table = (() => {
       case 'rt-edit': return tableSheet(id);
       case 'rt-roll': return rollTable(S.rolltables.get(id));
       case 'sh-new': return openShopSoon(A.put('shops', null, { name: b.dataset.v === 'chest' ? 'Treasure' : 'New shop', items: [], chest: b.dataset.v === 'chest' ? 1 : 0, vis: 'dm', open: 1, note: '' }));
+      case 'sh-rnd': return b.dataset.v === 'chest' ? randomTreasure() : stockSheet(null);
       case 'sh-open': return openShop(id);
       case 'mu-url': return trackSheet(null);
       case 'mu-edit': return trackSheet(id);
@@ -1456,8 +1651,8 @@ const Table = (() => {
   }
 
   return {
-    journal, journalAct, journalInput, journalChange, tools, toolsAct, toolsInput, toolsChange, openPage, editPage, shown, fileList, addFile, choosePicture, picImg, pic, cardHtml, rollTable, drawByName, editMacro, openShop, setTab, pay, cpOf,
-    startTrack, stopTrack, showText, sceneSettings: (id) => Scenes.sceneSettings(id),
+    journal, journalAct, journalInput, journalChange, tools, toolsAct, toolsInput, toolsChange, openPage, editPage, shown, fileList, addFile, choosePicture, readyPicture, picImg, pic, cardHtml, rollTable, drawByName, editMacro, openShop, setTab, pay, cpOf,
+    startTrack, stopTrack, showText, randomTreasure, partyLevel, addCoins, sceneSettings: (id) => Scenes.sceneSettings(id),
   };
 })();
 window.Table = Table;

@@ -23,6 +23,7 @@ const Store = (() => {
     canWrite: null, // true | false | null (unknown)
     server: false, // served by tools/server.js (self-hosted)
     offline: false, // self-hosted: lost the connection, reconnecting
+    cold: null, // { at }: the table can't be reached, so this is what this device kept of it (read-only)
     p2p: null, // online play: { role: 'host' | 'guest', code, status }
     camp: 'main', // current campaign id
     campName: '',
@@ -55,6 +56,7 @@ const Store = (() => {
     music: new Map(),
     files: new Map(), // the art library
     shops: new Map(),
+    dates: new Map(), // when we play next, and who can come
     view: null, // the scene only this DM is looking at (null: what the table sees)
     log: [],
     peers: [],
@@ -210,7 +212,8 @@ const Store = (() => {
         watchers.delete(w);
       };
     }
-    return { docs, set, del, clear, ids, notify, notifyAll, list, watcher };
+    const cols = () => [...byCol.keys()];
+    return { docs, set, del, clear, ids, cols, notify, notifyAll, list, watcher };
   }
 
   /* -------------------------------------------- local stand-in backend */
@@ -367,6 +370,134 @@ const Store = (() => {
   }
   const campBackend = (cid) => (!cid || cid === 'main' ? localBackend('main') : splitBackend(localBackend(cid), localBackend('main')));
 
+  /* ------------------- what this device keeps, for when there is no internet */
+  // At a server or a friend's online table, the page keeps a copy of what this person may see: heroes, homebrew,
+  // journal and so on (not the map pictures). When the table can't be reached, the page opens that copy to read
+  // (S.cold). Signing out removes it, and so does a session the server has ended.
+  const Kept = (() => {
+    let dbp = null;
+    let table = ''; // 's|<account>|<campaign>' at a server, 'p|<room>' at a friend's online table
+    let M = null; // the page's own mirror of that table
+    let dirty = new Set(); // collections that changed since they were kept
+    let whole = false; // everything is new
+    let timer = 0;
+    let at = 0;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const rq = indexedDB.open('tt.kept', 1);
+      rq.onupgradeneeded = () => {
+        rq.result.createObjectStore('cols');
+        rq.result.createObjectStore('tables');
+      };
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = rq.onblocked = () => rej(rq.error);
+    }).catch((e) => {
+      dbp = null;
+      throw e;
+    }));
+    const run = (mode, fn) => open().then((db) => new Promise((res, rej) => {
+      const t = db.transaction(['cols', 'tables'], mode);
+      const out = fn(t.objectStore('cols'), t.objectStore('tables'));
+      t.oncomplete = () => res(out);
+      t.onerror = t.onabort = () => rej(t.error);
+    }));
+    const allOf = (t) => IDBKeyRange.bound(t + '|', t + '|\uffff');
+    // a browser that never answers must not keep the table from opening
+    const soon = (p) => Promise.race([p.catch(() => null), sleep(1500).then(() => null)]);
+    const load = (t) => soon(run('readonly', (cols, tables) => [tables.get(t), cols.getAllKeys(allOf(t)), cols.getAll(allOf(t))]).then(([info, keys, vals]) => {
+      if (!info.result) return null;
+      const docs = {};
+      keys.result.forEach((k, i) => Object.entries(vals.result[i]).forEach(([id, d]) => (docs[k.slice(t.length + 1) + '/' + id] = d)));
+      return { at: info.result.at, docs };
+    }));
+    function pack(col) {
+      const o = {};
+      M.list(col).forEach(({ id, raw }) => {
+        o[id] = raw;
+        if (col !== 'accounts') return;
+        o[id] = Object.assign({}, raw); // nobody's PIN stays on somebody else's phone
+        delete o[id].hash;
+        delete o[id].salt;
+      });
+      return o;
+    }
+    async function flush() {
+      clearTimeout(timer);
+      timer = 0;
+      if (!table || S.cold || (!whole && !dirty.size && (S.offline || Date.now() - at < 60000))) return;
+      const all = whole;
+      const list = (all ? M.cols() : [...dirty]).filter((c) => c !== 'mapchunks');
+      whole = false;
+      dirty.clear();
+      try {
+        const t = table;
+        await run('readwrite', (cols, tables) => {
+          if (all) cols.delete(allOf(t));
+          list.forEach((c) => cols.put(pack(c), t + '|' + c));
+          tables.put({ at: Date.now() }, t);
+        });
+        at = Date.now();
+        if (all) emit('kept');
+      } catch (e) { /* storage is full or switched off: no copy then, and nothing else changes */ }
+    }
+    const later = (ms) => (timer = timer || setTimeout(flush, ms));
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => document.hidden && flush());
+      window.addEventListener('pagehide', () => flush());
+    }
+    return {
+      load,
+      start(t, mirrored) {
+        // a second window (only watching, or one panel) leaves this to the main one
+        if (WATCH || /[?&]panel=/.test(location.search) || typeof indexedDB === 'undefined') return;
+        table = t;
+        M = mirrored;
+        // tables nobody opened here for three months
+        run('readonly', (cols, tables) => [tables.getAllKeys(), tables.getAll()]).then(([k, v]) => {
+          const old = k.result.filter((x, i) => x !== t && v.result[i].at < Date.now() - 90 * 864e5);
+          if (old.length) return run('readwrite', (cols, tables) => old.forEach((x) => (cols.delete(allOf(x)), tables.delete(x))));
+        }).catch(() => {});
+      },
+      all() {
+        if (!table) return;
+        whole = true;
+        later(4000);
+      },
+      doc(p) {
+        if (!table || p.startsWith('mapchunks/')) return;
+        dirty.add(p.slice(0, p.lastIndexOf('/')));
+        later(15000);
+      },
+      flush,
+      wipe() {
+        table = '';
+        at = 0;
+        return soon(run('readwrite', (cols, tables) => (cols.clear(), tables.clear())));
+      },
+      tables: () => soon(run('readonly', (cols, tables) => tables.getAllKeys()).then((r) => r.result)).then((l) => l || []),
+      at: () => at,
+    };
+  })();
+  // wait for the table's first word; when it doesn't come, open what this device kept of it and go on trying
+  async function firstWord(conn, backend, table, ms) {
+    const copy = await Kept.load(table);
+    await Promise.race([conn.firstHello, sleep(!copy ? ms : navigator.onLine === false ? 100 : Math.min(ms, 3500))]);
+    if (conn.live || conn.ready || !copy) return;
+    S.cold = { at: copy.at, since: Date.now() };
+    S.offline = true;
+    S.readOnly = true;
+    backend.open(copy.docs);
+  }
+  // the table answered after all: back to normal, with everything as it is now
+  function warm() {
+    if (!S.cold) return;
+    const away = Date.now() - S.cold.since;
+    S.cold = null;
+    S.readOnly = false;
+    logSeen = null; // what was said in the meantime isn't news, one toast and one sound at a time
+    emit('me');
+    emit('warm', away);
+  }
+
   /* ------------------------------------ self-hosted server (server.js) */
   // One computer runs tools/server.js; everyone opens its address. Live updates
   // arrive over server-sent events, writes and presence go up as small POSTs.
@@ -374,44 +505,84 @@ const Store = (() => {
   // its routes are api.php?r=<route>, which apiUrl() maps api/<route> onto.
   let apiPhp = false;
   const apiUrl = (u) => (apiPhp ? u.replace(/^api\/([a-z][a-z/-]*)(\?)?/, (m, r, qm) => 'api.php?r=' + r + (qm ? '&' : '')) : u);
+  const metaOf = (n) => ((typeof document !== 'undefined' && document.querySelector && document.querySelector('meta[name="' + n + '"]')) || {}).content || '';
+  const HOST = metaOf('tt-host'); // 'php' or 'node': this page came with a table server; '': a plain website
+  const HERE = typeof location !== 'undefined' ? String(location.pathname || '/').replace(/[^/]*$/, '') : '/'; // two tables can share one address
+  const lastServer = () => {
+    const r = LS.get('tt.srv', null);
+    return r && r.here === HERE ? r : null;
+  };
+  const serverTable = (user, cid) => 's|' + ((user && user.id) || '-') + '|' + (cid || 'main');
   async function findServer() {
+    if (!/^https?:$/.test(location.protocol)) return null;
+    if (/\.github\.io$/.test(location.hostname)) return null; // GitHub Pages can't run the table server: skip the check
+    const known = lastServer(); // this address answered before
+    let key = LS.get('tt.key', '') || '';
+    let absent = 0; // answers that say there is no table server at this address
     const get = async (q) => {
       const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 4000);
+      const t = setTimeout(() => ctl.abort(), known || HOST ? 10000 : 4000);
       try {
         const r = await fetch(apiUrl('api/hello' + q), { cache: 'no-store', signal: ctl.signal });
         const j = await r.json().catch(() => null);
-        return j && j.tavern ? { status: r.status, j } : null;
+        if (j && j.tavern) return { status: r.status, j };
+        if (r.status === 404 || r.status === 405) absent++;
+        return null;
       } catch (e) {
         return null;
       } finally {
         clearTimeout(t);
       }
     };
-    if (!/^https?:$/.test(location.protocol)) return null;
-    if (/\.github\.io$/.test(location.hostname)) return null; // GitHub Pages can't run the table server: skip the check
-    let key = LS.get('tt.key', '') || '';
     // a host without mod_rewrite answers at api.php?r=…: remembered, so the next visit asks there first
     const php0 = LS.get('tt.apiPhp', false) === true;
-    apiPhp = php0;
-    let r = await get('?key=' + encodeURIComponent(key));
+    const ask = async () => {
+      absent = 0;
+      for (const php of [php0, !php0]) {
+        apiPhp = php;
+        const r = await get('?key=' + encodeURIComponent(key));
+        if (!r) continue;
+        if (php !== php0) LS.set('tt.apiPhp', php || null);
+        return r;
+      }
+      apiPhp = php0;
+      return null;
+    };
+    const asking = ask();
+    let r = await (known || HOST ? Promise.race([asking, sleep(navigator.onLine === false ? 100 : 3500)]) : asking);
     if (!r) {
-      apiPhp = !php0;
-      r = await get('?key=' + encodeURIComponent(key));
+      // no answer yet: is there something of this table on this device to open meanwhile?
+      if (known && absent < 2 && (await Kept.load(serverTable(known.user, S.camp)))) return { key, accounts: !!known.accounts, hello: known.hello, user: known.user, away: true };
+      if (known && !HOST) r = await asking;
+      if (!r && HOST && absent < 2) r = await waitScreen(asking, ask);
       if (!r) {
         apiPhp = false;
+        if (absent > 1) LS.set('tt.srv', null);
         return null;
       }
     }
-    if (apiPhp !== php0) LS.set('tt.apiPhp', apiPhp || null);
-    if (r.j.error) {
-      // shared hosting that isn't set up yet (no SQLite, data folder not writable)
-      toastWarn('The table server needs attention: ' + r.j.error);
-      return null;
-    }
+    // shared hosting that isn't set up yet (no SQLite, data folder not writable)
+    if (r.j.error) r = await waitScreen(Promise.resolve(r), ask);
+    if (!r || r.j.error) return null;
     const hello = r.j;
+    const remember = (user) => LS.set('tt.srv', { here: HERE, accounts: !!hello.accounts, user: user || null, hello: { tavern: 1, transport: hello.transport, poll: hello.poll }, camps: known && known.camps });
     // a public server with accounts: everyone signs in with their own name and password
-    if (r.j.accounts) return { key: '', accounts: true, hello, user: r.j.user || (await signInScreen(r.j)) };
+    if (hello.accounts) {
+      let user = hello.user || null;
+      if (user && LS.get('tt.bye', 0)) {
+        // they signed out here while there was no internet: the server hears it now
+        const out = await fetch(apiUrl('api/logout'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+        if (out && out.ok) LS.set('tt.bye', null);
+        user = null;
+      }
+      if (!user) {
+        await Kept.wipe(); // nothing of the last person stays for the next one
+        user = await signInScreen(hello);
+        LS.set('tt.bye', null);
+      }
+      remember(user);
+      return { key: '', accounts: true, hello, user };
+    }
     while (r && r.status === 401) {
       const typed = window.prompt(key ? 'That password didn’t work. Table password:' : 'Table password:');
       if (typed == null) return { refused: true };
@@ -420,20 +591,76 @@ const Store = (() => {
     }
     if (!r) return null;
     LS.set('tt.key', key);
+    remember(null);
     return { key, hello };
+  }
+  // a screen over everything, before the table is there
+  function cover(id, titleId, inner) {
+    const box = document.createElement('div');
+    box.id = id;
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', titleId);
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;background:var(--felt,#16130f);color:var(--ink,#eee)';
+    box.innerHTML = inner;
+    document.body.appendChild(box);
+    return box;
+  }
+  // The page is here but its table isn't: say so and keep trying, instead of showing an empty table that looks like the
+  // real one. Gives the server's answer, or null when the person would rather play alone.
+  function waitScreen(asking, ask) {
+    return new Promise((resolve) => {
+      let box = null;
+      let timer = 0;
+      let over = false;
+      const end = (r) => {
+        over = true;
+        clearTimeout(timer);
+        removeEventListener('online', again);
+        if (box) box.remove();
+        resolve(r);
+      };
+      const draw = (r, busy) => {
+        const setup = r && r.j.error;
+        if (!box) {
+          box = cover('waiting', 'waTitle', `<div class="card" style="width:100%;max-width:400px;margin:auto"><div class="card-title"><h3 id="waTitle"></h3></div>
+            <p class="prose" id="waText" role="status" style="margin-top:0"></p>
+            <div class="btn-row end"><button type="button" class="btn btn-ghost" data-w="solo">Play alone on this device</button><button type="button" class="btn btn-primary" data-w="again"></button></div></div>`);
+          box.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-w]');
+            if (b) (b.dataset.w === 'again' ? again() : end(null));
+          });
+        }
+        box.querySelector('#waTitle').textContent = setup ? 'The table isn’t ready yet' : 'Can’t reach the table';
+        box.querySelector('#waText').textContent = setup ? 'The table server needs attention: ' + r.j.error
+          : navigator.onLine === false ? 'There’s no internet right now. The table opens by itself as soon as it’s back.' : 'It doesn’t answer yet. This page keeps trying, and opens the table by itself.';
+        const b = box.querySelector('[data-w=again]');
+        b.textContent = busy ? 'One moment…' : 'Try again';
+        b.disabled = !!busy;
+      };
+      async function look(p) {
+        clearTimeout(timer);
+        const r = await p;
+        if (over) return;
+        if (r && !r.j.error) return end(r);
+        draw(r, false);
+        timer = setTimeout(() => look(ask()), r ? 15000 : 4000);
+      }
+      const again = () => {
+        if (box) draw(null, true);
+        look(ask());
+      };
+      addEventListener('online', again);
+      timer = setTimeout(() => !over && draw(null, false), 2500); // a slow host: say something while it thinks
+      look(asking);
+    });
   }
   // the sign-in / create-account screen, shown before the table loads (accounts mode only)
   function signInScreen(hello) {
     return new Promise((resolve) => {
       let mode = hello.fresh ? 'create' : 'signin';
       let busy = false;
-      const box = document.createElement('div');
-      box.id = 'signin';
-      box.setAttribute('role', 'dialog');
-      box.setAttribute('aria-modal', 'true');
-      box.setAttribute('aria-labelledby', 'siTitle');
-      box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;background:var(--bg,#16130f);color:var(--ink,#eee)';
-      box.innerHTML = `<form class="card" id="siForm" style="width:100%;max-width:380px;margin:auto" novalidate>
+      const box = cover('signin', 'siTitle', `<form class="card" id="siForm" style="width:100%;max-width:380px;margin:auto" novalidate>
         <div class="card-title"><h3 id="siTitle">Tavern Table</h3></div>
         <div class="seg full" style="margin-bottom:12px"><button type="button" data-m="signin">Sign in</button><button type="button" data-m="create">Create account</button></div>
         <p class="hint" id="siHint" style="margin-top:0"></p>
@@ -443,8 +670,7 @@ const Store = (() => {
         <label class="field" id="siInviteRow"><span>Invite code</span><input type="text" id="siInvite" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <p class="err" id="siErr" role="alert" style="min-height:1.2em;margin:4px 0"></p>
         <div class="btn-row end"><button type="submit" class="btn btn-primary" id="siGo"></button></div>
-      </form>`;
-      document.body.appendChild(box);
+      </form>`);
       const $ = (id) => box.querySelector('#' + id);
       const draw = () => {
         const create = mode === 'create';
@@ -760,21 +986,31 @@ const Store = (() => {
   function serverBackend(conn) {
     const M = mirror();
     const docs = M.docs;
-    conn.onSnap = (all) => {
+    let filled = false; // there is something to show: the table's answer, or what this device kept of it
+    const fill = (all) => {
       M.clear();
       for (const p in all) M.set(p, Object.freeze(all[p]));
+      filled = true;
       M.notifyAll();
+    };
+    conn.onSnap = (all) => {
+      warm();
+      fill(all);
+      Kept.all();
     };
     conn.onDoc = (m) => {
       if (!m || typeof m.p !== 'string') return;
       if (m.d === null || m.d === undefined) M.del(m.p);
       else M.set(m.p, Object.freeze(m.d));
       M.notify(m.p);
+      Kept.doc(m.p);
     };
     // until the first snapshot arrives, listeners hear nothing (so nothing counts as loaded)
-    const when = (fn) => () => conn.ready && fn();
+    const when = (fn) => () => filled && fn();
     return {
       kind: 'server',
+      open: fill,
+      keep: (table) => Kept.start(table, M),
       ids: (col) => M.ids(col),
       peek: (p) => (docs.has(p) ? docs.get(p) : null),
       watchCol(col, opts, cb) {
@@ -1003,7 +1239,7 @@ const Store = (() => {
   async function peerGuestConn(code, onTrouble) {
     const [conn, first] = newConn();
     const Peer = await loadPeerJs();
-    const peer = new Peer(undefined, peerConfig());
+    let peer = null;
     let dc = null;
     let seq = 0;
     let retry = 0;
@@ -1019,7 +1255,7 @@ const Store = (() => {
       retry = setTimeout(connect, 3000);
     };
     function connect() {
-      if (peer.destroyed) return;
+      if (peer.destroyed) return start();
       if (peer.disconnected) {
         peer.reconnect();
         return;
@@ -1037,12 +1273,18 @@ const Store = (() => {
       dc.on('close', lost);
       dc.on('error', lost);
     }
-    peer.on('open', connect);
-    peer.on('disconnected', () => setTimeout(() => !peer.destroyed && peer.reconnect(), 2000));
-    peer.on('error', (e) => {
-      if (onTrouble) onTrouble(e && e.type);
-      if (e && (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) lost();
-    });
+    // opened without internet, a Peer gives up for good: connect() makes a new one then
+    function start() {
+      const p = (peer = new Peer(undefined, peerConfig()));
+      p.on('open', connect);
+      p.on('disconnected', () => setTimeout(() => p === peer && !p.destroyed && p.reconnect(), 2000));
+      p.on('error', (e) => {
+        if (p !== peer) return;
+        if (onTrouble) onTrouble(e && e.type);
+        if (e && (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) lost();
+      });
+    }
+    start();
     const ask = (m) => new Promise((resolve, reject) => {
       if (!dc || !dc.open) return reject(noLine());
       const id = ++seq;
@@ -1233,7 +1475,13 @@ const Store = (() => {
   const UPSERT_PATH = /^game\//;
   function enqueue(path, op) {
     if (S.readOnly) {
-      toastWarn('This view is read-only.');
+      if (S.cold && op.t === 'set' && path.startsWith('log/')) {
+        // rolled without a connection: only this page shows it
+        S.log = S.log.concat(Object.assign({}, op.d, { id: path.slice(4) })).slice(-80);
+        emit('log', []);
+        return Promise.resolve(true);
+      }
+      toastWarn(S.cold ? 'You’re offline, so this can’t be changed now. It works again once the table is back.' : 'This view is read-only.');
       return Promise.resolve(false);
     }
     if (S.relay) return Promise.resolve(relaySend(path, op));
@@ -1375,7 +1623,7 @@ const Store = (() => {
       const [col, id] = path.split('/');
       const plain = async (d) => (await enqueue(path, { t: 'upd', d: clone(d) })) || null;
       const t0 = Date.now();
-      let cur = S[col] && S[col].get(id);
+      let cur = col === 'game' ? S.game : S[col] && S[col].get(id);
       let sent = null; // our change, when its answer got lost on the way
       let tries = 0;
       for (let i = 0; ; i++) {
@@ -1419,7 +1667,7 @@ const Store = (() => {
   };
 
   /* ------------------------------------------------------------ relay */
-  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art|library|journal|objs|macros|decks|hands|shops)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
+  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art|library|journal|objs|macros|decks|hands|shops|dates)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
   const RELAY_MAX = 2300;
   const relay = { seq: 0, ops: [], wait: [] };
   const RELAY_QUEUE = 3000;
@@ -1583,7 +1831,7 @@ const Store = (() => {
   }
   let logSeen = null;
   // added after the first version: nothing waits for these before the table opens. [collection, key and event]
-  const EXTRA_COLS = [['journal', 'journal'], ['dm', 'dmdocs'], ['objs', 'objs'], ['macros', 'macros'], ['rolltables', 'rolltables'], ['decks', 'decks'], ['hands', 'hands'], ['music', 'music'], ['files', 'files'], ['shops', 'shops']];
+  const EXTRA_COLS = [['journal', 'journal'], ['dm', 'dmdocs'], ['objs', 'objs'], ['macros', 'macros'], ['rolltables', 'rolltables'], ['decks', 'decks'], ['hands', 'hands'], ['music', 'music'], ['files', 'files'], ['shops', 'shops'], ['dates', 'dates']];
   function subscribeAll() {
     const B = S.backend;
     const err = (name) => (e) => {
@@ -1674,12 +1922,14 @@ const Store = (() => {
 
   /* ------------------------------------------------------------- data */
   const DATA = {};
-  function loadData(name) {
+  // plain: only hand it over (pictures have nothing to do with the rules)
+  function loadData(name, plain) {
     if (!DATA[name]) {
       DATA[name] = fetch(versioned('data/' + name + '.json')).then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       }).then((d) => {
+        if (plain) return d;
         Data.srd[name] = d;
         if (name === 'gear' || name === 'compendium') Data[name] = d;
         mergeHomebrew();
@@ -1796,7 +2046,7 @@ const Store = (() => {
   /* ------------------------------------------------------- map images */
   const CHUNK = 190000;
   async function fetchMap(scene) {
-    if (!scene || !scene.mapId) return null;
+    if (!scene || !scene.mapId || Pics.is(scene.mapId)) return null;
     const have = S.maps.get(scene.mapId);
     if (have && have.status !== 'error') return have;
     // carry the retry flag over, or the board's one automatic retry repeats forever
@@ -2258,8 +2508,16 @@ const Store = (() => {
   }
 
   /* ------------------------------------------------------------- boot */
+  // opened from the home screen: that address has no invite link in it, so go back to the table they last joined
+  const APP = typeof window !== 'undefined' && ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || (typeof navigator !== 'undefined' && navigator.standalone === true));
+  function lastTable() {
+    const l = LS.get('tt.lastJoin', null);
+    if (!APP || !l || !ROOM_RE.test(l.code) || joinCodeFromUrl() || LS.get('tt.hosting', false)) return;
+    history.replaceState(null, '', location.pathname + (/^\?[^#]*$/.test(l.q || '') ? l.q : '') + '#join=' + l.code);
+  }
   async function boot(opts) {
     toastFn = opts.toast || toastFn;
+    lastTable();
     S.camp = pickCampaign();
     const cl = window.claude && typeof window.claude.use === 'function' ? window.claude : null;
     let db = null;
@@ -2283,7 +2541,7 @@ const Store = (() => {
     if (found && found.refused) toastWarn('No password, so this is solo mode on this device only. Reload to try again.');
     if (found && !found.refused) {
       // a campaign that no longer exists on this server: back to the main one (main always exists)
-      if (S.camp !== 'main') {
+      if (S.camp !== 'main' && !found.away) {
         try {
           const r = await fetch(apiUrl('api/campaigns?key=' + encodeURIComponent(found.key)), { cache: 'no-store' }).then((x) => x.json());
           if (!(r.campaigns || []).some((c) => c.id === S.camp)) S.camp = 'main';
@@ -2293,7 +2551,10 @@ const Store = (() => {
       const conn = found.hello && found.hello.transport === 'poll' ? pollConn(found.key, S.camp, found.hello.poll) : serverConn(found.key, S.camp);
       conn.accounts = !!found.accounts;
       S.conn = conn;
-      await Promise.race([conn.firstHello, sleep(6000)]);
+      S.backend = serverBackend(conn);
+      const table = serverTable(found.user, S.camp);
+      S.backend.keep(table);
+      await firstWord(conn, S.backend, table, 6000);
       conn.onState = (live) => {
         S.offline = !live;
         if (live) connBack();
@@ -2301,7 +2562,6 @@ const Store = (() => {
       };
       S.mode = 'remote';
       S.server = true;
-      S.backend = serverBackend(conn);
       S.room = serverRoom(conn);
       // the computer running the server is the table's owner (DM by default)
       me = { id: null, isOwner: conn.owner, canEdit: true, name: '' };
@@ -2309,6 +2569,15 @@ const Store = (() => {
         // accounts mode: the server knows who this is, what they may do, and who owns the table
         S.accountsMode = true;
         S.authUser = found.user;
+        // opened without the server: once it answers, is this person still who they were (a DM, the owner)?
+        const off = on('warm', async () => {
+          off();
+          const h = await fetch(apiUrl('api/hello'), { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+          const u = h && h.user;
+          if (!u || !!u.dm === !!found.user.dm && !!u.admin === !!found.user.admin && u.name === found.user.name) return;
+          LS.set('tt.srv', Object.assign(lastServer() || {}, { user: u }));
+          location.reload();
+        });
         me = { id: found.user.id, isOwner: !!found.user.admin, canEdit: true, name: found.user.name };
       }
     } else if (!cl && !opts.forceLocal && joinCodeFromUrl()) {
@@ -2327,13 +2596,15 @@ const Store = (() => {
       if (conn) {
         S.mode = 'remote';
         S.backend = serverBackend(conn);
+        S.backend.keep('p|' + code);
         S.room = serverRoom(conn);
         conn.onState = (live) => {
           S.offline = !live;
           if (live) connBack();
           emit('me');
         };
-        await Promise.race([conn.firstHello, sleep(12000)]);
+        conn.firstHello.then(() => LS.set('tt.lastJoin', { code, q: location.search }));
+        await firstWord(conn, S.backend, 'p|' + code, 12000);
         S.offline = !conn.live;
         me = { id: null, isOwner: false, canEdit: true, name: '' };
       } else {
@@ -2416,6 +2687,10 @@ const Store = (() => {
     subscribeAll();
     wireRoom();
     emit('me');
+    window.addEventListener('online', () => {
+      const c = S.conn;
+      if (c && !c.live) (c.pollNow || c.resync || Object)();
+    });
     if (S.dm) setTimeout(() => Act.pruneLog(), 8000);
     if (S.mode === 'remote' && Store.db && S.camp !== 'main' && !S.server && !S.p2p) setTimeout(migrateCampaignHomebrew, 3000);
   }
@@ -2492,13 +2767,16 @@ const Store = (() => {
     return true;
   }
   function signOut() {
+    const wiped = Kept.wipe();
     if (S.accountsMode && S.conn) {
-      ['tt.nick', 'tt.char', 'tt.role', 'tt.color'].forEach((k) => LS.set(k, null));
-      return S.conn.post('api/logout', {}).catch(() => {});
+      ['tt.nick', 'tt.char', 'tt.role', 'tt.color', 'tt.srv'].forEach((k) => LS.set(k, null));
+      LS.set('tt.bye', 1); // until the server has heard it
+      return Promise.all([wiped, S.conn.post('api/logout', {}).then(() => LS.set('tt.bye', null)).catch(() => {})]);
     }
     LS.set('tt.acct', null);
     LS.set('tt.pk', uid('p')); // signed out: not the owner of anyone's heroes
     ['tt.nick', 'tt.char', 'tt.role'].forEach((k) => LS.set(k, null));
+    return wiped;
   }
   function resetPin(id, pin) {
     if (!PIN_RE.test(String(pin))) return Promise.reject(new Error('The PIN must be 4 to 6 digits.'));
@@ -2879,7 +3157,17 @@ const Store = (() => {
       let list = [];
       try {
         if (S.p2p && S.p2p.role === 'guest') list = [];
-        else if (S.server && S.conn) list = (await S.conn.getJson('api/campaigns')).campaigns || [];
+        else if (S.server && S.conn) {
+          const known = lastServer();
+          try {
+            list = (await S.conn.getJson('api/campaigns')).campaigns || [];
+            if (known) LS.set('tt.srv', Object.assign(known, { camps: list }));
+          } catch (e) {
+            // no internet: the ones this device kept something of can still be opened
+            const here = await Kept.tables();
+            list = ((known && known.camps) || []).filter((c) => c && here.includes(serverTable(S.authUser, c.id)));
+          }
+        }
         else if (S.mode === 'remote' && Store.db) {
           const snap = await Store.db.collection('campaigns').get();
           list = snap.docs.filter((d) => d.exists !== false).map((d) => Object.assign({ id: d.id }, d.data()));
@@ -2950,8 +3238,13 @@ const Store = (() => {
       const m = id && Data.monstersById && Data.monstersById.get(id);
       return (m && m.img) || null;
     },
+    // for lists and stat blocks: that picture, or the ready-made one its name gets
+    monPic: (m) => (m && ((S.art.get(m.i) || {}).img || m.img || Pics.auto(m.n))) || null,
     backup, restore,
-    leaveOnline() {
+    keptAt: () => (S.cold ? S.cold.at : Kept.at()),
+    async leaveOnline() {
+      LS.set('tt.lastJoin', null);
+      await Kept.wipe();
       location.hash = '';
       location.reload();
     },

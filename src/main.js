@@ -10,6 +10,8 @@
     const data = hotData || {};
     Board.init(document.getElementById('board'));
     UI.init(data);
+    Dates.init();
+    App.init();
     if (data.view) setTimeout(() => Board.setView(data.view), 50);
     Store.loadData('gear').catch(() => {}); // tools, languages and starting equipment; the table works without it
     Store.loadData('rules').catch(() => UI.toast('The rules data didn’t load. Reload the page to try again.', 'warn'));

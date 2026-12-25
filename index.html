@@ -91,7 +91,13 @@ svg.ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-wid
 h1, h2, h3, h4 { margin: 0; text-wrap: balance; }
 
 /* ---------------------------------------------------------- app frame */
-#app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+#app { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+#app > #top { grid-row: 1; }
+#app > #coldNote { grid-row: 2; }
+#app > #main { grid-row: 3; }
+#app > #tabs { grid-row: 4; }
+#coldNote { margin: 0; padding: 7px var(--gut-r) 7px var(--gut-l); font-size: 14px; line-height: 1.4; background: var(--raise); color: var(--ink); border-bottom: 1px solid var(--warn); }
+.app-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 #top > * { min-width: 0; }
 @media (max-width: 560px) {
   .brand-name { display: none; }
@@ -114,6 +120,15 @@ h1, h2, h3, h4 { margin: 0; text-wrap: balance; }
   color: var(--ink-2); font-size: 13px; cursor: pointer;
 }
 .scene-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.date-pill { position: relative; flex: none; }
+.date-pill.ask { border-color: var(--brass); color: var(--brass-hi); }
+.date-pill.ask::after { content: ''; position: absolute; top: -2px; right: -2px; width: 11px; height: 11px; border-radius: 50%; background: var(--warn); border: 2px solid var(--felt-deep); }
+@media (max-width: 720px) { .date-pill { padding: 7px; } .date-pill span { display: none; } }
+.date-card .date-time { margin: 0; font-size: 17px; }
+.date-card .date-time b { font-size: 22px; color: var(--ink); }
+a.btn { text-decoration: none; }
+.peers, .peer-dot { flex: none; }
+.coin-line .ic { vertical-align: -4px; }
 .top-spacer { flex: 1; }
 .peers { display: flex; align-items: center; gap: 0; }
 .peer-dot {
@@ -407,7 +422,7 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
 @keyframes up { from { transform: translateY(30px); opacity: 0; } }
 .sheet-head { display: flex; align-items: center; gap: 10px; padding: 14px var(--gut-r) 10px var(--gut-l); border-bottom: 1px solid var(--line); }
 .sheet-head h2 { flex: 1; min-width: 0; font-family: var(--font-display); font-weight: 400; font-size: 22px; color: var(--brass-hi); line-height: 1.15; }
-.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 14px var(--gut-r) calc(20px + env(safe-area-inset-bottom, 0px)) var(--gut-l); display: grid; gap: 14px; align-content: start; }
+.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 14px var(--gut-r) calc(20px + env(safe-area-inset-bottom, 0px)) var(--gut-l); display: grid; grid-auto-rows: max-content; gap: 14px; align-content: start; }
 @media (min-width: 700px) {
   .sheet { left: 50%; right: auto; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(640px, calc(100% - 48px)); max-height: min(86%, 860px); border-radius: 18px; border-bottom: 1px solid var(--line-2); animation: pop 0.16s ease; }
   .sheet.wide { width: min(820px, calc(100% - 48px)); }
@@ -424,6 +439,7 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
 }
 .toast.warn { border-left-color: var(--warn); }
 .toast .t-main { flex: 1; min-width: 0; font-size: 14px; }
+.toast button { pointer-events: auto; }
 .toast .t-total { font-size: 24px; font-weight: 700; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
 .toast .t-who { font-size: 12px; color: var(--ink-3); }
 
@@ -571,6 +587,7 @@ button.stat:hover { border-color: var(--brass); }
 .coins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .coin { display: grid; gap: 2px; text-align: center; font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
 .coin input { text-align: center; padding: 6px 2px; min-height: 36px; }
+.coin input[readonly] { background: none; border-color: transparent; }
 .inv-row { flex-wrap: wrap; }
 .inv-add { display: grid; grid-template-columns: minmax(0, 1fr) 70px; gap: 6px; }
 .inv-add input[id$="Note"] { grid-column: 1 / -1; }
@@ -742,6 +759,15 @@ kbd { font: 12px/1.4 var(--font-ui); background: var(--felt-deep); border: 1px s
 .pic { display: grid; gap: 4px; border: 1px solid var(--line-2); background: var(--felt-deep); border-radius: 9px; padding: 5px; cursor: pointer; color: var(--ink-2); font-size: 11.5px; min-width: 0; }
 .pic img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 6px; }
 .pic span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pic.rm svg { width: 100%; aspect-ratio: 1; padding: 3px; }
+.pic.rm { content-visibility: auto; contain-intrinsic-size: 84px 104px; }
+.pk-col { align-items: center; gap: 6px; }
+.pk-col .swatch { width: 28px; height: 28px; }
+.mini-pic img { transition: transform 0.15s; }
+.stampbar { gap: 8px 10px; }
+.stampbar .main { flex-basis: 100%; }
+.stampbar .mini-pic { width: 44px; height: 36px; }
+.stampbar .mini-pic img { object-fit: contain; }
 .stk-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .stk { width: 42px; height: 42px; font-size: 24px; border: 1px solid transparent; background: none; border-radius: 8px; cursor: pointer; padding: 0; }
 .stk:hover { background: var(--raise-2); }
@@ -925,6 +951,7 @@ button.mini-pic { border: 1px solid var(--line-2); cursor: pointer; padding: 0; 
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"/></symbol>
     <symbol id="i-wide" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M10 5v14M7.500 10.500L6 12l1.500 1.500"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="15.500" rx="2"/><path d="M3.500 10h17M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></symbol>
     <symbol id="i-chest" viewBox="0 0 24 24"><path d="M4 11V9a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2M4 11h16v8H4zM10.500 11v3h3v-3"/></symbol>
   </defs>
 </svg>
@@ -935,12 +962,14 @@ button.mini-pic { border: 1px solid var(--line-2); cursor: pointer; padding: 0; 
       <span class="brand-name">Tavern Table</span>
     </div>
     <button class="scene-pill" id="scenePill" type="button"><svg class="ic" aria-hidden="true"><use href="#i-map"/></svg><span id="sceneName">Blank grid</span></button>
+    <button class="scene-pill date-pill" id="datePill" type="button" hidden><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg><span></span></button>
     <div class="top-spacer"></div>
     <span class="status-pill" id="statusPill" hidden></span>
     <div class="peers" id="peers"></div>
     <span class="conn" id="conn" role="img" aria-label="Connection"></span>
     <button class="btn btn-ghost btn-icon btn-sm" id="settingsBtn" type="button" aria-label="People and settings"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg></button>
   </header>
+  <p id="coldNote" role="status" hidden></p>
   <main id="main">
     <section id="board" aria-label="Battle map"></section>
     <aside id="side" hidden>
@@ -1633,7 +1662,7 @@ const Core = (() => {
       abil: ab.map((v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? 10 : int(v, 1, 30))), cr, xp: CR_XP[CR_LIST.indexOf(cr)], pb: cr < 5 ? 2 : cr < 9 ? 3 : cr < 13 ? 4 : cr < 17 ? 5 : cr < 21 ? 6 : cr < 25 ? 7 : cr < 29 ? 8 : 9,
       senses: txt(f.senses, 120), lang: txt(f.lang, 120), vul: txt(f.vul, 120), res: txt(f.res, 160), imm: txt(f.imm, 160), cimm: txt(f.cimm, 160),
       traits: rows(f.traits), actions: rows(f.actions), legend: rows(f.legend), react: rows(f.react), hb: true,
-      img: typeof f.img === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(f.img) && f.img.length < 120000 ? f.img : null,
+      img: typeof f.img === 'string' && /^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|pic:[a-z0-9-]{1,42}(\.[0-9a-f]{6})?)$/.test(f.img) && f.img.length < 120000 ? f.img : null,
     };
     if (Object.keys(saves).length) m.saves = saves;
     if (f.skills) m.skills = txt(f.skills, 200);
@@ -3783,6 +3812,68 @@ const Core = (() => {
     return { kind, doc, notes, gaps };
   }
 
+  /* ------------------------------------------------- when we play next */
+  const GAME_STAYS = 6 * 36e5; // a game counts as "now" until this long after it began
+  // how far a time zone is ahead of UTC at a moment, in ms (summer time included); no zone: this device's
+  function zoneShift(t, tz) {
+    try {
+      const p = {};
+      new Intl.DateTimeFormat('en-US', Object.assign({ hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }, tz ? { timeZone: tz } : null))
+        .formatToParts(new Date(t)).forEach((x) => (p[x.type] = Number(x.value)));
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000;
+    } catch (e) {
+      return -new Date(t).getTimezoneOffset() * 60000;
+    }
+  }
+  // the same time on the clock, some days on: 19:00 stays 19:00 when summer time starts or ends
+  function daysOn(t, days, tz) {
+    const wall = t + zoneShift(t, tz) + days * 864e5;
+    return wall - zoneShift(wall - zoneShift(t, tz), tz);
+  }
+  const gameStep = (d) => (d && d.rep === 'week' ? 7 : d && d.rep === '2week' ? 14 : 0);
+  // when a date is due: itself, or for a repeating one the next that isn't over yet. 0: over for good.
+  function nextGame(d, now) {
+    const first = Number(d && d.at) || 0;
+    if (!first) return 0;
+    const step = gameStep(d);
+    let t = first;
+    if (step) {
+      let n = Math.max(0, Math.floor((now - GAME_STAYS - first) / (step * 864e5)) - 1);
+      for (t = daysOn(first, n * step, d.tz); t + GAME_STAYS <= now; ) t = daysOn(first, ++n * step, d.tz);
+    }
+    return t + GAME_STAYS > now ? t : 0;
+  }
+  // a calendar file for phones and computers, with a reminder an hour before
+  function icsEvent(o) {
+    const z = (n, l) => String(n).padStart(l || 2, '0');
+    const utc = (t) => {
+      const d = new Date(t);
+      return z(d.getUTCFullYear(), 4) + z(d.getUTCMonth() + 1) + z(d.getUTCDate()) + 'T' + z(d.getUTCHours()) + z(d.getUTCMinutes()) + '00';
+    };
+    const txt = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\r?\n/g, '\\n');
+    const step = gameStep(o);
+    // a repeating one is written as clock time in its own zone, or it would shift by an hour with summer time
+    const when = (k, t) => (step && o.tz ? `${k};TZID=${o.tz}:${utc(t + zoneShift(t, o.tz))}` : `${k}:${utc(t)}Z`);
+    const l = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Tavern Table//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', 'UID:' + String(o.id || 'game').replace(/[^\w-]/g, '') + '-' + o.at + '@tavern-table', 'DTSTAMP:' + utc(o.now || o.at) + 'Z', when('DTSTART', o.at), when('DTEND', o.at + (o.len || 4 * 36e5)), 'SUMMARY:' + txt(o.title), o.note ? 'DESCRIPTION:' + txt(o.note) : '', step ? 'RRULE:FREQ=WEEKLY;INTERVAL=' + step / 7 : '', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + txt(o.title), 'TRIGGER:-PT1H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean);
+    // lines longer than 75 bytes go on in the next one, after a space
+    const enc = new TextEncoder();
+    const fold = (s) => {
+      let out = '';
+      let n = 0;
+      for (const ch of s) {
+        const b = enc.encode(ch).length;
+        if (n + b > 74) {
+          out += '\r\n ';
+          n = 1;
+        }
+        out += ch;
+        n += b;
+      }
+      return out;
+    };
+    return l.map(fold).join('\r\n') + '\r\n';
+  }
+
   return {
     ABILS, ABIL_NAME, ABIL_SHORT, SIZE_CELLS, STANDARD_ARRAY, POINT_COST, XP_THRESH, MINUS,
     clamp, abMod, fmtMod, exprMod, rollDie, trimNum, parseDice, termsToExpr, roll, d20Expr, critExpr, avgExpr, maxExpr, cleanExpr,
@@ -3795,6 +3886,7 @@ const Core = (() => {
     bookPrompt, bookSample, parseBookAnswer, bookEntry, bookKindOf, bookLists, itemMechanics, itemSpells, priceCp, slug,
     atLevel, calc, dieAt, withDie, growText, advText, classParts, castTypeOf, multiclassNeeds, subCasting, raceFromHomebrew, backgroundFromHomebrew, raceTraitIds, cleanTable, SENSES, MOVES,
     tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
+    zoneShift, daysOn, nextGame, gameStep, icsEvent, GAME_STAYS,
     _setRng: (f) => { rng = f; },
   };
 })();
@@ -4829,6 +4921,7 @@ const Store = (() => {
     canWrite: null, // true | false | null (unknown)
     server: false, // served by tools/server.js (self-hosted)
     offline: false, // self-hosted: lost the connection, reconnecting
+    cold: null, // { at }: the table can't be reached, so this is what this device kept of it (read-only)
     p2p: null, // online play: { role: 'host' | 'guest', code, status }
     camp: 'main', // current campaign id
     campName: '',
@@ -4861,6 +4954,7 @@ const Store = (() => {
     music: new Map(),
     files: new Map(), // the art library
     shops: new Map(),
+    dates: new Map(), // when we play next, and who can come
     view: null, // the scene only this DM is looking at (null: what the table sees)
     log: [],
     peers: [],
@@ -4930,7 +5024,7 @@ const Store = (() => {
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // tools/build.py puts a hash of data/ and vendor/ here: their addresses change when they do, so browsers may keep them
-  const BUILD_V = 'b51a2fc67bc7';
+  const BUILD_V = '75905046860b';
   const versioned = (u) => (/^[0-9a-f]{6,40}$/.test(BUILD_V) ? u + '?v=' + BUILD_V : u);
   const PALETTE = ['#e0a43a', '#5fb2d9', '#d9675f', '#7cc576', '#b98ee0', '#e88fb8', '#62c7b5', '#d9c25f', '#8c9de8', '#e08a4f'];
   function colorFor(key) {
@@ -5016,7 +5110,8 @@ const Store = (() => {
         watchers.delete(w);
       };
     }
-    return { docs, set, del, clear, ids, notify, notifyAll, list, watcher };
+    const cols = () => [...byCol.keys()];
+    return { docs, set, del, clear, ids, cols, notify, notifyAll, list, watcher };
   }
 
   /* -------------------------------------------- local stand-in backend */
@@ -5173,6 +5268,134 @@ const Store = (() => {
   }
   const campBackend = (cid) => (!cid || cid === 'main' ? localBackend('main') : splitBackend(localBackend(cid), localBackend('main')));
 
+  /* ------------------- what this device keeps, for when there is no internet */
+  // At a server or a friend's online table, the page keeps a copy of what this person may see: heroes, homebrew,
+  // journal and so on (not the map pictures). When the table can't be reached, the page opens that copy to read
+  // (S.cold). Signing out removes it, and so does a session the server has ended.
+  const Kept = (() => {
+    let dbp = null;
+    let table = ''; // 's|<account>|<campaign>' at a server, 'p|<room>' at a friend's online table
+    let M = null; // the page's own mirror of that table
+    let dirty = new Set(); // collections that changed since they were kept
+    let whole = false; // everything is new
+    let timer = 0;
+    let at = 0;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const rq = indexedDB.open('tt.kept', 1);
+      rq.onupgradeneeded = () => {
+        rq.result.createObjectStore('cols');
+        rq.result.createObjectStore('tables');
+      };
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = rq.onblocked = () => rej(rq.error);
+    }).catch((e) => {
+      dbp = null;
+      throw e;
+    }));
+    const run = (mode, fn) => open().then((db) => new Promise((res, rej) => {
+      const t = db.transaction(['cols', 'tables'], mode);
+      const out = fn(t.objectStore('cols'), t.objectStore('tables'));
+      t.oncomplete = () => res(out);
+      t.onerror = t.onabort = () => rej(t.error);
+    }));
+    const allOf = (t) => IDBKeyRange.bound(t + '|', t + '|\uffff');
+    // a browser that never answers must not keep the table from opening
+    const soon = (p) => Promise.race([p.catch(() => null), sleep(1500).then(() => null)]);
+    const load = (t) => soon(run('readonly', (cols, tables) => [tables.get(t), cols.getAllKeys(allOf(t)), cols.getAll(allOf(t))]).then(([info, keys, vals]) => {
+      if (!info.result) return null;
+      const docs = {};
+      keys.result.forEach((k, i) => Object.entries(vals.result[i]).forEach(([id, d]) => (docs[k.slice(t.length + 1) + '/' + id] = d)));
+      return { at: info.result.at, docs };
+    }));
+    function pack(col) {
+      const o = {};
+      M.list(col).forEach(({ id, raw }) => {
+        o[id] = raw;
+        if (col !== 'accounts') return;
+        o[id] = Object.assign({}, raw); // nobody's PIN stays on somebody else's phone
+        delete o[id].hash;
+        delete o[id].salt;
+      });
+      return o;
+    }
+    async function flush() {
+      clearTimeout(timer);
+      timer = 0;
+      if (!table || S.cold || (!whole && !dirty.size && (S.offline || Date.now() - at < 60000))) return;
+      const all = whole;
+      const list = (all ? M.cols() : [...dirty]).filter((c) => c !== 'mapchunks');
+      whole = false;
+      dirty.clear();
+      try {
+        const t = table;
+        await run('readwrite', (cols, tables) => {
+          if (all) cols.delete(allOf(t));
+          list.forEach((c) => cols.put(pack(c), t + '|' + c));
+          tables.put({ at: Date.now() }, t);
+        });
+        at = Date.now();
+        if (all) emit('kept');
+      } catch (e) { /* storage is full or switched off: no copy then, and nothing else changes */ }
+    }
+    const later = (ms) => (timer = timer || setTimeout(flush, ms));
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => document.hidden && flush());
+      window.addEventListener('pagehide', () => flush());
+    }
+    return {
+      load,
+      start(t, mirrored) {
+        // a second window (only watching, or one panel) leaves this to the main one
+        if (WATCH || /[?&]panel=/.test(location.search) || typeof indexedDB === 'undefined') return;
+        table = t;
+        M = mirrored;
+        // tables nobody opened here for three months
+        run('readonly', (cols, tables) => [tables.getAllKeys(), tables.getAll()]).then(([k, v]) => {
+          const old = k.result.filter((x, i) => x !== t && v.result[i].at < Date.now() - 90 * 864e5);
+          if (old.length) return run('readwrite', (cols, tables) => old.forEach((x) => (cols.delete(allOf(x)), tables.delete(x))));
+        }).catch(() => {});
+      },
+      all() {
+        if (!table) return;
+        whole = true;
+        later(4000);
+      },
+      doc(p) {
+        if (!table || p.startsWith('mapchunks/')) return;
+        dirty.add(p.slice(0, p.lastIndexOf('/')));
+        later(15000);
+      },
+      flush,
+      wipe() {
+        table = '';
+        at = 0;
+        return soon(run('readwrite', (cols, tables) => (cols.clear(), tables.clear())));
+      },
+      tables: () => soon(run('readonly', (cols, tables) => tables.getAllKeys()).then((r) => r.result)).then((l) => l || []),
+      at: () => at,
+    };
+  })();
+  // wait for the table's first word; when it doesn't come, open what this device kept of it and go on trying
+  async function firstWord(conn, backend, table, ms) {
+    const copy = await Kept.load(table);
+    await Promise.race([conn.firstHello, sleep(!copy ? ms : navigator.onLine === false ? 100 : Math.min(ms, 3500))]);
+    if (conn.live || conn.ready || !copy) return;
+    S.cold = { at: copy.at, since: Date.now() };
+    S.offline = true;
+    S.readOnly = true;
+    backend.open(copy.docs);
+  }
+  // the table answered after all: back to normal, with everything as it is now
+  function warm() {
+    if (!S.cold) return;
+    const away = Date.now() - S.cold.since;
+    S.cold = null;
+    S.readOnly = false;
+    logSeen = null; // what was said in the meantime isn't news, one toast and one sound at a time
+    emit('me');
+    emit('warm', away);
+  }
+
   /* ------------------------------------ self-hosted server (server.js) */
   // One computer runs tools/server.js; everyone opens its address. Live updates
   // arrive over server-sent events, writes and presence go up as small POSTs.
@@ -5180,44 +5403,84 @@ const Store = (() => {
   // its routes are api.php?r=<route>, which apiUrl() maps api/<route> onto.
   let apiPhp = false;
   const apiUrl = (u) => (apiPhp ? u.replace(/^api\/([a-z][a-z/-]*)(\?)?/, (m, r, qm) => 'api.php?r=' + r + (qm ? '&' : '')) : u);
+  const metaOf = (n) => ((typeof document !== 'undefined' && document.querySelector && document.querySelector('meta[name="' + n + '"]')) || {}).content || '';
+  const HOST = metaOf('tt-host'); // 'php' or 'node': this page came with a table server; '': a plain website
+  const HERE = typeof location !== 'undefined' ? String(location.pathname || '/').replace(/[^/]*$/, '') : '/'; // two tables can share one address
+  const lastServer = () => {
+    const r = LS.get('tt.srv', null);
+    return r && r.here === HERE ? r : null;
+  };
+  const serverTable = (user, cid) => 's|' + ((user && user.id) || '-') + '|' + (cid || 'main');
   async function findServer() {
+    if (!/^https?:$/.test(location.protocol)) return null;
+    if (/\.github\.io$/.test(location.hostname)) return null; // GitHub Pages can't run the table server: skip the check
+    const known = lastServer(); // this address answered before
+    let key = LS.get('tt.key', '') || '';
+    let absent = 0; // answers that say there is no table server at this address
     const get = async (q) => {
       const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 4000);
+      const t = setTimeout(() => ctl.abort(), known || HOST ? 10000 : 4000);
       try {
         const r = await fetch(apiUrl('api/hello' + q), { cache: 'no-store', signal: ctl.signal });
         const j = await r.json().catch(() => null);
-        return j && j.tavern ? { status: r.status, j } : null;
+        if (j && j.tavern) return { status: r.status, j };
+        if (r.status === 404 || r.status === 405) absent++;
+        return null;
       } catch (e) {
         return null;
       } finally {
         clearTimeout(t);
       }
     };
-    if (!/^https?:$/.test(location.protocol)) return null;
-    if (/\.github\.io$/.test(location.hostname)) return null; // GitHub Pages can't run the table server: skip the check
-    let key = LS.get('tt.key', '') || '';
     // a host without mod_rewrite answers at api.php?r=…: remembered, so the next visit asks there first
     const php0 = LS.get('tt.apiPhp', false) === true;
-    apiPhp = php0;
-    let r = await get('?key=' + encodeURIComponent(key));
+    const ask = async () => {
+      absent = 0;
+      for (const php of [php0, !php0]) {
+        apiPhp = php;
+        const r = await get('?key=' + encodeURIComponent(key));
+        if (!r) continue;
+        if (php !== php0) LS.set('tt.apiPhp', php || null);
+        return r;
+      }
+      apiPhp = php0;
+      return null;
+    };
+    const asking = ask();
+    let r = await (known || HOST ? Promise.race([asking, sleep(navigator.onLine === false ? 100 : 3500)]) : asking);
     if (!r) {
-      apiPhp = !php0;
-      r = await get('?key=' + encodeURIComponent(key));
+      // no answer yet: is there something of this table on this device to open meanwhile?
+      if (known && absent < 2 && (await Kept.load(serverTable(known.user, S.camp)))) return { key, accounts: !!known.accounts, hello: known.hello, user: known.user, away: true };
+      if (known && !HOST) r = await asking;
+      if (!r && HOST && absent < 2) r = await waitScreen(asking, ask);
       if (!r) {
         apiPhp = false;
+        if (absent > 1) LS.set('tt.srv', null);
         return null;
       }
     }
-    if (apiPhp !== php0) LS.set('tt.apiPhp', apiPhp || null);
-    if (r.j.error) {
-      // shared hosting that isn't set up yet (no SQLite, data folder not writable)
-      toastWarn('The table server needs attention: ' + r.j.error);
-      return null;
-    }
+    // shared hosting that isn't set up yet (no SQLite, data folder not writable)
+    if (r.j.error) r = await waitScreen(Promise.resolve(r), ask);
+    if (!r || r.j.error) return null;
     const hello = r.j;
+    const remember = (user) => LS.set('tt.srv', { here: HERE, accounts: !!hello.accounts, user: user || null, hello: { tavern: 1, transport: hello.transport, poll: hello.poll }, camps: known && known.camps });
     // a public server with accounts: everyone signs in with their own name and password
-    if (r.j.accounts) return { key: '', accounts: true, hello, user: r.j.user || (await signInScreen(r.j)) };
+    if (hello.accounts) {
+      let user = hello.user || null;
+      if (user && LS.get('tt.bye', 0)) {
+        // they signed out here while there was no internet: the server hears it now
+        const out = await fetch(apiUrl('api/logout'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+        if (out && out.ok) LS.set('tt.bye', null);
+        user = null;
+      }
+      if (!user) {
+        await Kept.wipe(); // nothing of the last person stays for the next one
+        user = await signInScreen(hello);
+        LS.set('tt.bye', null);
+      }
+      remember(user);
+      return { key: '', accounts: true, hello, user };
+    }
     while (r && r.status === 401) {
       const typed = window.prompt(key ? 'That password didn’t work. Table password:' : 'Table password:');
       if (typed == null) return { refused: true };
@@ -5226,20 +5489,76 @@ const Store = (() => {
     }
     if (!r) return null;
     LS.set('tt.key', key);
+    remember(null);
     return { key, hello };
+  }
+  // a screen over everything, before the table is there
+  function cover(id, titleId, inner) {
+    const box = document.createElement('div');
+    box.id = id;
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', titleId);
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;background:var(--felt,#16130f);color:var(--ink,#eee)';
+    box.innerHTML = inner;
+    document.body.appendChild(box);
+    return box;
+  }
+  // The page is here but its table isn't: say so and keep trying, instead of showing an empty table that looks like the
+  // real one. Gives the server's answer, or null when the person would rather play alone.
+  function waitScreen(asking, ask) {
+    return new Promise((resolve) => {
+      let box = null;
+      let timer = 0;
+      let over = false;
+      const end = (r) => {
+        over = true;
+        clearTimeout(timer);
+        removeEventListener('online', again);
+        if (box) box.remove();
+        resolve(r);
+      };
+      const draw = (r, busy) => {
+        const setup = r && r.j.error;
+        if (!box) {
+          box = cover('waiting', 'waTitle', `<div class="card" style="width:100%;max-width:400px;margin:auto"><div class="card-title"><h3 id="waTitle"></h3></div>
+            <p class="prose" id="waText" role="status" style="margin-top:0"></p>
+            <div class="btn-row end"><button type="button" class="btn btn-ghost" data-w="solo">Play alone on this device</button><button type="button" class="btn btn-primary" data-w="again"></button></div></div>`);
+          box.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-w]');
+            if (b) (b.dataset.w === 'again' ? again() : end(null));
+          });
+        }
+        box.querySelector('#waTitle').textContent = setup ? 'The table isn’t ready yet' : 'Can’t reach the table';
+        box.querySelector('#waText').textContent = setup ? 'The table server needs attention: ' + r.j.error
+          : navigator.onLine === false ? 'There’s no internet right now. The table opens by itself as soon as it’s back.' : 'It doesn’t answer yet. This page keeps trying, and opens the table by itself.';
+        const b = box.querySelector('[data-w=again]');
+        b.textContent = busy ? 'One moment…' : 'Try again';
+        b.disabled = !!busy;
+      };
+      async function look(p) {
+        clearTimeout(timer);
+        const r = await p;
+        if (over) return;
+        if (r && !r.j.error) return end(r);
+        draw(r, false);
+        timer = setTimeout(() => look(ask()), r ? 15000 : 4000);
+      }
+      const again = () => {
+        if (box) draw(null, true);
+        look(ask());
+      };
+      addEventListener('online', again);
+      timer = setTimeout(() => !over && draw(null, false), 2500); // a slow host: say something while it thinks
+      look(asking);
+    });
   }
   // the sign-in / create-account screen, shown before the table loads (accounts mode only)
   function signInScreen(hello) {
     return new Promise((resolve) => {
       let mode = hello.fresh ? 'create' : 'signin';
       let busy = false;
-      const box = document.createElement('div');
-      box.id = 'signin';
-      box.setAttribute('role', 'dialog');
-      box.setAttribute('aria-modal', 'true');
-      box.setAttribute('aria-labelledby', 'siTitle');
-      box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;background:var(--bg,#16130f);color:var(--ink,#eee)';
-      box.innerHTML = `<form class="card" id="siForm" style="width:100%;max-width:380px;margin:auto" novalidate>
+      const box = cover('signin', 'siTitle', `<form class="card" id="siForm" style="width:100%;max-width:380px;margin:auto" novalidate>
         <div class="card-title"><h3 id="siTitle">Tavern Table</h3></div>
         <div class="seg full" style="margin-bottom:12px"><button type="button" data-m="signin">Sign in</button><button type="button" data-m="create">Create account</button></div>
         <p class="hint" id="siHint" style="margin-top:0"></p>
@@ -5249,8 +5568,7 @@ const Store = (() => {
         <label class="field" id="siInviteRow"><span>Invite code</span><input type="text" id="siInvite" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <p class="err" id="siErr" role="alert" style="min-height:1.2em;margin:4px 0"></p>
         <div class="btn-row end"><button type="submit" class="btn btn-primary" id="siGo"></button></div>
-      </form>`;
-      document.body.appendChild(box);
+      </form>`);
       const $ = (id) => box.querySelector('#' + id);
       const draw = () => {
         const create = mode === 'create';
@@ -5566,21 +5884,31 @@ const Store = (() => {
   function serverBackend(conn) {
     const M = mirror();
     const docs = M.docs;
-    conn.onSnap = (all) => {
+    let filled = false; // there is something to show: the table's answer, or what this device kept of it
+    const fill = (all) => {
       M.clear();
       for (const p in all) M.set(p, Object.freeze(all[p]));
+      filled = true;
       M.notifyAll();
+    };
+    conn.onSnap = (all) => {
+      warm();
+      fill(all);
+      Kept.all();
     };
     conn.onDoc = (m) => {
       if (!m || typeof m.p !== 'string') return;
       if (m.d === null || m.d === undefined) M.del(m.p);
       else M.set(m.p, Object.freeze(m.d));
       M.notify(m.p);
+      Kept.doc(m.p);
     };
     // until the first snapshot arrives, listeners hear nothing (so nothing counts as loaded)
-    const when = (fn) => () => conn.ready && fn();
+    const when = (fn) => () => filled && fn();
     return {
       kind: 'server',
+      open: fill,
+      keep: (table) => Kept.start(table, M),
       ids: (col) => M.ids(col),
       peek: (p) => (docs.has(p) ? docs.get(p) : null),
       watchCol(col, opts, cb) {
@@ -5809,7 +6137,7 @@ const Store = (() => {
   async function peerGuestConn(code, onTrouble) {
     const [conn, first] = newConn();
     const Peer = await loadPeerJs();
-    const peer = new Peer(undefined, peerConfig());
+    let peer = null;
     let dc = null;
     let seq = 0;
     let retry = 0;
@@ -5825,7 +6153,7 @@ const Store = (() => {
       retry = setTimeout(connect, 3000);
     };
     function connect() {
-      if (peer.destroyed) return;
+      if (peer.destroyed) return start();
       if (peer.disconnected) {
         peer.reconnect();
         return;
@@ -5843,12 +6171,18 @@ const Store = (() => {
       dc.on('close', lost);
       dc.on('error', lost);
     }
-    peer.on('open', connect);
-    peer.on('disconnected', () => setTimeout(() => !peer.destroyed && peer.reconnect(), 2000));
-    peer.on('error', (e) => {
-      if (onTrouble) onTrouble(e && e.type);
-      if (e && (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) lost();
-    });
+    // opened without internet, a Peer gives up for good: connect() makes a new one then
+    function start() {
+      const p = (peer = new Peer(undefined, peerConfig()));
+      p.on('open', connect);
+      p.on('disconnected', () => setTimeout(() => p === peer && !p.destroyed && p.reconnect(), 2000));
+      p.on('error', (e) => {
+        if (p !== peer) return;
+        if (onTrouble) onTrouble(e && e.type);
+        if (e && (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) lost();
+      });
+    }
+    start();
     const ask = (m) => new Promise((resolve, reject) => {
       if (!dc || !dc.open) return reject(noLine());
       const id = ++seq;
@@ -6039,7 +6373,13 @@ const Store = (() => {
   const UPSERT_PATH = /^game\//;
   function enqueue(path, op) {
     if (S.readOnly) {
-      toastWarn('This view is read-only.');
+      if (S.cold && op.t === 'set' && path.startsWith('log/')) {
+        // rolled without a connection: only this page shows it
+        S.log = S.log.concat(Object.assign({}, op.d, { id: path.slice(4) })).slice(-80);
+        emit('log', []);
+        return Promise.resolve(true);
+      }
+      toastWarn(S.cold ? 'You’re offline, so this can’t be changed now. It works again once the table is back.' : 'This view is read-only.');
       return Promise.resolve(false);
     }
     if (S.relay) return Promise.resolve(relaySend(path, op));
@@ -6181,7 +6521,7 @@ const Store = (() => {
       const [col, id] = path.split('/');
       const plain = async (d) => (await enqueue(path, { t: 'upd', d: clone(d) })) || null;
       const t0 = Date.now();
-      let cur = S[col] && S[col].get(id);
+      let cur = col === 'game' ? S.game : S[col] && S[col].get(id);
       let sent = null; // our change, when its answer got lost on the way
       let tries = 0;
       for (let i = 0; ; i++) {
@@ -6225,7 +6565,7 @@ const Store = (() => {
   };
 
   /* ------------------------------------------------------------ relay */
-  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art|library|journal|objs|macros|decks|hands|shops)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
+  const RELAY_PATH = /^(tokens|templates|log|init|chars|game|homebrew|party|accounts|art|library|journal|objs|macros|decks|hands|shops|dates)\/[A-Za-z0-9_.~:@+-]{1,80}$/;
   const RELAY_MAX = 2300;
   const relay = { seq: 0, ops: [], wait: [] };
   const RELAY_QUEUE = 3000;
@@ -6389,7 +6729,7 @@ const Store = (() => {
   }
   let logSeen = null;
   // added after the first version: nothing waits for these before the table opens. [collection, key and event]
-  const EXTRA_COLS = [['journal', 'journal'], ['dm', 'dmdocs'], ['objs', 'objs'], ['macros', 'macros'], ['rolltables', 'rolltables'], ['decks', 'decks'], ['hands', 'hands'], ['music', 'music'], ['files', 'files'], ['shops', 'shops']];
+  const EXTRA_COLS = [['journal', 'journal'], ['dm', 'dmdocs'], ['objs', 'objs'], ['macros', 'macros'], ['rolltables', 'rolltables'], ['decks', 'decks'], ['hands', 'hands'], ['music', 'music'], ['files', 'files'], ['shops', 'shops'], ['dates', 'dates']];
   function subscribeAll() {
     const B = S.backend;
     const err = (name) => (e) => {
@@ -6480,12 +6820,14 @@ const Store = (() => {
 
   /* ------------------------------------------------------------- data */
   const DATA = {};
-  function loadData(name) {
+  // plain: only hand it over (pictures have nothing to do with the rules)
+  function loadData(name, plain) {
     if (!DATA[name]) {
       DATA[name] = fetch(versioned('data/' + name + '.json')).then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       }).then((d) => {
+        if (plain) return d;
         Data.srd[name] = d;
         if (name === 'gear' || name === 'compendium') Data[name] = d;
         mergeHomebrew();
@@ -6602,7 +6944,7 @@ const Store = (() => {
   /* ------------------------------------------------------- map images */
   const CHUNK = 190000;
   async function fetchMap(scene) {
-    if (!scene || !scene.mapId) return null;
+    if (!scene || !scene.mapId || Pics.is(scene.mapId)) return null;
     const have = S.maps.get(scene.mapId);
     if (have && have.status !== 'error') return have;
     // carry the retry flag over, or the board's one automatic retry repeats forever
@@ -7064,8 +7406,16 @@ const Store = (() => {
   }
 
   /* ------------------------------------------------------------- boot */
+  // opened from the home screen: that address has no invite link in it, so go back to the table they last joined
+  const APP = typeof window !== 'undefined' && ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || (typeof navigator !== 'undefined' && navigator.standalone === true));
+  function lastTable() {
+    const l = LS.get('tt.lastJoin', null);
+    if (!APP || !l || !ROOM_RE.test(l.code) || joinCodeFromUrl() || LS.get('tt.hosting', false)) return;
+    history.replaceState(null, '', location.pathname + (/^\?[^#]*$/.test(l.q || '') ? l.q : '') + '#join=' + l.code);
+  }
   async function boot(opts) {
     toastFn = opts.toast || toastFn;
+    lastTable();
     S.camp = pickCampaign();
     const cl = window.claude && typeof window.claude.use === 'function' ? window.claude : null;
     let db = null;
@@ -7089,7 +7439,7 @@ const Store = (() => {
     if (found && found.refused) toastWarn('No password, so this is solo mode on this device only. Reload to try again.');
     if (found && !found.refused) {
       // a campaign that no longer exists on this server: back to the main one (main always exists)
-      if (S.camp !== 'main') {
+      if (S.camp !== 'main' && !found.away) {
         try {
           const r = await fetch(apiUrl('api/campaigns?key=' + encodeURIComponent(found.key)), { cache: 'no-store' }).then((x) => x.json());
           if (!(r.campaigns || []).some((c) => c.id === S.camp)) S.camp = 'main';
@@ -7099,7 +7449,10 @@ const Store = (() => {
       const conn = found.hello && found.hello.transport === 'poll' ? pollConn(found.key, S.camp, found.hello.poll) : serverConn(found.key, S.camp);
       conn.accounts = !!found.accounts;
       S.conn = conn;
-      await Promise.race([conn.firstHello, sleep(6000)]);
+      S.backend = serverBackend(conn);
+      const table = serverTable(found.user, S.camp);
+      S.backend.keep(table);
+      await firstWord(conn, S.backend, table, 6000);
       conn.onState = (live) => {
         S.offline = !live;
         if (live) connBack();
@@ -7107,7 +7460,6 @@ const Store = (() => {
       };
       S.mode = 'remote';
       S.server = true;
-      S.backend = serverBackend(conn);
       S.room = serverRoom(conn);
       // the computer running the server is the table's owner (DM by default)
       me = { id: null, isOwner: conn.owner, canEdit: true, name: '' };
@@ -7115,6 +7467,15 @@ const Store = (() => {
         // accounts mode: the server knows who this is, what they may do, and who owns the table
         S.accountsMode = true;
         S.authUser = found.user;
+        // opened without the server: once it answers, is this person still who they were (a DM, the owner)?
+        const off = on('warm', async () => {
+          off();
+          const h = await fetch(apiUrl('api/hello'), { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+          const u = h && h.user;
+          if (!u || !!u.dm === !!found.user.dm && !!u.admin === !!found.user.admin && u.name === found.user.name) return;
+          LS.set('tt.srv', Object.assign(lastServer() || {}, { user: u }));
+          location.reload();
+        });
         me = { id: found.user.id, isOwner: !!found.user.admin, canEdit: true, name: found.user.name };
       }
     } else if (!cl && !opts.forceLocal && joinCodeFromUrl()) {
@@ -7133,13 +7494,15 @@ const Store = (() => {
       if (conn) {
         S.mode = 'remote';
         S.backend = serverBackend(conn);
+        S.backend.keep('p|' + code);
         S.room = serverRoom(conn);
         conn.onState = (live) => {
           S.offline = !live;
           if (live) connBack();
           emit('me');
         };
-        await Promise.race([conn.firstHello, sleep(12000)]);
+        conn.firstHello.then(() => LS.set('tt.lastJoin', { code, q: location.search }));
+        await firstWord(conn, S.backend, 'p|' + code, 12000);
         S.offline = !conn.live;
         me = { id: null, isOwner: false, canEdit: true, name: '' };
       } else {
@@ -7222,6 +7585,10 @@ const Store = (() => {
     subscribeAll();
     wireRoom();
     emit('me');
+    window.addEventListener('online', () => {
+      const c = S.conn;
+      if (c && !c.live) (c.pollNow || c.resync || Object)();
+    });
     if (S.dm) setTimeout(() => Act.pruneLog(), 8000);
     if (S.mode === 'remote' && Store.db && S.camp !== 'main' && !S.server && !S.p2p) setTimeout(migrateCampaignHomebrew, 3000);
   }
@@ -7298,13 +7665,16 @@ const Store = (() => {
     return true;
   }
   function signOut() {
+    const wiped = Kept.wipe();
     if (S.accountsMode && S.conn) {
-      ['tt.nick', 'tt.char', 'tt.role', 'tt.color'].forEach((k) => LS.set(k, null));
-      return S.conn.post('api/logout', {}).catch(() => {});
+      ['tt.nick', 'tt.char', 'tt.role', 'tt.color', 'tt.srv'].forEach((k) => LS.set(k, null));
+      LS.set('tt.bye', 1); // until the server has heard it
+      return Promise.all([wiped, S.conn.post('api/logout', {}).then(() => LS.set('tt.bye', null)).catch(() => {})]);
     }
     LS.set('tt.acct', null);
     LS.set('tt.pk', uid('p')); // signed out: not the owner of anyone's heroes
     ['tt.nick', 'tt.char', 'tt.role'].forEach((k) => LS.set(k, null));
+    return wiped;
   }
   function resetPin(id, pin) {
     if (!PIN_RE.test(String(pin))) return Promise.reject(new Error('The PIN must be 4 to 6 digits.'));
@@ -7685,7 +8055,17 @@ const Store = (() => {
       let list = [];
       try {
         if (S.p2p && S.p2p.role === 'guest') list = [];
-        else if (S.server && S.conn) list = (await S.conn.getJson('api/campaigns')).campaigns || [];
+        else if (S.server && S.conn) {
+          const known = lastServer();
+          try {
+            list = (await S.conn.getJson('api/campaigns')).campaigns || [];
+            if (known) LS.set('tt.srv', Object.assign(known, { camps: list }));
+          } catch (e) {
+            // no internet: the ones this device kept something of can still be opened
+            const here = await Kept.tables();
+            list = ((known && known.camps) || []).filter((c) => c && here.includes(serverTable(S.authUser, c.id)));
+          }
+        }
         else if (S.mode === 'remote' && Store.db) {
           const snap = await Store.db.collection('campaigns').get();
           list = snap.docs.filter((d) => d.exists !== false).map((d) => Object.assign({ id: d.id }, d.data()));
@@ -7756,8 +8136,13 @@ const Store = (() => {
       const m = id && Data.monstersById && Data.monstersById.get(id);
       return (m && m.img) || null;
     },
+    // for lists and stat blocks: that picture, or the ready-made one its name gets
+    monPic: (m) => (m && ((S.art.get(m.i) || {}).img || m.img || Pics.auto(m.n))) || null,
     backup, restore,
-    leaveOnline() {
+    keptAt: () => (S.cold ? S.cold.at : Kept.at()),
+    async leaveOnline() {
+      LS.set('tt.lastJoin', null);
+      await Kept.wipe();
       location.hash = '';
       location.reload();
     },
@@ -7780,6 +8165,259 @@ const Store = (() => {
     },
     db: null,
   };
+})();
+
+/* ---- pics.js ---- */
+/* ===================================================================
+   pics.js — ready-made pictures: creatures for tokens and portraits
+   (data/pictures.json) and things for the map (data/scenery.json).
+   A picture is written as "pic:goblin", in another color as
+   "pic:goblin.a8322a", a thing for the map as "pic:m-tree"; it is drawn
+   here on the device, so nothing has to be uploaded or sent around.
+   A token without a picture gets one from the words in its name.
+   =================================================================== */
+const Pics = (() => {
+  'use strict';
+  const S = Store.S;
+  const ID = /^pic:(m-)?([a-z0-9-]{1,40}?)(?:\.([0-9a-f]{6}))?$/;
+  const COLORS = ['a8322a', 'c4662a', 'c4932a', '4f8a3c', '2c7f7b', '2f6aa8', '2a4570', '6b459e', 'b0568c', '80593a', '66727d', '23262d', 'dbe2e6'];
+  const got = {}; // the two files, once they are here
+  const asked = {}; // and while they are on their way
+  const made = new Map(); // id -> address of the finished picture, null while it's being made, false if there's no such one
+  const ours = new Set(); // those addresses
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const is = (v) => typeof v === 'string' && ID.test(v);
+  const fileOf = (m) => (m[1] ? 'scenery' : 'pictures');
+
+  /* ---------------------------------------------------- the two files */
+  // Not needed to start playing, so they wait until the table is there and the page has a quiet moment.
+  function need(name, now) {
+    if (got[name]) return got[name];
+    if (asked[name] && !(now && asked[name] === 'wait')) return null;
+    const go = () => {
+      if (got[name] || asked[name] === 'load') return;
+      asked[name] = 'load';
+      Store.loadData(name, true).then((d) => {
+        got[name] = d;
+        tell();
+        run();
+      }, () => {
+        asked[name] = 'fail';
+        tell();
+        setTimeout(() => {
+          if (asked[name] !== 'fail') return;
+          asked[name] = null;
+          if (todo.length) need(name);
+        }, 30000);
+      });
+    };
+    if (now) {
+      go();
+      return null;
+    }
+    asked[name] = 'wait';
+    const quiet = () => {
+      if (!S.loaded) return setTimeout(quiet, 250);
+      if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 });
+      else setTimeout(go, 200);
+    };
+    quiet();
+    return null;
+  }
+  let telling = 0;
+  function tell() {
+    if (telling) return;
+    telling = setTimeout(() => {
+      telling = 0;
+      Store.emit('maps');
+      Store.emit('pics');
+    }, 40);
+  }
+
+  /* ------------------------------------------------------- one picture */
+  const mix = (hex, to, k) => '#' + [0, 2, 4].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, '0')).join('');
+  const bright = (hex) => (parseInt(hex.slice(0, 2), 16) * 0.3 + parseInt(hex.slice(2, 4), 16) * 0.59 + parseInt(hex.slice(4, 6), 16) * 0.11) / 255;
+  let n = 0;
+  // the picture as SVG text, or null: only ever built from our own files and a checked color
+  function svg(id) {
+    const m = ID.exec(id);
+    const d = m && got[fileOf(m)];
+    if (!d) return null;
+    if (m[1]) {
+      if (!has(d.art, m[2])) return null;
+      const a = d.art[m[2]];
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${a[2] * 100} ${a[3] * 100}">${a[4]}</svg>`;
+    }
+    if (!has(d.ic, m[2])) return null;
+    const [, , base, path] = d.ic[m[2]];
+    const c = m[3] || base;
+    const g = 'pg' + ++n;
+    const dark = bright(c) > 0.58;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><radialGradient id="${g}" cx=".36" cy=".28" r=".86"><stop offset="0" stop-color="${mix(c, 255, 0.24)}"/><stop offset=".55" stop-color="#${c}"/><stop offset="1" stop-color="${mix(c, 0, 0.52)}"/></radialGradient><circle cx="256" cy="256" r="256" fill="url(#${g})"/><circle cx="256" cy="256" r="248" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="16"/><g transform="translate(66 66) scale(.742)"><path d="${path}" fill="${dark ? '#fff' : '#000'}" opacity="${dark ? 0.35 : 0.42}" transform="translate(9 14)"/><path d="${path}" fill="${dark ? '#221c16' : '#fbf3df'}"/></g></svg>`;
+  }
+  // width and height in map squares
+  function size(id) {
+    const m = ID.exec(id);
+    const d = m && m[1] && got.scenery;
+    return d && has(d.art, m[2]) ? [d.art[m[2]][2], d.art[m[2]][3]] : [1, 1];
+  }
+  function label(id) {
+    const m = ID.exec(id);
+    const d = m && got[fileOf(m)];
+    const a = d && (m[1] ? d.art : d.ic);
+    return a && has(a, m[2]) ? a[m[2]][0] : '';
+  }
+  const shelfOf = (id) => {
+    const m = ID.exec(id);
+    const d = m && got[fileOf(m)];
+    const a = d && (m[1] ? d.art : d.ic);
+    return a && has(a, m[2]) ? a[m[2]][1] : '';
+  };
+
+  /* ------------------------------ from drawing to picture, one at a time */
+  // A drawing is worked out again at every zoom step, a picture isn't: with thirty trees that is the difference
+  // between a smooth map and a slow one.
+  const todo = [];
+  let busy = false;
+  function url(id) {
+    const v = made.get(id);
+    if (v) return v;
+    if (v === undefined && is(id)) {
+      made.set(id, null);
+      todo.push(id);
+      run();
+    }
+    return null;
+  }
+  async function run() {
+    if (busy) return;
+    busy = true;
+    let fresh = 0;
+    for (let i = 0; i < todo.length;) {
+      const id = todo[i];
+      if (!need(fileOf(ID.exec(id)))) {
+        i++;
+        continue;
+      }
+      todo.splice(i, 1);
+      let u = false;
+      try {
+        u = await make(id);
+      } catch (e) {
+        console.warn('picture', id, e);
+      }
+      made.set(id, u);
+      if (u) ours.add(u);
+      if (++fresh % 12 === 0) tell();
+    }
+    busy = false;
+    if (fresh % 12) tell();
+  }
+  async function make(id) {
+    let text = svg(id);
+    if (!text) return false;
+    const [w, h] = size(id);
+    const px = /^pic:m-/.test(id) ? Math.min(160, 640 / Math.max(w, h)) : 256;
+    const W = Math.max(48, Math.round(w * px));
+    const H = Math.max(48, Math.round((W * h) / w));
+    text = text.replace('<svg ', `<svg width="${W}" height="${H}" `);
+    const src = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+    const im = new Image();
+    await new Promise((ok, no) => {
+      im.onload = ok;
+      im.onerror = () => no(new Error('not drawn'));
+      im.src = src;
+    });
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = W;
+      cv.height = H;
+      cv.getContext('2d').drawImage(im, 0, 0, W, H);
+      const b = await new Promise((ok) => cv.toBlob(ok, 'image/png'));
+      if (b) {
+        URL.revokeObjectURL(src);
+        return URL.createObjectURL(b);
+      }
+    } catch (e) { /* a browser that doesn't hand the pixels back: the drawing itself will do */ }
+    return src;
+  }
+
+  /* --------------------------------------- the picture a name gets by itself */
+  let rules = null;
+  const names = new Map();
+  // "wolf" also stands for wolves, "harpy" for harpies, "rat" for rats
+  const many = (w) => w.replace(/y(?=$|\|)/g, '(?:y|ie)').replace(/f(?=$|\|)/g, '(?:f|ve)');
+  function forName(name) {
+    const d = need('pictures');
+    if (!d) return null;
+    const key = String(name || '').toLowerCase().slice(0, 80);
+    let id = names.get(key);
+    if (id === undefined) {
+      if (!rules) rules = d.kw.map(([w, k]) => [new RegExp('(?:^|[^a-z])(?:' + many(w) + ')(?:e?s)?(?![a-z])'), 'pic:' + k]);
+      const hit = key && rules.find((r) => r[0].test(key));
+      id = hit ? hit[1] : null;
+      if (names.size > 3000) names.clear();
+      names.set(key, id);
+    }
+    return id;
+  }
+  const on = () => (S.game.opts || {}).pics !== 0;
+  // Only the name everyone sees counts: a lich the DM calls "Old man" keeps its letters.
+  const auto = (name) => (on() ? forName(name) : null);
+
+  /* ------------------------------------------------- the shelves in a picker */
+  // st = { q, tab: 'ic' | 'art', g: {ic, art}, c: color }; the sheet calls shelf() to draw and shelfAct() on a tap
+  const shelfState = (tab, group) => ({ q: '', tab: tab || 'ic', g: { ic: tab === 'ic' && group ? group : 'people', art: tab === 'art' && group ? group : 'nature' }, c: '' });
+  function groupFor(type) {
+    const d = got.pictures;
+    const t = String(type || '').toLowerCase();
+    const k = d && Object.keys(d.ty).find((x) => t.includes(x));
+    return k ? d.ty[k] : 'monsters';
+  }
+  function find(q) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const out = [];
+    const best = forName(q);
+    if (best) out.push(best);
+    [['ic', got.pictures], ['art', got.scenery]].forEach(([k, d]) => d && Object.keys(d[k]).forEach((key) => {
+      const id = (k === 'art' ? 'pic:m-' : 'pic:') + key;
+      const text = (d[k][key][0] + ' ' + key + ' ' + d.g[d[k][key][1]]).toLowerCase();
+      if (id !== best && words.every((w) => text.includes(w))) out.push(id);
+    }));
+    return out.slice(0, 80);
+  }
+  function shelf(st) {
+    const { html, raw } = UI.kit;
+    const q = st.q.trim();
+    const wait = (name) => !need(name, true);
+    const files = q ? ['pictures', 'scenery'] : [st.tab === 'art' ? 'scenery' : 'pictures'];
+    const missing = files.filter(wait);
+    if (missing.some((f) => asked[f] === 'fail')) return html`<p class="hint">The pictures couldn’t be loaded. Check the connection and try again.</p><div class="btn-row"><button type="button" class="btn btn-sm" data-act="pk-again">Try again</button></div>`;
+    if (missing.length === files.length) return html`<p class="hint">Loading the pictures…</p>`;
+    const d = got[files[0]];
+    const list = q ? find(q) : Object.keys(st.tab === 'art' ? d.art : d.ic).filter((k) => (st.tab === 'art' ? d.art : d.ic)[k][1] === st.g[st.tab]).map((k) => (st.tab === 'art' ? 'pic:m-' : 'pic:') + k);
+    const tint = (id) => (st.c && !/^pic:m-/.test(id) ? id.replace(/\..*$/, '') + '.' + st.c : id);
+    return html`${q ? '' : html`<div class="chips" role="group" aria-label="Kind of picture">${Object.entries(d.g).map(([k, l]) => html`<button type="button" class="chip" data-act="pk-g" data-v="${k}" aria-pressed="${st.g[st.tab] === k}">${l}</button>`)}</div>`}
+      ${list.some((id) => !/^pic:m-/.test(id)) ? html`<div class="swatches pk-col" role="group" aria-label="Color"><button type="button" class="chip" data-act="pk-c" data-v="" aria-pressed="${!st.c}">As drawn</button>${COLORS.map((c) => html`<button type="button" class="swatch" style="--c:#${c}" data-act="pk-c" data-v="${c}" aria-pressed="${st.c === c}" aria-label="Color #${c}"></button>`)}</div>` : ''}
+      ${list.length ? html`<div class="pic-grid pk-grid">${list.map((x) => tint(x)).map((id) => html`<button type="button" class="pic rm" data-act="pk" data-v="${id}" title="${label(id)}">${raw(svg(id) || '')}<span>${label(id)}</span></button>`)}</div>` : html`<p class="hint">Nothing by that name.</p>`}`;
+  }
+  // gives the id that was chosen, true if the tap was for the shelves, false if not
+  function shelfAct(a, b, st, draw) {
+    const v = b.dataset.v;
+    if (a === 'pk') return is(v) ? v : true;
+    if (a === 'pk-g') st.g[st.tab] = v;
+    else if (a === 'pk-c') st.c = COLORS.includes(v) ? v : '';
+    else if (a === 'pk-again') Object.keys(asked).forEach((k) => asked[k] === 'fail' && (asked[k] = null));
+    else return false;
+    draw();
+    return true;
+  }
+  const ref = (id) => {
+    const [w, h] = size(id);
+    return { mapId: id, chunks: 0, w: Math.round(w * 100), h: Math.round(h * 100) };
+  };
+
+  return { is, url, ours, svg, size, label, shelfOf, forName, auto, on, need, shelfState, shelf, shelfAct, groupFor, ref, COLORS, credit: () => (got.pictures || {}).credit || '' };
 })();
 
 /* ---- map.js ---- */
@@ -7816,7 +8454,8 @@ const Board = (() => {
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : null);
-  const safeImg = (u) => (typeof u === 'string' && /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(u) ? u : null);
+  // a picture that travels inside a document, or a ready-made one (null until it is drawn, then everything redraws)
+  const safeImg = (u) => (typeof u !== 'string' ? null : /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(u) || Pics.ours.has(u) ? u : Pics.url(u));
   const initials = (n) => {
     const w = String(n || '?').trim().split(/\s+/).filter(Boolean);
     if (!w.length) return '?';
@@ -8443,8 +9082,10 @@ const Board = (() => {
     const mon = t.mon && Store.Data.monstersById ? Store.Data.monstersById.get(t.mon) : null;
     // a creature whose name the DM keeps to themselves
     const secret = t.nmSee === 'dm' && !dmEye() && !ownsToken(t);
+    const name = t.name || (mon && mon.n) || 'Token';
+    const face = hook('face', t);
     return {
-      secret, name: secret ? 'Unknown creature' : t.name || (mon && mon.n) || 'Token', color: safeColor(t.color) || (t.kind === 'monster' ? '#e2654f' : '#c9b48a'), img: secret && !t.pic ? null : safeImg(t.pic) || safeImg(Store.monImg(t.mon)),
+      secret, name: secret ? 'Unknown creature' : name, color: safeColor(t.color) || (t.kind === 'monster' ? '#e2654f' : '#c9b48a'), img: secret && !t.pic ? null : safeImg(t.pic) || (face && safeImg(face.mapId)) || safeImg(Store.monImg(t.mon)) || (t.letters ? null : safeImg(Pics.auto(name))),
       hp: t.hp, max: t.max, ac: t.ac, conds: t.conds || [], showHp: dmEye() || ownsToken(t) || (t.hpSee ? t.hpSee === 'all' : t.kind !== 'monster'), mon,
     };
   }
@@ -9201,6 +9842,7 @@ const Board = (() => {
     root.classList.toggle('tool-measure', t === 'measure');
     root.classList.toggle('tool-ping', t === 'ping');
     hook('tool', t);
+    if (scene && scene.virtual) renderMsg(); // the "Set up the table" card would be in the way of a tool
     renderHud();
   }
   function onHudClick(e) {
@@ -9377,7 +10019,7 @@ const Board = (() => {
       html = `<h3>Unrolling the map</h3><div class="progress"><i style="width:${Math.round((m.progress || 0) * 100)}%"></i></div><p class="hint">Large maps take a moment the first time.</p>`;
     } else if (scene && scene.mapId && m && m.status === 'error') {
       html = `<h3>This map didn’t load</h3><p class="hint">Part of the image is missing or the connection dropped.</p><div class="btn-row"><button class="btn btn-primary" data-act="map-retry">Try again</button></div>`;
-    } else if (scene && scene.virtual && !dismissedMsg && S.loaded !== false && !sceneTokens().length) {
+    } else if (scene && scene.virtual && !dismissedMsg && S.loaded !== false && tool === 'select' && !sceneTokens().length) {
       if (S.dm) {
         html = `<h3>Set up the table</h3><p class="hint">Upload a battle map, or start on this blank grid. You can calibrate the grid to match your map’s squares.</p>
           <div class="btn-row"><button class="btn btn-primary" data-act="scene-upload">${icon('upload')} Upload a map</button>
@@ -9885,6 +10527,7 @@ const Layers = (() => {
     if (o.src) return Board.safeImg(o.src);
     const ref = o.ref || o;
     if (!ref || !ref.mapId) return null;
+    if (Pics.is(ref.mapId)) return Pics.url(ref.mapId);
     const m = S.maps.get(ref.mapId);
     if (!m) Store.fetchMap(ref);
     return m && m.status === 'ready' ? m.url : null;
@@ -10183,6 +10826,7 @@ const Layers = (() => {
     let out = wallsSvg();
     if (trail) out += line(trail.pts, '#f3cf78');
     if (draft && draft.svg) out += draft.svg();
+    out += ghostSvg();
     if (poly) {
       const w = Math.max(2, 3 / B.V.z);
       out += (poly.pts.length > 1 ? line(poly.pts, '#f3cf78') : '') + `<circle cx="${poly.pts[0][0]}" cy="${poly.pts[0][1]}" r="${w * 3}" fill="#f3cf78" stroke="#0a1512" stroke-width="${w}"/>`;
@@ -10751,6 +11395,8 @@ const Layers = (() => {
         return isDm() ? tap(() => pinSheet(null, wx, wy)) : null;
       case 'text':
         return mayDraw() ? tap(() => textSheet(null, wx, wy)) : null;
+      case 'stamp':
+        return mayDraw() && stamp ? tap(() => putStamp(wx, wy)) : null;
       case 'fx': {
         const beam = Fx.LINES.includes(O.fx);
         const go = (z) => Fx.send(Object.assign(Fx.pick(O.fx), { c: O.fxc, x: Math.round(wx), y: Math.round(wy), x2: Math.round(z[0]), y2: Math.round(z[1]), s: O.scale }));
@@ -10980,6 +11626,11 @@ const Layers = (() => {
         return bar('Draw', O.draw === 'poly' ? 'Tap the corners, then the first one again.' : 'Drag on the map. Hold Shift to keep to the grid.', seg('o-draw', [['free', 'Freehand'], ['line', 'Line'], ['arrow', 'Arrow'], ['rect', 'Box'], ['oval', 'Oval'], ['poly', 'Shape']], O.draw) + `<div class="tb-row"><span class="small muted">Line</span>${dots('o-stroke', O.stroke)}</div><div class="tb-row"><span class="small muted">Fill</span>${dots('o-fill', O.fill, 1)}</div>` + seg('o-sw', [[2, 'Fine'], [5, 'Medium'], [12, 'Thick'], [28, 'Broad']], O.sw) + `<div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="draw-clear">Clear ${S.dm ? 'all' : 'my'} drawings</button></div>`);
       case 'text':
         return bar('Write on the map', 'Tap where the words should go.', `<div class="tb-row">${dots('o-stroke', O.stroke)}</div>`);
+      case 'stamp':
+        if (!stamp) return '';
+        return `<div class="aimbar toolbar stampbar"><div class="main"><div class="title">${esc(stamp.n)}</div><div class="small muted">Tap the map to put it there, and again for another one.</div></div>
+          <div class="btn-row"><span class="mini-pic">${Pics.url(stamp.id) ? `<img alt="" src="${esc(Pics.url(stamp.id))}" style="transform:rotate(${stamp.rot}deg)">` : ''}</span><button type="button" class="btn btn-sm" data-act="st-rot">Turn</button><button type="button" class="btn btn-sm btn-icon" data-act="st-less" aria-label="Smaller" title="Smaller">−</button><button type="button" class="btn btn-sm btn-icon" data-act="st-more" aria-label="Bigger" title="Bigger">+</button><button type="button" class="btn btn-sm" data-act="lt" data-t="pics">${icon('image')} Another</button></div>
+          <div class="btn-row">${chip('st-snap', stamp.snap, 'On the grid')}${chip('st-mix', stamp.mix, 'Mix them up')}<button type="button" class="btn btn-primary btn-sm" data-act="tool-done">Done</button></div></div>`;
       case 'patch':
         return bar('Colored area', 'Drag it out on the map.', seg('o-area', [['circle', 'Round'], ['rect', 'Box'], ['cone', 'Cone']], O.area) + `<select data-sel="pat" aria-label="Pattern">${Object.entries(PATTERNS).map(([k, p]) => `<option value="${k}" ${O.pat === k ? 'selected' : ''}>${p[0]}</option>`).join('')}</select>`);
       case 'fx':
@@ -11064,6 +11715,11 @@ const Layers = (() => {
       B.renderFx();
       return true;
     }
+    if (/^st-/.test(a) && stamp) {
+      stampAct(a);
+      B.renderHud();
+      return true;
+    }
     switch (a) {
       case 'toolbox':
         boxOpen = !boxOpen;
@@ -11096,6 +11752,12 @@ const Layers = (() => {
         poly = null;
         wallSel = -1;
         if (ruler) dropRuler();
+        if (tool() === 'stamp' && stamp && stamp.ids.length === 1 && S.objs.has(stamp.ids[0])) {
+          // just one: keep hold of it, so it can be made to fit
+          setTool('select');
+          setPick(['o:' + stamp.ids[0]]);
+          break;
+        }
         setTool('select');
         break;
       case 'pause':
@@ -11602,9 +12264,10 @@ const Layers = (() => {
   }
 
   /* -------------------------------------------------------- pictures */
+  let shelf = null; // where the picture sheet was left, so the next one is a tap away
   function openPictures() {
     const { html, Sheet, icon: ic, toast, raw: rawHtml } = K();
-    const st = { q: '' };
+    const st = (shelf = Object.assign(shelf || Pics.shelfState('art'), { q: '' }));
     const place = async (doc) => {
       const [x, y] = B.cellCenter(...Board.viewCenterCell());
       const g = B.grid.size;
@@ -11619,18 +12282,31 @@ const Layers = (() => {
       O.ly = layerNow();
       setTimeout(() => setPick(['o:' + id]), 80);
     };
-    Sheet.open({
+    ['scenery', 'pictures'].forEach((f) => Pics.need(f, true));
+    const cur = Sheet.open({
       title: 'Pictures for the map',
       wide: true,
       live: ['files', 'maps'],
       render() {
-        const files = Table.fileList('img', st.q);
-        return html`<div class="btn-row"><label class="btn btn-primary">${ic('upload')} Add a picture<input type="file" id="picFile" accept="image/*" class="sr" multiple></label></div>
-          <p class="hint">${S.dm ? 'Pictures you add are kept in the art library for next time.' : 'Pictures are made small enough to load quickly for everyone.'}</p>
-          ${S.dm && S.files.size ? html`<label class="field"><span>Art library</span><input type="search" id="picQ" value="${st.q}" placeholder="Name or tag"></label><div class="pic-grid">${files.slice(0, 80).map((f) => html`<button type="button" class="pic" data-act="file" data-id="${f.id}" title="${f.name}">${picUrl(f) ? rawHtml(`<img alt="" src="${esc(picUrl(f))}">`) : ''}<span>${f.name}</span></button>`)}</div>` : ''}
-          ${STICKERS.map(([n, list]) => html`<div><div class="label">${n}</div><div class="stk-row">${glyphs(list).map((e) => html`<button type="button" class="stk" data-act="em" data-e="${e}">${e}</button>`)}</div></div>`)}`;
+        const q = st.q.trim();
+        const lib = S.dm && S.files.size > 0;
+        if (st.tab === 'lib' && !lib) st.tab = 'art';
+        const files = lib && (q || st.tab === 'lib') ? Table.fileList('img', st.q).slice(0, 80) : [];
+        return html`<div class="btn-row nowrap"><input type="search" id="picQ" value="${st.q}" placeholder="Search: tree, chest, wolf…" aria-label="Search the pictures" autocomplete="off"><label class="btn">${ic('upload')} Add your own<input type="file" id="picFile" accept="image/*" class="sr" multiple></label></div>
+          ${q ? '' : html`<div class="seg full">${[['art', 'Things'], ['ic', 'Creatures'], ...(lib ? [['lib', 'My pictures']] : []), ['em', 'Symbols']].map(([k, l]) => html`<button type="button" data-act="tab" data-v="${k}" aria-pressed="${st.tab === k}">${l}</button>`)}</div>`}
+          ${files.length ? html`<div class="pic-grid">${files.map((f) => html`<button type="button" class="pic" data-act="file" data-id="${f.id}" title="${f.name}">${picUrl(f) ? rawHtml(`<img alt="" src="${esc(picUrl(f))}">`) : ''}<span>${f.name}</span></button>`)}</div>` : ''}
+          ${q || st.tab === 'art' || st.tab === 'ic' ? Pics.shelf(st) : ''}
+          ${!q && st.tab === 'em' ? STICKERS.map(([n, list]) => html`<div><div class="label">${n}</div><div class="stk-row">${glyphs(list).map((e) => html`<button type="button" class="stk" data-act="em" data-e="${e}">${e}</button>`)}</div></div>`) : ''}
+          ${st.tab === 'lib' && !q ? html`<p class="hint">Pictures you add are kept here for next time.</p>` : ''}`;
       },
-      act(a, b) {
+      act(a, b, e, draw) {
+        const id = Pics.shelfAct(a, b, st, draw);
+        if (typeof id === 'string') return startStamp(id);
+        if (id) return;
+        if (a === 'tab') {
+          st.tab = b.dataset.v;
+          return draw();
+        }
         if (a === 'em') return place({ em: b.dataset.e, cells: 1 });
         const f = a === 'file' && S.files.get(b.dataset.id);
         if (f) place({ ref: { mapId: f.mapId, chunks: f.chunks, mime: f.mime }, w0: f.w, h0: f.h, name: f.name });
@@ -11654,6 +12330,73 @@ const Layers = (() => {
         }
       },
     });
+    cur.unsubs.push(Store.on('pics', cur.draw)); // also while the search box has the cursor
+  }
+
+  /* ------------- ready-made things: every tap on the map puts one down */
+  // id, name, size in squares, turn, how much bigger, kept to the grid, each one a bit different
+  let stamp = null;
+  let ghost = null; // where the mouse is
+  const ALIGNED = ['hedge', 'log', 'pond', 'puddle']; // plants and rocks look better turned at random, these don't
+  function startStamp(id) {
+    const [w, h] = Pics.size(id);
+    const wild = Pics.shelfOf(id) === 'nature' && !ALIGNED.includes(id.replace('pic:m-', ''));
+    stamp = { id, n: Pics.label(id), w, h, rot: 0, k: 1, snap: !wild, mix: wild, ids: [] };
+    nextStamp();
+    K().Sheet.close(true);
+    if (UI.show) UI.show('table');
+    boxOpen = false;
+    setPick([]);
+    Board.selectTok(null);
+    setTool('stamp');
+  }
+  function nextStamp() {
+    stamp.mr = stamp.mix ? Math.floor(Math.random() * 360) : 0;
+    stamp.mk = stamp.mix ? 0.85 + Math.random() * 0.3 : 1;
+  }
+  function stampBox(x, y) {
+    const g = B.grid.size;
+    const w = stamp.w * g * stamp.k * stamp.mk;
+    const h = stamp.h * g * stamp.k * stamp.mk;
+    const rot = (stamp.rot + stamp.mr) % 360;
+    let [cx, cy] = [x, y];
+    if (stamp.snap && B.geo.type !== 'sq') [cx, cy] = B.cellCenter(...B.cellOf(x, y));
+    else if (stamp.snap) {
+      // over an odd number of squares its middle is the middle of a square, over an even number a grid line;
+      // something thin (a door, a fence) may lie on a line or in the middle
+      const turned = rot % 180 === 90;
+      const on = (v, len, i) => {
+        const thin = len < g * 0.55;
+        const off = !thin && Math.max(1, Math.round(len / g)) % 2 ? g / 2 : 0;
+        return B.snapPoint(...(i ? [0, v - off] : [v - off, 0]), thin ? g / 2 : g)[i] + off;
+      };
+      cx = on(x, turned ? h : w, 0);
+      cy = on(y, turned ? w : h, 1);
+    }
+    return { x: r1(cx - w / 2), y: r1(cy - h / 2), w: r1(w), h: r1(h), rot };
+  }
+  function putStamp(x, y) {
+    const s = stamp;
+    add(Object.assign({ k: 'img', src: s.id, name: s.n, w0: Math.round(s.w * 100), h0: Math.round(s.h * 100) }, stampBox(x, y))).then((id) => s.ids.push(id));
+    nextStamp();
+    B.renderFx();
+  }
+  const ghostSvg = () => {
+    const u = stamp && ghost && tool() === 'stamp' && Pics.url(stamp.id);
+    if (!u) return '';
+    const b = stampBox(...ghost);
+    return `<image href="${esc(u)}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" preserveAspectRatio="none" opacity="0.6" transform="rotate(${b.rot} ${r1(b.x + b.w / 2)} ${r1(b.y + b.h / 2)})"/>`;
+  };
+  function stampAct(a) {
+    if (a === 'st-rot') stamp.rot = (stamp.rot + (stamp.mix ? 45 : 90)) % 360;
+    else if (a === 'st-more') stamp.k = clamp(stamp.k * 1.25, 0.3, 6);
+    else if (a === 'st-less') stamp.k = clamp(stamp.k / 1.25, 0.3, 6);
+    else if (a === 'st-snap') stamp.snap = !stamp.snap;
+    else if (a === 'st-mix') {
+      stamp.mix = !stamp.mix;
+      nextStamp();
+    }
+    B.renderFx();
   }
   // a picture from this device: DMs keep it in the art library, players' small ones travel inside the document
   async function picDoc(file) {
@@ -11687,6 +12430,7 @@ const Layers = (() => {
     if (Array.isArray(t.sides) && t.sides.length) return t.sides[clamp(Math.floor(num(t.side)), 0, t.sides.length - 1)];
     return t.ref || null;
   }
+  H.face = faceOf;
   H.token = (t, el, info) => {
     const see = B.dmEye() || Board.ownsToken(t);
     el.classList.toggle('is-pick', pick.has('t:' + t.id));
@@ -11915,8 +12659,14 @@ const Layers = (() => {
     root.querySelectorAll('.layer-objs').forEach((el) => (elLayer[el.dataset.ly] = el));
     root.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'mouse') lastPointer = B.toWorld(e.clientX, e.clientY);
+      if (tool() !== 'stamp') return;
+      ghost = lastPointer && !e.target.closest('.hud, .toolbar, .toolbox, button') ? lastPointer : null;
+      B.renderFx();
     }, { passive: true });
-    root.addEventListener('pointerleave', () => (lastPointer = null));
+    root.addEventListener('pointerleave', () => {
+      lastPointer = ghost = null;
+      if (tool() === 'stamp') B.renderFx();
+    });
     root.addEventListener('change', (e) => {
       const k = e.target.dataset && e.target.dataset.sel;
       if (!k) return;
@@ -12098,16 +12848,17 @@ const UI = (() => {
   // claude.ai pages save through the downloads capability; elsewhere a normal download link
   // on claude.ai the page sits in a frame that can't print, open windows, reach other players directly or play sound from other sites
   const inClaude = () => !!(window.claude && typeof window.claude.use === 'function');
-  async function saveFile(filename, text) {
+  async function saveFile(filename, text, type) {
+    const blob = new Blob([text], { type: type || 'application/json' });
     try {
       const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
       if (dl) {
-        await dl.save({ filename, data: new Blob([text], { type: 'application/json' }) });
+        await dl.save({ filename, data: blob });
         return;
       }
     } catch (e) { /* fall back to a link */ }
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.href = URL.createObjectURL(blob);
     a.download = filename;
     document.body.appendChild(a);
     a.click();
@@ -12184,6 +12935,21 @@ const UI = (() => {
     } catch (e) { /* number inputs throw */ }
     return [a.id, caret];
   }
+  // The phone's back button (or gesture) does this instead of leaving the table. Gives a function that takes it back.
+  // Only browsers with CloseWatcher (Android); an iPhone has no back button.
+  function onBack(fn) {
+    if (typeof CloseWatcher !== 'function') return () => {};
+    try {
+      const w = new CloseWatcher();
+      w.onclose = fn;
+      return () => {
+        w.onclose = null;
+        w.destroy();
+      };
+    } catch (e) {
+      return () => {};
+    }
+  }
   const Sheet = {
     cur: null,
     open(o) {
@@ -12214,7 +12980,7 @@ const UI = (() => {
       };
       cur.draw = draw;
       draw();
-      (o.live || []).forEach((ev) => cur.unsubs.push(Store.on(ev, () => {
+      (o.live ? o.live.concat('pics') : []).forEach((ev) => cur.unsubs.push(Store.on(ev, () => {
         if (cur.typing) return;
         draw();
       })));
@@ -12245,6 +13011,7 @@ const UI = (() => {
       wrap.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') Sheet.close();
       });
+      cur.unsubs.push(onBack(() => Sheet.cur === cur && Sheet.close()));
       setTimeout(() => {
         const s = wrap.querySelector('.sheet');
         if (s && !s.contains(document.activeElement)) s.focus({ preventScroll: true });
@@ -12372,6 +13139,22 @@ const UI = (() => {
     if (id === 'log') unseenLog = false;
     applyPanels();
     renderTabs();
+    watchBack();
+  }
+  // back on a phone: from a hero to the list of heroes, from any part to the map, and only then out of the app
+  let unback = null;
+  function watchBack() {
+    if (unback) unback();
+    unback = null;
+    if (isWide() || tab === 'table') return;
+    unback = onBack(() => {
+      unback = null;
+      if (tab === 'heroes' && H.view === 'sheet') {
+        H.view = 'list';
+        renderPanel('heroes', true);
+        watchBack();
+      } else show('table');
+    });
   }
   function applyPanels() {
     const p = currentPanel();
@@ -12467,12 +13250,13 @@ const UI = (() => {
     const hostDown = S.p2p && S.p2p.role === 'host' && S.p2p.status !== 'online';
     const connCls = 'conn ' + (S.mode === 'local' ? 'solo' : S.loaded && !S.offline && !hostDown ? 'live' : '');
     if (conn.className !== connCls) conn.className = connCls;
-    const connTitle = S.mode === 'local' ? 'Solo mode: this device only' : S.offline ? 'Reconnecting…' : S.loaded ? 'Live' : 'Connecting…';
+    const connTitle = S.mode === 'local' ? 'Solo mode: this device only' : S.cold ? 'No connection' : S.offline ? 'Reconnecting…' : S.loaded ? 'Live' : 'Connecting…';
     if (conn.title !== connTitle) conn.title = connTitle;
     const pill = $('#statusPill');
     let st = '';
     if (S.mode === 'local') st = 'Solo · this device';
     else if (S.p2p && S.p2p.role === 'host') st = { online: 'Hosting online', starting: 'Going online…', reconnecting: 'Reconnecting…' }[S.p2p.status] || 'Not online';
+    else if (S.cold) st = App.coldPill();
     else if (S.offline) st = 'Reconnecting…';
     else if (S.readOnly) st = 'View only';
     else if (S.stale && !S.loaded) st = 'Can’t reach the table';
@@ -12557,11 +13341,11 @@ const UI = (() => {
         <span class="num small" style="text-align:right">${hp.hp != null ? `${hp.hp}/${hp.max}` : ''}<br><span class="muted">AC ${d ? d.ac : '—'}</span></span></button>
         ${ch.claim && !ch.owner && !S.readOnly ? html`<button type="button" class="btn btn-sm btn-primary" data-act="hero-take" data-id="${ch.id}">Take this hero</button>` : ''}</div>`;
     });
-    return html`<div class="panel-head"><h2>Heroes</h2><button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} New hero</button></div>
+    return html`<div class="panel-head"><h2>Heroes</h2>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} New hero</button>`}</div>
       ${every.length > 3 || q ? html`<div class="btn-row"><input type="search" id="heroQ" value="${HL.q}" placeholder="Search heroes" aria-label="Search heroes" autocomplete="off" style="flex:1;min-width:140px"><select id="heroSort" aria-label="Sort heroes">${[['mine', 'Mine first'], ['name', 'By name'], ['level', 'By level'], ['new', 'Newest changes']].map(([k, l]) => html`<option value="${k}" ${HL.sort === k ? 'selected' : ''}>${l}</option>`)}</select></div>` : ''}
       ${all.length ? html`<div class="list">${rows}</div>` : every.length ? html`<p class="hint">No hero matches that.</p>` : html`<div class="empty"><h3>No heroes at this table yet</h3>
         <p class="hint">Build a 5e character from the SRD races and classes, or your own homebrew. Their token, hit points and spells come with them to the map.</p>
-        <button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} Create a hero</button></div>`}
+        ${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} Create a hero</button>`}</div>`}
       <div class="btn-row">${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hero-import">${icon('upload')} Open a hero file</button>`}<button type="button" class="btn btn-ghost btn-sm" data-act="hero-blank">Print a blank sheet</button></div>
       <p class="hint">Rolls from a hero’s sheet show up for everyone in the chat.</p>
       ${Hero.partyCard()}`;
@@ -12899,7 +13683,7 @@ const UI = (() => {
           ${t ? html`<div class="card"><div class="card-title"><h3>${t.name}</h3><span class="badge ${t.hp <= 0 ? 'red' : ''}">${healthWord(t.hp, t.max)}</span></div>
             <div class="hp-box"><div class="hp-big">${t.hp}<small> / ${t.max}</small></div>${hpBar(t.hp, t.max)}</div>
             <div class="hp-ctrl"><input type="number" id="sbHp" inputmode="numeric" min="0" placeholder="0" aria-label="Amount"><button type="button" class="btn btn-danger btn-sm" data-act="m-hurt">Damage</button><button type="button" class="btn btn-heal btn-sm" data-act="m-heal">Heal</button></div></div>` : ''}
-          ${Store.monImg(m.i) ? html`<div class="btn-row">${disc(m.n, '#e2654f', Store.monImg(m.i), 'lg monster')}</div>` : ''}<div class="sb-sub">${monsterLine(m)}</div><hr class="sb-rule">
+          ${Store.monPic(m) ? html`<div class="btn-row">${disc(m.n, '#e2654f', Store.monPic(m), 'lg monster')}</div>` : ''}<div class="sb-sub">${monsterLine(m)}</div><hr class="sb-rule">
           <div>${line('Armor Class', `${m.ac}${m.acn ? ` (${m.acn})` : ''}`)}${line('Hit Points', `${m.hp} (${m.hd})`)}${line('Speed', m.speed)}</div><hr class="sb-rule">
           <div class="sb-abil">${ab}</div><hr class="sb-rule">
           <div>${line('Saving Throws', saves)}${line('Skills', skills)}${line('Damage Vulnerabilities', m.vul)}${line('Damage Resistances', m.res)}${line('Damage Immunities', m.imm)}${line('Condition Immunities', m.cimm)}${line('Senses', m.senses)}${line('Languages', m.lang || '—')}${line('Challenge', `${Core.crLabel(m.cr)} (${m.xp.toLocaleString()} XP) · Proficiency ${fmtMod(m.pb)}`)}</div>
@@ -13349,7 +14133,7 @@ const UI = (() => {
         <input type="search" id="monQ" value="${Enc.q}" placeholder="Search monsters" aria-label="Search monsters" autocomplete="off">
         <div class="grid3"><label class="field"><span>CR from</span><select id="crMin">${['', ...CRS].map((v) => crOpt(v, Enc.crMin))}</select></label><label class="field"><span>CR to</span><select id="crMax">${['', ...CRS].map((v) => crOpt(v, Enc.crMax))}</select></label>
           <label class="field"><span>Type</span><select id="monType"><option value="">Any</option>${types.map((t) => html`<option value="${t}" ${Enc.type === t ? 'selected' : ''}>${titleCase(t)}</option>`)}</select></label></div>
-        <div class="list">${list.slice(0, Enc.limit).map((m) => html`<div class="row mon-row">${Store.monImg(m.i) ? disc(m.n, '#e2654f', Store.monImg(m.i), 'sm monster') : ''}<span class="cr">${Core.crLabel(m.cr)}</span><button type="button" class="main" data-act="sb" data-i="${m.i}" style="background:none;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;min-width:0"><span class="title" style="display:block">${m.n}</span><span class="sub" style="display:block">${m.size} ${m.type} · ${m.xp.toLocaleString()} XP · AC ${m.ac} · HP ${m.hp}</span></button>
+        <div class="list">${list.slice(0, Enc.limit).map((m) => html`<div class="row mon-row">${Store.monPic(m) ? disc(m.n, '#e2654f', Store.monPic(m), 'sm monster') : ''}<span class="cr">${Core.crLabel(m.cr)}</span><button type="button" class="main" data-act="sb" data-i="${m.i}" style="background:none;border:0;text-align:left;cursor:pointer;padding:0;color:inherit;min-width:0"><span class="title" style="display:block">${m.n}</span><span class="sub" style="display:block">${m.size} ${m.type} · ${m.xp.toLocaleString()} XP · AC ${m.ac} · HP ${m.hp}</span></button>
           <button type="button" class="btn btn-sm btn-icon" data-act="add" data-i="${m.i}" aria-label="Add ${m.n}">${icon('plus')}</button></div>`)}</div>
         ${list.length > Enc.limit ? html`<button type="button" class="btn btn-ghost" data-act="more-mons">Show ${Math.min(60, list.length - Enc.limit)} more</button>` : ''}
       </div>
@@ -13555,7 +14339,7 @@ const UI = (() => {
       const ch = S.chars.get(e.char || (t && t.char));
       return { name: ch ? ch.name : e.name, color: (ch && safeColor(ch.color)) || '#8fb0a5', img: ch && ch.portrait, monster: false, hp: ch ? Store.heroHp(ch) : null };
     }
-    return { name: (t && t.name) || e.name, color: (t && safeColor(t.color)) || '#e2654f', monster: e.kind === 'monster', hp: t && t.max ? { hp: t.hp, max: t.max } : null, hidden: e.hidden || (t && t.hidden) };
+    return { name: (t && t.name) || e.name, color: (t && safeColor(t.color)) || '#e2654f', img: e.kind === 'note' ? null : t ? Board.tokInfo(t).img : Pics.auto(e.name), monster: e.kind === 'monster', hp: t && t.max ? { hp: t.hp, max: t.max } : null, hidden: e.hidden || (t && t.hidden) };
   }
   function startCombat() {
     const list = initOrder(false);
@@ -14246,7 +15030,7 @@ const UI = (() => {
           <p class="hint">Write MOD for the caster’s spellcasting modifier. Leave a box empty if the spell doesn’t do that.</p>
           ${fArea('higher', 'At higher levels (text)', 'Optional', 2000)}</div>`;
       case 'monster':
-        return html`${head}<div class="card"><div class="field"><span>Picture</span><div class="btn-row">${f.img ? disc(f.name, '#e2654f', f.img, 'lg') : ''}<label class="btn btn-sm">${icon('upload')} ${f.img ? 'Change picture' : 'Add a picture'}<input type="file" id="hb-img-file" accept="image/*" class="sr"></label>${f.img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-tog" data-path="img">Remove</button>` : ''}</div></div></div>
+        return html`${head}<div class="card"><div class="field"><span>Picture</span><div class="btn-row">${f.img || Pics.auto(f.name) ? disc(f.name, '#e2654f', f.img || Pics.auto(f.name), 'lg') : ''}<button type="button" class="btn btn-sm" data-act="hb-pic">${icon('image')} Choose a picture</button><label class="btn btn-sm">${icon('upload')} Add your own<input type="file" id="hb-img-file" accept="image/*" class="sr"></label>${f.img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-tog" data-path="img">Remove</button>` : ''}</div></div></div>
           <div class="card"><div class="grid3">${fSel('size', 'Size', Core.SIZES.map((x) => [x, x]))}${fText('type', 'Type', 'beast, undead, fey…', 40)}${fText('align', 'Alignment', 'unaligned', 40)}</div>
           <div class="grid3">${fNum('ac', 'Armor class')}${fText('acn', 'Armor note', 'natural armor', 60)}${fSel('cr', 'Challenge', Core.CR_LIST.map((c) => [String(c), Core.crLabel(c) + ' (' + Core.CR_XP[Core.CR_LIST.indexOf(c)].toLocaleString() + ' XP)']))}</div>
           <div class="grid3">${fNum('hp', 'Hit points')}${fText('hd', 'Hit dice', '4d8+4', 20)}${fText('speed', 'Speed', '30 ft., fly 60 ft.', 80)}</div>
@@ -14880,6 +15664,12 @@ const UI = (() => {
         if (f && base && JSON.stringify(base) !== JSON.stringify(f)) return confirmSheet('Leave this class without saving?', 'You changed this class but haven’t saved it. If you start a subclass now, those changes are lost. Save the class first to keep them.', 'Leave without saving', go);
         return go();
       }
+      case 'hb-pic':
+        return Table.readyPicture({ group: HB.draft ? Pics.shelfOf(HB.draft.img || Pics.forName(HB.draft.name) || '') || Pics.groupFor(HB.draft.type) : 'monsters' }, (id) => {
+          if (!HB.draft) return;
+          HB.draft.img = id;
+          renderPanel('homebrew', true);
+        });
       case 'hb-tog':
         if (f && path === 'img') f.img = '';
         else if (f) setPath(f, path, !getPath(f, path));
@@ -15015,7 +15805,7 @@ const UI = (() => {
         return html`<p class="hint">Campaigns are saved ${where}. Switching reloads the page.${S.p2p && S.p2p.role === 'host' ? ' While you host online, each campaign has its own invite link.' : ''}</p>
           <div class="list">${st.list.map((c) => html`<div class="row"><span class="main"><span class="title" style="display:block">${c.name}</span></span>
             ${c.id === S.camp ? html`<span class="badge brass">Open now</span>` : html`<button type="button" class="btn btn-sm" data-act="open" data-id="${c.id}">Open</button>`}</div>`)}</div>
-          ${S.canWrite ? html`<div class="card"><label class="field"><span>Rename this campaign</span><input type="text" id="campRename" value="${st.rename}" maxlength="60" autocomplete="off"></label>
+          ${S.canWrite && !S.readOnly ? html`<div class="card"><label class="field"><span>Rename this campaign</span><input type="text" id="campRename" value="${st.rename}" maxlength="60" autocomplete="off"></label>
             <div class="btn-row end"><button type="button" class="btn btn-sm" data-act="rename">${icon('check')} Rename</button></div></div>
           <div class="card"><label class="field"><span>Start a new campaign</span><input type="text" id="campNew" value="${st.newName}" maxlength="60" placeholder="Campaign name" autocomplete="off"></label>
             <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="create" ${st.busy ? 'disabled' : ''}>${icon('plus')} Create and open</button></div></div>` : ''}
@@ -15083,7 +15873,7 @@ const UI = (() => {
     Sheet.open({
       title: 'People and settings',
       wide: true,
-      live: ['peers', 'me', 'chars', 'game', 'accounts'],
+      live: ['peers', 'me', 'chars', 'game', 'accounts', 'app', 'kept'],
       render() {
         const mine = myChars();
         const seen = new Set();
@@ -15095,7 +15885,7 @@ const UI = (() => {
           people.push(p);
         });
         const me = (S.me.acct && S.accounts.get(S.me.acct)) || (S.accountsMode ? { name: S.me.nick } : null);
-        return html`<div class="card"><div class="card-title"><h3>Account</h3>${me ? html`<button type="button" class="btn btn-sm" data-act="signout">Sign out</button>` : html`<button type="button" class="btn btn-sm btn-primary" data-act="account">Sign in or create</button>`}</div>
+        return html`${App.card()}<div class="card"><div class="card-title"><h3>Account</h3>${me ? html`<button type="button" class="btn btn-sm" data-act="signout">Sign out</button>` : html`<button type="button" class="btn btn-sm btn-primary" data-act="account">Sign in or create</button>`}</div>
           <p class="prose" style="margin:0">${me ? html`Signed in as <b>${me.name}</b>. Your settings and heroes follow you to any device.${S.accountsMode ? ' Your name and color here are what others see; you sign in with the name you registered.' : ''}` : 'Not signed in: settings stay on this device only.'}</p>
           ${S.accountsMode ? (S.me.isOwner ? accountsAdminHtml() : '') : S.dm && S.accounts.size ? html`<details class="fold"><summary>Accounts at this table <span class="small muted">${S.accounts.size}</span></summary><div class="fold-in"><div class="list">${[...S.accounts.entries()].map(([id, a]) => html`<div class="row"><span class="main"><span class="title" style="display:block">${a.name}</span><span class="sub" style="display:block">${plural([...S.chars.values()].filter((c) => c.owner === id).length, 'hero')}${a.dm ? ' · DM' : ''}</span></span>
             <input type="password" id="rp-${id}" inputmode="numeric" maxlength="6" placeholder="New PIN" aria-label="New PIN for ${a.name}" style="width:110px"><button type="button" class="btn btn-sm" data-act="reset-pin" data-id="${id}">Reset PIN</button></div>`)}</div></div></details>` : ''}</div>
@@ -15103,7 +15893,7 @@ const UI = (() => {
             <p class="hint">One file with the whole table: accounts, heroes, inventories, homebrew, campaigns, maps, tokens, fog and the dice log. Restore it here or on another device.</p>
             <div class="btn-row"><button type="button" class="btn btn-sm" data-act="backup">Download backup</button><button type="button" class="btn btn-sm" data-act="restore">Restore backup</button></div></div>` : ''}
           <div class="card"><div class="card-title"><h3>Campaign</h3>${S.p2p && S.p2p.role === 'guest' ? '' : html`<button type="button" class="btn btn-sm" data-act="campaigns">${icon('book')} Switch or start another</button>`}</div>
-          <p class="prose" style="margin:0"><b>${Store.campaignName()}</b>. Each campaign has its own maps, heroes, encounters, dice log and homebrew.</p></div>
+          <p class="prose" style="margin:0"><b>${Store.campaignName()}</b>. Each campaign has its own maps, heroes, encounters, dice log and homebrew.</p>${S.dm || Dates.list().length ? html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="dates">${icon('calendar')} Next game</button></div>` : ''}</div>
           <div class="card"><div class="card-title"><h3>You</h3>${S.me.isOwner ? html`<span class="badge brass">Table owner</span>` : ''}</div>
           <label class="field"><span>Your name at the table</span><input type="text" id="pNick" value="${S.me.nick}" maxlength="40" placeholder="What friends call you" autocomplete="off"></label>
           <div class="field"><span>Your color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="pcol" data-c="${col}" aria-pressed="${S.me.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
@@ -15126,10 +15916,12 @@ const UI = (() => {
             <p class="hint">${S.accountsMode ? 'Anyone who can open this address can create an account, so only share it with your group.' : S.me.isOwner ? 'This computer is running the table. Keep the server window open while you play; closing it ends the game for everyone (nothing is lost, just start it again).' : 'The table runs on the DM’s computer. If it stops, your screen says Reconnecting… until it is back.'}</p></div>` : html`<div class="card"><div class="card-title"><h3>Invite friends</h3></div>
             <p class="prose">Share this page from its share menu with each friend’s email and give them edit access (Editor), so they can move tokens and roll. Keep the public link off, since edit access for invited friends only holds while the page isn’t shared by link. Each friend signs in with their own Claude account.</p>
             <p class="hint">Friends with view-only access can still watch the table live. While your page is open, their own moves and rolls are passed through it when possible.</p></div>`}
-          ${S.dm ? html`<div class="card"><div class="card-title"><h3>DM tools</h3></div><div class="chips"><button type="button" class="chip" data-act="opt-draw" aria-pressed="${!(S.game.opts && S.game.opts.draw === 0)}">Players may draw and add pictures</button><button type="button" class="chip" data-act="opt-ac" aria-pressed="${!!(S.game.opts && S.game.opts.acBadge)}">Show me AC on tokens</button><button type="button" class="chip" data-act="opt-pause" aria-pressed="${!!S.game.pause}">Players can’t move now</button></div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes and maps</button><button type="button" class="btn btn-danger btn-sm" data-act="clear-log">Clear dice log</button></div></div>` : ''}
-          <div class="card"><div class="card-title"><h3>About the rules</h3></div><p class="hint">This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at <a href="https://dnd.wizards.com/resources/systems-reference-document" target="_blank" rel="noopener">dnd.wizards.com</a>. The SRD 5.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Encounter difficulty uses the XP thresholds and multipliers from the 5e encounter-building rules.</p></div>`;
+          ${S.dm ? html`<div class="card"><div class="card-title"><h3>DM tools</h3></div><div class="chips"><button type="button" class="chip" data-act="opt-draw" aria-pressed="${!(S.game.opts && S.game.opts.draw === 0)}">Players may draw and add pictures</button><button type="button" class="chip" data-act="opt-ac" aria-pressed="${!!(S.game.opts && S.game.opts.acBadge)}">Show me AC on tokens</button><button type="button" class="chip" data-act="opt-pics" aria-pressed="${Pics.on()}">Tokens get a picture from their name</button><button type="button" class="chip" data-act="opt-pause" aria-pressed="${!!S.game.pause}">Players can’t move now</button></div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes and maps</button><button type="button" class="btn btn-danger btn-sm" data-act="clear-log">Clear dice log</button></div></div>` : ''}
+          <div class="card"><div class="card-title"><h3>About the rules</h3></div><p class="hint">This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at <a href="https://dnd.wizards.com/resources/systems-reference-document" target="_blank" rel="noopener">dnd.wizards.com</a>. The SRD 5.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Encounter difficulty uses the XP thresholds and multipliers from the 5e encounter-building rules.</p>
+            <p class="hint">The ready-made creature pictures are icons by Lorc, Delapouite and other artists from <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, used and recolored under the <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">Creative Commons Attribution 3.0 license</a>. The things for the map were drawn for this app.</p></div>`;
       },
       act(a, b) {
+        if (App.act(a)) return;
         if (a === 'pcol') return Store.setColor(b.dataset.c);
         if (a === 'role') {
           Store.setRole(b.dataset.r === 'dm');
@@ -15157,9 +15949,14 @@ const UI = (() => {
         }
         if (a === 'opt-draw') return Store.Act.setGame({ opts: Object.assign({}, S.game.opts, { draw: S.game.opts && S.game.opts.draw === 0 ? 1 : 0 }) });
         if (a === 'opt-ac') return Store.Act.setGame({ opts: Object.assign({}, S.game.opts, { acBadge: S.game.opts && S.game.opts.acBadge ? 0 : 1 }) });
+        if (a === 'opt-pics') {
+          Store.Act.setGame({ opts: Object.assign({}, S.game.opts, { pics: Pics.on() ? 0 : 1 }) });
+          return schedule('encounter', 'combat', 'log');
+        }
         if (a === 'opt-pause') return Store.Act.setGame({ pause: S.game.pause ? 0 : 1 });
         if (a === 'scenes') return Scenes.open();
         if (a === 'campaigns') return openCampaigns();
+        if (a === 'dates') return Dates.open();
         if (a === 'account') return openAccount();
         if (a === 'signout') return Promise.resolve(Store.signOut()).then(() => location.reload());
         if (a === 'reset-pw') {
@@ -15217,6 +16014,9 @@ const UI = (() => {
     if (v) Store.LS.set('tt.theme', v);
     const t = v || Store.LS.get('tt.theme', 'dark');
     document.documentElement.classList.toggle('light', t === 'light' || (t === 'auto' && darkMq.matches));
+    // the bar around an installed app gets the color of our own top bar
+    const bar = document.querySelector('meta[name="theme-color"]');
+    if (bar) bar.content = getComputedStyle(document.documentElement).getPropertyValue('--felt-deep').trim() || bar.content;
     return t;
   }
   if (darkMq.addEventListener) darkMq.addEventListener('change', () => theme());
@@ -15371,6 +16171,7 @@ const UI = (() => {
 
     Store.on('chars', () => schedule('heroes', 'encounter', 'combat'));
     Store.on('data', () => schedule('heroes', 'encounter', 'combat'));
+    Store.on('pics', () => schedule('heroes', 'encounter', 'combat', 'log'));
     Store.on('encs', () => schedule('encounter'));
     Store.on('homebrew', () => schedule('homebrew', 'heroes'));
     Store.on('library', () => schedule('homebrew'));
@@ -15423,7 +16224,7 @@ const UI = (() => {
     if (!(S.p2p && S.p2p.role === 'guest')) {
       Store.campaigns().then(() => {
         renderTop();
-        if (S.dm && S.canWrite && S.campName && S.game.cname !== S.campName && S.loaded) Store.Act.setGame({ cname: S.campName });
+        if (S.dm && S.canWrite && !S.readOnly && S.campName && S.game.cname !== S.campName && S.loaded) Store.Act.setGame({ cname: S.campName });
       });
     }
     renderTop();
@@ -15431,7 +16232,7 @@ const UI = (() => {
     // everyone signs in once per device (automated test browsers skip this unless the address has ?acct)
     if (S.accountsMode || Store.WATCH || POP) return; // signed in on the server already, with a name
     const testSkip = navigator.webdriver && !/[?&]acct\b/.test(location.search);
-    const wantAcct = () => S.loaded && !S.me.acct && !testSkip;
+    const wantAcct = () => S.loaded && !S.cold && !S.me.acct && !testSkip;
     if (wantAcct()) setTimeout(openAccount, 300);
     else if (!S.loaded && !testSkip) Store.on('loaded', () => wantAcct() && !Sheet.cur && openAccount());
     else if (S.mode === 'remote' && !S.me.nick) setTimeout(askName, 600);
@@ -15606,14 +16407,14 @@ const Hero = (() => {
     const o = {
       f, g, m, hidden: !!it.hb && !f, name: it.n || (f && f.name) || (g && g.n) || (m && m.n) || 'Item',
       wt: it.wt != null ? num(it.wt) : f && f.wt != null ? num(f.wt) : g && g.wt ? g.wt / (g.per || 1) : 0,
-      cp: (f && f.cp) || (g && !it.m ? g.cp : 0) || 0,
+      cp: (f && f.cp) || (g && !it.m ? g.cp : 0) || num(it.worth) || 0, // worth: gems and art, in copper
       attune: f ? !!f.attune : !!it.ma,
       magic: !!it.m || (f && f.rarity && f.rarity !== 'mundane'),
       W: wId ? R.weapons[wId] : f && f.weaponDef && f.weaponDef.dmg ? Object.assign({ custom: true, n: f.name }, f.weaponDef, { props: String(f.weaponDef.props || '').split(',').map((x) => x.trim()).filter(Boolean) }) : null,
       A: aId === 'shield' ? { n: 'Shield', shield: true } : aId ? R.armor[aId] : f && f.armorDef && f.armorDef.base ? f.armorDef : null,
     };
     o.rarity = f ? f.rarity : m ? m.r.toLowerCase() : '';
-    o.kind = f ? (f.rarity === 'mundane' ? f.itype || 'Gear' : [titleCase(f.rarity || 'uncommon'), f.itype].filter(Boolean).join(' · ')) : m ? `${m.r} · ${m.k}` : g ? { weapon: 'Weapon', armor: 'Armor', tool: 'Tool', mount: g.sub || 'Mount', gear: 'Gear' }[g.k] : o.hidden ? 'Private book item' : 'Item';
+    o.kind = f ? (f.rarity === 'mundane' ? f.itype || 'Gear' : [titleCase(f.rarity || 'uncommon'), f.itype].filter(Boolean).join(' · ')) : m ? `${m.r} · ${m.k}` : g ? { weapon: 'Weapon', armor: 'Armor', tool: 'Tool', mount: g.sub || 'Mount', gear: 'Gear' }[g.k] : o.hidden ? 'Private book item' : it.worth ? 'Treasure' : 'Item';
     o.fx = f ? f.effects || [] : Array.isArray(it.fx) ? it.fx : [];
     o.canEquip = !!(f || it.m || it.fx || o.W || o.A);
     o.works = !!it.eq && (!o.attune || !!it.at);
@@ -15690,7 +16491,7 @@ const Hero = (() => {
     const eq = inv && o.canEquip;
     return html`<div class="row inv-row">${eq ? html`<button type="button" class="tickbox" data-act="inv-eq" data-i="${i}" aria-pressed="${!!it.eq}" aria-label="${it.eq ? 'Take off' : 'Equip'} ${o.name}" title="${it.eq ? 'Equipped' : 'Not equipped'}" ${edit ? '' : 'disabled'}>${it.eq ? icon('check') : ''}</button>` : ''}
       <span class="main"><button type="button" class="linkish" data-act="${scope}-open" data-i="${i}">${o.name}</button>
-        <span class="sub" style="display:block;white-space:normal">${[o.kind, o.wt ? Math.round(o.wt * cleanQty(it.q) * 10) / 10 + ' lb' : '', it.eq && o.canEquip ? (o.works ? 'in use' : 'needs attunement') : '', it.note].filter(Boolean).join(' · ')}</span></span>
+        <span class="sub" style="display:block;white-space:normal">${[o.kind, o.wt ? Math.round(o.wt * cleanQty(it.q) * 10) / 10 + ' lb' : '', it.eq && o.canEquip ? (o.works ? 'in use' : 'needs attunement') : '', it.worth ? 'worth ' + priceText(num(it.worth)) + (cleanQty(it.q) > 1 ? ' each' : '') : '', it.note].filter(Boolean).join(' · ')}</span></span>
       <div class="stepper"><button type="button" data-act="${scope}-q" data-i="${i}" data-d="-1" aria-label="One fewer" ${edit && cleanQty(it.q) > 0 ? '' : 'disabled'}>−</button><span class="val num">${cleanQty(it.q)}</span><button type="button" data-act="${scope}-q" data-i="${i}" data-d="1" aria-label="One more" ${edit ? '' : 'disabled'}>+</button></div>
       ${inv && o.attune ? html`<div class="chips" style="flex-basis:100%"><button type="button" class="chip" data-act="inv-at" data-i="${i}" aria-pressed="${!!it.at}" ${edit && (it.at || (attunedCount || 0) < 3) ? '' : 'disabled'}>${it.at ? 'Attuned' : 'Attune'}</button></div>` : ''}</div>`;
   }
@@ -17509,7 +18310,7 @@ const Builder = (() => {
       <section class="card"><div class="card-title"><h3>Who they are</h3></div>
         <label class="field"><span>Name</span><div class="btn-row nowrap"><input type="text" id="b-name" data-bind="name" value="${c.name}" maxlength="60" placeholder="Thorin Ironfoot" autocomplete="off"><button type="button" class="btn btn-ghost btn-sm" data-act="name">Suggest</button></div></label>
         <div class="field"><span>Token color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="color" data-c="${col}" aria-pressed="${c.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
-        <div class="field"><span>Portrait</span><div class="btn-row">${portrait ? disc(c.name, c.color, portrait, 'lg') : ''}<label class="btn btn-sm">${icon('upload')} ${portrait ? 'Change photo' : 'Add a photo'}<input type="file" id="b-portrait" accept="image/*" class="sr"></label>${portrait ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="portrait-clear">Remove</button>` : ''}</div></div></section>
+        <div class="field"><span>Portrait</span><div class="btn-row">${portrait ? disc(c.name, c.color, portrait, 'lg') : ''}<button type="button" class="btn btn-sm" data-act="portrait-pick">${icon('image')} Choose a picture</button><label class="btn btn-sm">${icon('upload')} Add a photo<input type="file" id="b-portrait" accept="image/*" class="sr"></label>${portrait ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="portrait-clear">Remove</button>` : ''}</div></div></section>
       <section class="card"><div class="card-title"><h3>Rules for this hero</h3></div>
         <div class="field"><span>Leveling</span><div class="seg full"><button type="button" data-act="opt" data-k="xpMode" data-v="" aria-pressed="${c.xpMode !== 'xp'}">Milestones</button><button type="button" data-act="opt" data-k="xpMode" data-v="xp" aria-pressed="${c.xpMode === 'xp'}">Experience points</button></div></div>
         <div class="field"><span>Weight</span><div class="seg full">${[['simple', 'Simple'], ['variant', 'Step by step'], ['none', 'Off']].map(([v, l]) => html`<button type="button" data-act="opt" data-k="enc" data-v="${v}" aria-pressed="${(c.enc || 'simple') === v}">${l}</button>`)}</div></div>
@@ -18038,6 +18839,12 @@ const Builder = (() => {
       case 'portrait-clear':
         c.portrait = '';
         break;
+      case 'portrait-pick':
+        return Table.readyPicture({ group: 'people' }, (id) => {
+          c.portrait = id;
+          saveDraft();
+          redraw();
+        });
       case 'cls-change':
         return Sheet.open({
           title: 'Change class',
@@ -19019,7 +19826,7 @@ const Chat = (() => {
   function avatar(e) {
     if (!ST.ava) return '';
     const ch = e.ch && S.chars.get(e.ch);
-    const img = (ch && ch.portrait) || (e.mon && Store.monImg(e.mon)) || null;
+    const img = (ch && ch.portrait) || (e.mon && (Store.monImg(e.mon) || Pics.auto(e.who))) || null;
     return disc(e.who || '?', safeColor(e.col) || '#36594f', img, 'sm');
   }
   function entryHtml(e) {
@@ -19904,6 +20711,273 @@ const Chat = (() => {
 })();
 window.Chat = Chat;
 
+/* ---- loot.js ---- */
+/* ===================================================================
+   loot.js — random treasure and shop stock. No DOM: it only picks what
+   goes in; table.js turns the picks into items. The amounts, names and
+   gem and art lists are this app's own. Things from the free rules and
+   the table's homebrew are handed in by the caller.
+   =================================================================== */
+const Loot = (() => {
+  'use strict';
+  const C = typeof Core !== 'undefined' ? Core : require('./core.js');
+  let rng = null; // tests put their own numbers here: () => 0…1
+  const rnd = () => (rng ? rng() : (C.rollDie(1000000) - 1) / 1000000);
+  const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  const pick = (l) => l[Math.floor(rnd() * l.length)];
+  const listOf = (x) => (Array.isArray(x) ? x : []);
+  const clampLvl = (l) => Math.max(1, Math.min(20, Math.round(Number(l) || 1)));
+  const tierOf = (l) => (l <= 4 ? 0 : l <= 10 ? 1 : l <= 16 ? 2 : 3);
+  // one of [[thing, weight], …]
+  function weighted(l) {
+    let x = rnd() * l.reduce((a, y) => a + y[1], 0);
+    for (const y of l) if ((x -= y[1]) < 0) return y[0];
+    return l[l.length - 1][0];
+  }
+  const take = (l) => l.splice(Math.floor(rnd() * l.length), 1)[0];
+  // a price people would write on a tag: 137 -> 135, 4381 -> 4400
+  const tidy = (gp) => {
+    if (gp < 1) return Math.max(0.1, Math.round(gp * 10) / 10);
+    const step = gp < 20 ? 1 : gp < 200 ? 5 : gp < 1000 ? 10 : gp < 5000 ? 50 : gp < 50000 ? 100 : 1000;
+    return Math.max(1, Math.round(gp / step) * step);
+  };
+
+  /* --------------------------------------------------- how much is in it */
+  const SIZES = [['pocket', 'Pockets', 0.12], ['small', 'Small', 0.4], ['chest', 'Chest', 1], ['big', 'Big', 2.5], ['hoard', 'Hoard', 7]];
+  // gold pieces in an ordinary chest for a party of this level
+  const chestGp = (lvl) => 50 * Math.pow(1.4, clampLvl(lvl) - 1);
+
+  /* ------------------------------------------------------ gems and art */
+  const GEMS = [['clear quartz', 9], ['turquoise', 11], ['tiger’s eye', 12], ['moss agate', 14], ['obsidian', 9], ['malachite', 13], ['lapis lazuli', 18], ['rose quartz', 16], ['jasper', 32], ['carnelian', 38], ['citrine', 46], ['moonstone', 60], ['onyx', 48], ['zircon', 65], ['coral', 80], ['amber', 90], ['amethyst', 105], ['jade', 110], ['garnet', 120], ['pearl', 130], ['tourmaline', 150], ['spinel', 170], ['peridot', 340], ['aquamarine', 420], ['topaz', 460], ['black pearl', 520], ['opal', 880], ['emerald', 1100], ['sapphire', 1200], ['fire opal', 1300], ['star ruby', 1700], ['ruby', 3600], ['black sapphire', 4400], ['diamond', 5200]];
+  const CUTS = [['rough', 0.5], ['small', 0.7], ['cloudy', 0.8], ['', 1], ['', 1], ['well-cut', 1.3], ['large', 1.5], ['flawless', 1.9]];
+  const STUFF = [['carved bone', 0.4], ['painted wood', 0.4], ['brass', 0.5], ['pewter', 0.5], ['copper', 0.6], ['glass', 0.7], ['silver', 1.6], ['black iron and silver', 2], ['gilded', 2.4], ['enamelled silver', 3], ['gold', 6], ['gold and jade', 9], ['gold and garnet', 11], ['platinum', 16], ['gold and sapphire', 26], ['platinum and diamond', 60]];
+  const THINGS = [['comb', 12], ['hairpin', 10], ['cup', 18], ['brooch', 22], ['ring', 24], ['belt buckle', 16], ['bracelet', 30], ['hand mirror', 34], ['candlestick', 28], ['figurine', 36], ['bowl', 26], ['snuffbox', 24], ['goblet', 40], ['letter opener', 20], ['small bell', 18], ['necklace', 60], ['pitcher', 56], ['picture frame', 44], ['drinking horn', 48], ['jewel box', 70], ['mask', 75], ['music box', 95], ['circlet', 110], ['chess set', 140], ['crown', 260]];
+  const MARKS = ['Shaped like a leaping fish', 'Shows a hunting scene', 'Engraved with ivy', 'Bears a lost king’s crest', 'Has a secret compartment', 'Has a dragon’s-head handle', 'Covered in tiny stars', 'Has someone’s initials on it', 'Shows two dancing foxes', 'Has a map of an unknown island on it', 'Always warm to the touch', 'Hums on windy nights', 'Made by dwarves', 'Made by elves', 'Has a chip out of the edge', 'Smells faintly of roses', 'Has a prayer to a forgotten god on it', 'Wrapped in old velvet', 'Has a crow for a clasp', 'Worn smooth by many hands'];
+  const PLAIN = [['A roll of fine silk', 90], ['A small painting of a stormy sea', 65], ['A tapestry of a feast', 160], ['A bundle of rare furs', 75], ['A sealed bottle of very old wine', 45], ['A book of poems with a jewelled cover', 130], ['A carpet with a garden pattern', 190], ['A box of costly spices', 55], ['A bolt of purple cloth', 80], ['A portrait of a stern noble', 110], ['A carved door from a lost temple', 240], ['A set of silver cutlery for twelve', 210], ['A pouch of saffron', 35], ['A jar of blue pigment', 40]];
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  function gem() {
+    const [n, v] = pick(GEMS);
+    const [c, k] = pick(CUTS);
+    return { n: cap((c ? c + ' ' : '') + n), gp: tidy(v * k), t: 'Gem' };
+  }
+  function art() {
+    if (rnd() < 0.22) {
+      const [n, v] = pick(PLAIN);
+      return { n, gp: tidy(v * (0.8 + rnd() * 0.5)), t: 'Art object' };
+    }
+    const [m, k] = pick(STUFF);
+    const [o, v] = pick(THINGS);
+    return { n: cap(m + ' ' + o), d: pick(MARKS), gp: tidy(v * k * (0.8 + rnd() * 0.5)), t: 'Art object' };
+  }
+  // the one of many that comes closest to an amount
+  function near(make, gp, seen) {
+    let best = null;
+    for (let i = 0; i < 40; i++) {
+      const x = make();
+      if (seen && seen.has(x.n)) continue;
+      if (!best || Math.abs(Math.log(x.gp / gp)) < Math.abs(Math.log(best.gp / gp))) best = x;
+    }
+    if (best && seen) seen.add(best.n);
+    return best;
+  }
+  function valuables(gp, max) {
+    const out = [];
+    const seen = new Set();
+    let left = gp;
+    const n = Math.max(1, Math.min(max, int(1, Math.max(1, Math.round(max * 0.8)))));
+    for (let i = 0; i < n && left >= 5; i++) {
+      const aim = i === n - 1 ? left : left * (0.3 + rnd() * 0.4);
+      const x = near(rnd() < 0.55 ? gem : art, aim, seen);
+      if (!x || x.gp > left * 1.35) continue;
+      left -= x.gp;
+      // several small stones of one kind instead of one
+      if (x.t === 'Gem' && x.gp <= left / 2 && rnd() < 0.4) {
+        x.q = Math.min(6, 1 + int(1, Math.floor(left / x.gp)));
+        left -= x.gp * (x.q - 1);
+      }
+      out.push(x);
+    }
+    return { list: out, left: Math.max(0, left) };
+  }
+
+  /* -------------------------------------------------------------- coins */
+  function coins(gp, lvl) {
+    const cp = Math.max(1, Math.round(gp * 100));
+    const parts = lvl <= 4 ? [['cp', 1, 0.03], ['sp', 10, 0.2]] : lvl <= 10 ? [['sp', 10, 0.06], ['pp', 1000, 0.18]] : [['pp', 1000, 0.45]];
+    const c = { pp: 0, gp: 0, sp: 0, cp: 0 };
+    let rest = cp;
+    parts.forEach(([k, v, share]) => {
+      const n = Math.floor((cp * share * (0.6 + rnd() * 0.8)) / v);
+      c[k] += n;
+      rest -= n * v;
+    });
+    c.gp += Math.floor(rest / 100);
+    rest %= 100;
+    c.sp += Math.floor(rest / 10);
+    c.cp += rest % 10;
+    return c;
+  }
+
+  /* -------------------------------------------------------- magic items */
+  const RAR = ['common', 'uncommon', 'rare', 'very rare', 'legendary'];
+  const rarOf = (r) => RAR.indexOf(String(r || '').toLowerCase());
+  // how often each rarity turns up, by how far the heroes are
+  const ODDS = [[45, 50, 5, 0, 0], [20, 50, 28, 2, 0], [5, 25, 43, 25, 2], [0, 10, 35, 42, 13]];
+  const oddsAt = (lvl) => (lvl < 3 ? [50, 50, 0, 0, 0] : ODDS[tierOf(lvl)]);
+  const USEDUP = /^(potion|oil|philter|elixir|spell scroll|scroll|dust|bead of|ammunition|arrow of|.*feather token|restorative)/i;
+  const usedUp = (m) => USEDUP.test(m.n) || /^(potion|scroll|ammunition)$/i.test(m.k || '');
+  // left out of anything random: they curse their owner, end campaigns, or are one of a kind
+  const NEVER = /^(deck of many things|sphere of annihilation|bag of devouring|orb of dragonkind)$/i;
+  const okMagic = (m) => rarOf(m.r) >= 0 && !NEVER.test(m.n) && !/\bcursed?\b/i.test(m.d || '');
+  // a pool sorted by rarity; homebrew items join in with their own rarity
+  function pools(src) {
+    const once = [[], [], [], [], []];
+    const keep = [[], [], [], [], []];
+    listOf(src.magic).filter(okMagic).forEach((m) => (usedUp(m) ? once : keep)[rarOf(m.r)].push({ magic: m }));
+    listOf(src.hb).forEach((f) => rarOf(f.rarity) >= 0 && (USEDUP.test(f.name || '') || /potion|scroll|consumable/i.test(f.itype || '') ? once : keep)[rarOf(f.rarity)].push({ hb: f }));
+    return { once, keep };
+  }
+  function fromPool(pool, odds, top) {
+    const l = pool.map((p, i) => [i, p.length && i <= top ? odds[i] : 0]).filter((x) => x[1] > 0);
+    // nothing fits (a small homebrew-only pool): the lowest rarity there is
+    const i = l.length ? weighted(l) : pool.findIndex((p, k) => p.length && k <= top);
+    return i < 0 ? null : take(pool[i]);
+  }
+  const SCROLL = /^spell scroll \((cantrip|\d)/i;
+  // a scroll says which spell is on it
+  function withSpell(x, spells) {
+    const m = x && x.magic && SCROLL.exec(x.magic.n);
+    if (!m) return x;
+    const lvl = /cantrip/i.test(m[1]) ? 0 : Number(m[1]);
+    const l = listOf(spells).filter((s) => Number(s.lvl) === lvl);
+    return l.length ? Object.assign({}, x, { spell: pick(l) }) : x;
+  }
+
+  /* ----------------------------------------------------------- treasure */
+  // o: { level, size, coins, gems, gear, potions, magic (0 none, 1 some, 2 plenty) }
+  // src: { gear, magic, spells, hb }. Gives a list of { coins } | { val } | { gear, q } | { magic, spell } | { hb }
+  function treasure(o, src) {
+    o = o || {};
+    src = src || {};
+    const lvl = clampLvl(o.level);
+    const tier = tierOf(lvl);
+    const si = Math.max(0, SIZES.findIndex((x) => x[0] === (o.size || 'chest')));
+    const on = (k) => o[k] !== false && o[k] !== 0;
+    const total = chestGp(lvl) * SIZES[si][2] * (0.75 + rnd() * 0.5);
+    const out = [];
+    let money = total;
+    let goods = [];
+    if (on('gems')) {
+      const share = on('coins') ? (si < 2 ? 0.25 : 0.45) * (0.7 + rnd() * 0.6) : 1;
+      const v = valuables(total * share, [1, 2, 4, 6, 10][si]);
+      goods = v.list.map((x) => ({ val: x }));
+      money = total * (1 - share) + v.left;
+    }
+    if (on('coins') && money > 0) out.push({ coins: coins(money, lvl) });
+    out.push(...goods);
+    if (on('gear')) {
+      const most = Math.max(200, Math.min(7500, 100 * chestGp(lvl) * 0.5));
+      const l = listOf(src.gear).filter((g) => g.cp && g.cp <= most && !g.has && ['weapon', 'armor', 'gear', 'tool'].includes(g.k));
+      for (let n = [int(0, 1), int(0, 2), int(1, 2), int(1, 3), int(2, 4)][si]; n > 0 && l.length; n--) {
+        const g = take(l);
+        out.push({ gear: g, q: g.per ? undefined : g.cp <= 100 ? int(1, 3) : 1 });
+      }
+    }
+    const P = pools(src);
+    const some = (chance, extra) => (rnd() < chance ? 1 + (extra ? int(0, extra) : 0) : 0);
+    if (on('potions')) {
+      for (let n = [some(0.15), some(0.4), some(0.75, 1), int(1, 3), int(2, 5)][si]; n > 0; n--) {
+        const x = fromPool(P.once, oddsAt(lvl), 4);
+        if (x) out.push(withSpell(x, src.spells));
+      }
+    }
+    const mg = o.magic == null ? 1 : Number(o.magic);
+    if (mg > 0) {
+      const k = mg > 1 ? 2.2 : 1;
+      let n = [some(0.03 * k), some(0.1 * k), some((tier ? 0.35 : 0.22) * k), some(0.7 * k, 1), int(1, 2) + (tier > 1 ? 1 : 0)][si];
+      if (mg > 1) n += [0, 0, 1, 1, 2][si];
+      for (; n > 0; n--) {
+        const x = fromPool(P.keep, oddsAt(lvl), 4);
+        if (x) out.push(x);
+      }
+    }
+    // never an empty chest
+    if (!out.length) out.push(on('coins') ? { coins: coins(Math.max(1, total), lvl) } : { val: near(gem, Math.max(5, total)) });
+    return out;
+  }
+
+  /* -------------------------------------------------------------- shops */
+  const SHOPS = [['general', 'General store'], ['smith', 'Weapons'], ['armor', 'Armor'], ['potions', 'Potions'], ['books', 'Books and scrolls'], ['magic', 'Magic shop'], ['jewels', 'Jeweler'], ['stable', 'Stable'], ['tavern', 'Tavern']];
+  const HOW = [['few', 'A little', 8], ['some', 'Normal', 15], ['lots', 'Packed', 28]];
+  // food, drink and beds: the free rules' prices, and a few dishes of our own (in copper)
+  const MENU = [['Ale, mug', 4], ['Ale, gallon', 20], ['Common wine, pitcher', 20], ['Fine wine, bottle', 1000], ['Loaf of bread', 2], ['Hunk of cheese', 10], ['Chunk of meat', 30], ['Feast for one', 1000], ['Simple meals for a day', 30], ['Good meals for a day', 50], ['Bed in the common room, one night', 10], ['Room, one night', 50], ['Comfortable room, one night', 80], ['Best room, one night', 200], ['Mushroom stew', 6], ['Honey cake', 5], ['Roast chicken', 25], ['Spiced cider, mug', 6], ['Dwarven stout, mug', 12], ['Elven berry wine, glass', 60], ['Hot bath', 15], ['Pickled eggs', 3], ['Fish pie', 14], ['Mystery soup', 2], ['Stabling for a horse, one night', 50]];
+  const PRICE = [[60, 130], [250, 650], [2500, 6500], [18000, 45000], [90000, 200000]]; // gold for a magic item, by rarity; things used up cost half
+  function magicPrice(rarity, once) {
+    const [a, b] = PRICE[Math.max(0, rarOf(rarity))];
+    return Math.round(tidy((a + rnd() * (b - a)) * (once ? 0.5 : 1)) * 100);
+  }
+  // o: { kind, how, top (best rarity for sale, -1 none) }; gives the same picks with cp (price) and q (null: as many as you like)
+  function stock(o, src) {
+    o = o || {};
+    src = src || {};
+    const kind = o.kind || 'general';
+    const n = (HOW.find((x) => x[0] === (o.how || 'some')) || HOW[1])[2];
+    const top = o.top == null ? 1 : Math.min(4, Number(o.top));
+    const gear = listOf(src.gear).filter((g) => g.cp);
+    const line = (g) => ({ gear: g, cp: g.cp, q: g.cp <= 500 ? null : g.cp <= 10000 ? int(1, 4) : 1 });
+    const many = (l, m) => {
+      const pool = l.slice();
+      const out = [];
+      while (out.length < m && pool.length) out.push(take(pool));
+      return out;
+    };
+    const P = pools(src);
+    const odds = [40, 35, 17, 6, 2];
+    const magic = (pool, m, once, test) => {
+      const p = pool.map((l) => l.filter((x) => !test || test(x)));
+      const out = [];
+      for (let i = 0; i < m; i++) {
+        const x = top >= 0 ? fromPool(p, odds, top) : null;
+        if (!x) break;
+        const r = x.magic ? x.magic.r : x.hb.rarity;
+        out.push(Object.assign(withSpell(x, src.spells), { cp: (x.hb && Number(x.hb.cp)) || magicPrice(r, once), q: once && rarOf(r) < 2 ? int(1, 4) : 1 }));
+      }
+      return out;
+    };
+    const isK = (re) => (x) => re.test(x.magic ? x.magic.k + ' ' + x.magic.n : (x.hb.itype || '') + ' ' + (x.hb.name || ''));
+    const mundane = listOf(src.hb).filter((f) => !f.rarity || f.rarity === 'mundane').map((f) => ({ hb: f, cp: Number(f.cp) || 100, q: null }));
+    const by = (test) => gear.filter(test);
+    const named = (re) => by((g) => re.test(g.n));
+    switch (kind) {
+      case 'smith': return many(by((g) => g.k === 'weapon' || g.sub === 'Ammunition'), n).map(line).concat(magic(P.keep, Math.round(n / 8), false, isK(/^weapon/i)), magic(P.once, Math.round(n / 14), true, isK(/^ammunition/i)));
+      case 'armor': return many(by((g) => g.k === 'armor'), Math.max(6, Math.round(n * 0.7))).map(line).concat(magic(P.keep, Math.round(n / 6), false, isK(/^armor|shield/i)));
+      case 'potions': return many(named(/healer|herbalism|antitoxin|acid|alchemist|vial|flask|poison|soap|perfume|oil/i), Math.round(n / 3)).map(line).concat(magic(P.once, Math.round(n * 0.7), true, isK(/^potion|oil of|philter|dust of|elixir/i)));
+      case 'books': return many(named(/book|ink|paper|parchment|quill|pen\b|case, map|sealing|spyglass|magnifying|abacus|chalk|candle/i), Math.round(n / 3)).map(line).concat(magic(P.once, Math.round(n * 0.6), true, isK(/^scroll|scroll/i)), magic(P.keep, Math.round(n / 14), false, isK(/tome|manual|book/i)));
+      case 'magic': return magic(P.once, Math.round(n * 0.4), true).concat(magic(P.keep, Math.round(n * 0.6), false));
+      case 'jewels': {
+        const seen = new Set();
+        return Array.from({ length: n }, () => {
+          const x = near(rnd() < 0.6 ? gem : art, [15, 40, 90, 250, 700][int(0, 4)], seen);
+          return x ? { val: x, cp: Math.round(x.gp * 110), q: x.t === 'Gem' && x.gp < 200 ? int(1, 5) : 1 } : null;
+        }).filter(Boolean);
+      }
+      case 'stable': return many(by((g) => g.k === 'mount' && !/waterborne/i.test(g.sub || '') && !/^barding/i.test(g.n)), n).map(line).concat(many(by((g) => /^barding/i.test(g.n)), Math.round(n / 6)).map(line));
+      case 'tavern': return many(MENU, Math.min(MENU.length, n)).map(([name, cp]) => ({ own: name, cp, q: null })).sort((a, b) => a.cp - b.cp);
+      default: return many(by((g) => (g.k === 'gear' && !/foci|symbols/i.test(g.sub || '')) || (g.k === 'tool' && g.cp <= 2500)), n).map(line).concat(many(mundane, 3), magic(P.once, Math.round(n / 12), true, isK(/^potion of healing|healing/i)));
+    }
+  }
+
+  /* -------------------------------------------------------------- names */
+  const ADJ = ['Copper', 'Crooked', 'Laughing', 'Silver', 'Sleepy', 'Golden', 'Rusty', 'Wandering', 'Lucky', 'Old', 'Merry', 'Hidden', 'Black', 'Red', 'Dancing', 'Honest', 'Thirsty', 'Moonlit', 'Broken', 'Seventh'];
+  const NOUN = { general: ['Lantern', 'Barrel', 'Wagon', 'Backpack', 'Rope'], smith: ['Hammer', 'Blade', 'Anvil', 'Axe', 'Spear'], armor: ['Shield', 'Helm', 'Gauntlet', 'Buckler'], potions: ['Kettle', 'Bottle', 'Cauldron', 'Newt', 'Mushroom'], books: ['Quill', 'Candle', 'Owl', 'Scroll', 'Inkpot'], magic: ['Wand', 'Star', 'Raven', 'Crystal', 'Hat'], jewels: ['Magpie', 'Ring', 'Pearl', 'Crown'], stable: ['Mule', 'Horseshoe', 'Pony', 'Saddle'], tavern: ['Dragon', 'Goose', 'Goblin', 'Unicorn', 'Boar', 'Mermaid', 'Giant'] };
+  const HOLD = ['Iron-bound chest', 'Dusty strongbox', 'Hollow log', 'Cracked urn', 'Hidden wall safe', 'Old sea chest', 'Moss-covered coffer', 'Leather satchel', 'Loose floorboard', 'Stone coffer'];
+  const shopName = (kind) => `The ${pick(ADJ)} ${pick(NOUN[kind] || NOUN.general)}`;
+  const chestName = (size) => (size === 'pocket' ? 'Pockets and pouches' : size === 'hoard' ? pick(['The hoard', 'A dragon-sized pile', 'The treasure room']) : pick(HOLD));
+
+  return { SIZES, SHOPS, HOW, RAR, treasure, stock, shopName, chestName, chestGp, coins, gem, art, usedUp, magicPrice, tierOf, _setRng: (f) => (rng = f) };
+})();
+if (typeof module !== 'undefined') module.exports = Loot;
+
 /* ---- table.js ---- */
 /* ===================================================================
    table.js — everything around the map: the journal, macros, cards and
@@ -19925,6 +20999,7 @@ const Table = (() => {
   const tagsOf = (s) => [...new Set(String(s || '').split(',').map((x) => x.trim().slice(0, 30)).filter(Boolean))].slice(0, 20);
   const pic = (ref) => {
     if (!ref || !ref.mapId) return null;
+    if (Pics.is(ref.mapId)) return Pics.url(ref.mapId);
     const m = S.maps.get(ref.mapId);
     if (!m) Store.fetchMap(ref);
     return m && m.status === 'ready' ? m.url : null;
@@ -19957,16 +21032,37 @@ const Table = (() => {
     const f = await K.pickFile('image/*');
     return f ? addFile(f, 'img') : null;
   }
-  // a picture for a page or card: from this device, or one already in the library
-  function choosePicture(done) {
-    const st = { q: '' };
-    Sheet.open({
+  // a picture for a page, card or token: ready-made, from this device, or one already in the library.
+  // o: tab ('ic' creatures | 'art' things), group (the shelf to open at), ready (only the ready-made ones)
+  function choosePicture(done, o) {
+    const opt = o || {};
+    const st = Pics.shelfState(opt.tab, opt.group);
+    const lib = !opt.ready && S.files.size > 0;
+    ['pictures', 'scenery'].forEach((f) => Pics.need(f, true));
+    const cur = Sheet.open({
       title: 'Choose a picture',
       wide: true,
       live: ['files', 'maps'],
-      render: () => html`<div class="btn-row"><button type="button" class="btn btn-primary" data-act="up">${icon('upload')} From this device</button><button type="button" class="btn btn-ghost" data-act="none">No picture</button></div>
-        ${S.files.size ? html`<input type="search" id="cpQ" value="${st.q}" placeholder="Search the art library" aria-label="Search the art library"><div class="pic-grid">${fileList('img', st.q).slice(0, 80).map((f) => html`<button type="button" class="pic" data-act="pick" data-id="${f.id}">${picImg(f)}<span>${f.name}</span></button>`)}</div>` : ''}`,
-      act(a, b) {
+      render: () => {
+        const q = st.q.trim();
+        const files = lib && (q || st.tab === 'lib') ? fileList('img', st.q).slice(0, 80) : [];
+        return html`${opt.ready ? '' : html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="up">${icon('upload')} From this device</button><button type="button" class="btn btn-ghost btn-sm" data-act="none">No picture</button></div>`}
+          <input type="search" id="cpQ" value="${st.q}" placeholder="Search: wolf, wizard, chest…" aria-label="Search the pictures" autocomplete="off">
+          ${q ? '' : html`<div class="seg full">${[['ic', 'Creatures'], ['art', 'Things'], ...(lib ? [['lib', 'Art library']] : [])].map(([k, l]) => html`<button type="button" data-act="tab" data-v="${k}" aria-pressed="${st.tab === k}">${l}</button>`)}</div>`}
+          ${files.length ? html`<div class="pic-grid">${files.map((f) => html`<button type="button" class="pic" data-act="pick" data-id="${f.id}">${picImg(f)}<span>${f.name}</span></button>`)}</div>` : ''}
+          ${q || st.tab !== 'lib' ? Pics.shelf(st) : ''}`;
+      },
+      act(a, b, e, draw) {
+        const id = Pics.shelfAct(a, b, st, draw);
+        if (typeof id === 'string') {
+          Sheet.close(true);
+          return done(Pics.ref(id));
+        }
+        if (id) return;
+        if (a === 'tab') {
+          st.tab = b.dataset.v;
+          return draw();
+        }
         if (a === 'none') {
           Sheet.close(true);
           return done(null);
@@ -19986,7 +21082,10 @@ const Table = (() => {
         }
       },
     });
+    cur.unsubs.push(Store.on('pics', cur.draw)); // also while the search box has the cursor
   }
+  // only a ready-made one, for a portrait or a monster: gives its name ("pic:wizard")
+  const readyPicture = (o, done) => choosePicture((r) => r && done(r.mapId), Object.assign({ tab: 'ic', ready: 1 }, o));
 
   /* ========================================================== journal */
   const J = { q: '', arch: false, as: '', open: LS.get('tt.jopen', {}) };
@@ -20802,16 +21901,25 @@ const Table = (() => {
     }
     return c;
   }
+  // the price of one: what the shop says, else the rules' (arrows and the like are listed by the bundle)
   const itemCp = (it) => {
     if (it.cp != null) return Number(it.cp) || 0;
     const o = Hero.itemInfo(it);
-    return Number(o.cp) || 0;
+    const cp = Number(o.cp) || 0;
+    return o.g && o.g.per && !it.m && !o.f ? Math.round(cp / o.g.per) : cp;
   };
+  // coins lying in a treasure: one entry, taken as a whole
+  const coinList = (c) => Hero.COINS.filter(([k]) => Hero.cleanQty((c || {})[k]) > 0);
+  const coinText = (c) => coinList(c).map(([k]) => Hero.cleanQty(c[k]).toLocaleString('en-US') + ' ' + k).join(' ') || 'no coins';
+  const coinsItem = (c) => ({ id: Store.uid('v'), n: 'Coins', q: 1, note: '', coins: Object.fromEntries(coinList(c).map(([k]) => [k, Hero.cleanQty(c[k])])) });
+  const addCoins = (a, b) => Object.fromEntries(Hero.COINS.map(([k]) => [k, Hero.cleanQty((a || {})[k]) + Hero.cleanQty((b || {})[k])]));
+  // gems and art keep their full worth when sold (a shop that buys nothing still buys nothing)
+  const rateFor = (it, rate) => (it.worth && rate ? 100 : rate);
   function shops() {
     const list = [...S.shops.values()].filter((x) => S.dm || vis(x)).sort(byName('name'));
-    return html`${S.dm ? html`<div class="btn-row"><button type="button" class="btn btn-primary btn-sm" data-act="sh-new" data-v="shop">${icon('plus')} New shop</button><button type="button" class="btn btn-sm" data-act="sh-new" data-v="chest">${icon('chest')} New treasure</button></div>` : ''}
+    return html`${S.dm ? html`<div class="btn-row"><button type="button" class="btn btn-primary btn-sm" data-act="sh-rnd" data-v="chest">${icon('d20')} Random treasure</button><button type="button" class="btn btn-primary btn-sm" data-act="sh-rnd" data-v="shop">${icon('d20')} Random shop</button><button type="button" class="btn btn-sm" data-act="sh-new" data-v="shop">${icon('plus')} Empty shop</button><button type="button" class="btn btn-sm" data-act="sh-new" data-v="chest">${icon('chest')} Empty treasure</button></div>` : ''}
       ${list.length ? html`<div class="list">${list.map((x) => html`<div class="row"><button type="button" class="main bare" data-act="sh-open" data-id="${x.id}"><span class="title">${x.name || 'Shop'}</span><span class="sub">${x.chest ? 'Treasure' : 'Shop'} · ${plural(listOf(x.items).length, 'item')}${x.open ? '' : ' · closed'}</span></button>${S.dm ? visChip('shops', x) : ''}</div>`)}</div>`
-        : html`<div class="empty"><h3>No shops yet</h3><p class="hint">${S.dm ? 'Stock a shop and players buy from it with their hero’s coins, or fill a treasure for them to share out.' : 'When the DM opens a shop, you can buy from it here.'}</p></div>`}`;
+        : html`<div class="empty"><h3>No shops yet</h3><p class="hint">${S.dm ? 'Tap Random treasure for a filled chest, or Random shop for a stocked store. Or start empty and add things yourself.' : 'When the DM opens a shop, you can buy from it here.'}</p></div>`}`;
   }
   function openShop(id) {
     const st = { sell: false, edit: false };
@@ -20830,14 +21938,16 @@ const Table = (() => {
         return html`${x.note ? html`<div class="prose md">${K.md(x.note)}</div>` : ''}
           ${h ? html`<p class="hint">${x.chest ? 'Taking for' : 'Buying for'} <b>${h.name}</b>${x.chest ? '' : ` · ${purseText(purse)} in their purse`}</p>` : html`<p class="hint">Make or choose your hero to take things from here.</p>`}
           <div class="list">${items.length ? items.map((it, i) => {
-            const cp = itemCp(it);
+            const cp = it.coins ? 0 : itemCp(it);
             const n = it.q == null ? null : Hero.cleanQty(it.q);
-            return html`<div class="row inv-row"><span class="main"><button type="button" class="linkish" data-act="look" data-i="${i}">${it.n}</button><span class="sub" style="display:block">${[x.chest ? '' : cp ? Hero.priceText(cp) : 'no price', n == null ? '' : n ? n + ' left' : 'sold out'].filter(Boolean).join(' · ')}</span></span>
-              ${S.dm && st.edit ? html`<input type="number" data-pr="${i}" id="pr${i}" min="0" step="0.01" value="${cp / 100}" aria-label="Price in gold" style="width:90px"><input type="number" data-qn="${i}" id="qn${i}" min="0" value="${n == null ? '' : n}" placeholder="∞" aria-label="How many" style="width:70px"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="rm" data-i="${i}" aria-label="Remove ${it.n}">${icon('trash')}</button>`
-                : html`<button type="button" class="btn btn-sm ${x.chest ? '' : 'btn-primary'}" data-act="buy" data-i="${i}" ${may && n !== 0 && (x.chest || cp <= purse) ? '' : 'disabled'}>${x.chest ? 'Take' : 'Buy'}</button>${x.chest && !S.readOnly && (S.dm || x.open) ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="party" data-i="${i}" ${n === 0 ? 'disabled' : ''}>To the party</button>` : ''}`}</div>`;
+            const per = Number(it.per) > 1 ? ' × ' + it.per : '';
+            const worth = x.chest && it.worth ? 'worth ' + Hero.priceText(it.worth) + (n > 1 ? ' each' : '') : '';
+            return html`<div class="row inv-row"><span class="main">${it.coins ? html`<span class="title coin-line">${icon('chest')} ${coinText(it.coins)}</span>` : html`<button type="button" class="linkish" data-act="look" data-i="${i}">${it.n}${per}</button>`}<span class="sub" style="display:block">${it.coins ? 'Coins' : [x.chest ? worth : cp ? Hero.priceText(cp) : 'no price', n == null ? '' : n ? n + ' left' : 'sold out', x.chest || it.worth ? it.note : ''].filter(Boolean).join(' · ')}</span></span>
+              ${S.dm && st.edit ? html`${it.coins ? '' : html`<input type="number" data-pr="${i}" id="pr${i}" min="0" step="0.01" value="${cp / 100}" aria-label="Price in gold" style="width:90px"><input type="number" data-qn="${i}" id="qn${i}" min="0" value="${n == null ? '' : n}" placeholder="∞" aria-label="How many" style="width:70px">`}<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="rm" data-i="${i}" aria-label="Remove ${it.n}">${icon('trash')}</button>`
+                : html`<button type="button" class="btn btn-sm ${x.chest ? '' : 'btn-primary'}" data-act="buy" data-i="${i}" ${may && n !== 0 && (x.chest || cp <= purse) ? '' : 'disabled'}>${x.chest ? 'Take' : 'Buy'}</button>${x.chest && !S.readOnly && (S.dm || x.open) ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="party" data-i="${i}" ${n === 0 ? 'disabled' : ''}>To the party</button>` : ''}${x.chest && it.coins && S.dm ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="split" data-i="${i}">Split</button>` : ''}`}</div>`;
           }) : html`<p class="hint">Nothing here yet.</p>`}</div>
-          ${h && !x.chest && rate ? html`<details class="fold" data-fold="sh-sell"><summary>Sell something (${rate}% of its price)</summary><div class="fold-in"><div class="list">${listOf(h.inv).filter((it) => itemCp(it) && Hero.cleanQty(it.q) > 0).map((it) => html`<div class="row"><span class="main"><span class="title">${it.n}</span><span class="sub">${Hero.cleanQty(it.q)} · ${Hero.priceText(Math.floor((itemCp(it) * rate) / 100)) || 'nothing'} each</span></span><button type="button" class="btn btn-sm" data-act="sell" data-id="${it.id}" ${may ? '' : 'disabled'}>Sell one</button></div>`)}</div></div></details>` : ''}
-          ${S.dm ? html`<div class="card"><div class="card-title"><h3>For the DM</h3></div><div class="btn-row"><button type="button" class="btn btn-sm btn-primary" data-act="add">${icon('plus')} Add items</button>${x.chest ? '' : html`<button type="button" class="btn btn-sm" data-act="stock">Stock it for me</button>`}<button type="button" class="btn btn-sm" data-act="edit" aria-pressed="${st.edit}">${st.edit ? 'Done' : 'Prices and numbers'}</button><button type="button" class="chip" data-act="open" aria-pressed="${!!x.open}">${x.open ? 'Open' : 'Closed'}</button><button type="button" class="chip" data-act="vis" aria-pressed="${vis(x)}">${vis(x) ? 'Players see it' : 'Hidden'}</button></div>
+          ${h && !x.chest && rate ? html`<details class="fold" data-fold="sh-sell"><summary>Sell something (${rate}% of its price)</summary><div class="fold-in"><div class="list">${listOf(h.inv).filter((it) => itemCp(it) && Hero.cleanQty(it.q) > 0).map((it) => html`<div class="row"><span class="main"><span class="title">${it.n}</span><span class="sub">${Hero.cleanQty(it.q)} · ${Hero.priceText(Math.floor((itemCp(it) * rateFor(it, rate)) / 100)) || 'nothing'} each</span></span><button type="button" class="btn btn-sm" data-act="sell" data-id="${it.id}" ${may ? '' : 'disabled'}>Sell one</button></div>`)}</div><p class="hint">Gems and art objects sell for their full worth.</p></div></details>` : ''}
+          ${S.dm ? html`<div class="card"><div class="card-title"><h3>For the DM</h3></div><div class="btn-row"><button type="button" class="btn btn-sm btn-primary" data-act="add">${icon('plus')} Add items</button>${x.chest ? html`<button type="button" class="btn btn-sm" data-act="fill">${icon('d20')} Fill it for me</button><button type="button" class="btn btn-sm" data-act="coins">Add coins</button>` : html`<button type="button" class="btn btn-sm" data-act="stock">${icon('d20')} Stock it for me</button>`}<button type="button" class="btn btn-sm" data-act="edit" aria-pressed="${st.edit}">${st.edit ? 'Done' : 'Prices and numbers'}</button><button type="button" class="chip" data-act="open" aria-pressed="${!!x.open}">${x.open ? 'Open' : 'Closed'}</button><button type="button" class="chip" data-act="vis" aria-pressed="${vis(x)}">${vis(x) ? 'Players see it' : 'Hidden'}</button></div>
             <div class="grid2"><label class="field"><span>Name</span><input type="text" id="shName" maxlength="60" value="${x.name || ''}"></label>${x.chest ? '' : html`<label class="field"><span>Buys at (% of price)</span><input type="number" id="shSell" min="0" max="100" value="${rate}"></label>`}</div>
             <label class="field"><span>What players read</span><textarea id="shNote" rows="2" maxlength="2000">${x.note || ''}</textarea></label>
             <div class="btn-row"><button type="button" class="btn btn-sm btn-ghost" data-act="chat">Tell the table</button><button type="button" class="btn btn-sm btn-danger" data-act="del">${icon('trash')} Delete</button></div></div>` : ''}`;
@@ -20859,24 +21969,43 @@ const Table = (() => {
             if (y.q != null) y.q = Hero.cleanQty(y.q) - 1;
             return { items: x.chest && y.q === 0 ? l.filter((z) => z !== y) : l };
           });
-          if (ok === false) toast(`${it.n} is gone already.`, 'warn');
+          if (ok === false) toast(it.coins ? 'Those coins are gone already.' : `${it.n} is gone already.`, 'warn');
           return ok;
         };
         const forHero = () => {
-          const n = Object.assign({}, it, { id: Store.uid('v'), q: 1, note: it.note || '' });
+          const n = Object.assign({}, it, { id: Store.uid('v'), q: Math.max(1, Hero.cleanQty(it.per) || 1), note: it.note || '' });
           delete n.cp;
+          delete n.per;
           return n;
         };
         const h = K.myHero();
         if (a === 'look' && it) return Hero.openItem(() => it, {});
+        if (a === 'split' && it && it.coins && S.dm) return splitCoins(it.coins, less, () => openShop(id));
         if (a === 'party' && it) {
           return less().then((ok) => {
             if (!ok) return;
+            if (it.coins) {
+              const c = it.coins;
+              // the party's purse is everyone's: count on top of its newest state
+              if (S.game.coins) A.swap('game', 'state', (now) => ({ coins: addCoins(now.coins, c) }));
+              else A.setGame({ coins: addCoins(null, c) });
+              if (window.Sound) Sound.blip('coin');
+              return say(`${coinText(c)} go to the party.`);
+            }
             A.partyAdd(Object.assign(forHero(), { by: S.me.pk }));
             toast(`${it.n} goes to the party.`);
           });
         }
         if (a === 'buy' && it && h) {
+          if (it.coins) {
+            return less().then((ok) => {
+              const cur = ok && S.chars.get(h.id);
+              if (!cur) return;
+              A.patchChar(h.id, { coins: addCoins(cur.coins, it.coins) });
+              if (window.Sound) Sound.blip('coin');
+              say(`${h.name} takes ${coinText(it.coins)}.`);
+            });
+          }
           const cp = x.chest ? 0 : itemCp(it);
           if (!pay(h.coins, cp)) return toast('Not enough coins.', 'warn');
           return less().then((ok) => {
@@ -20884,14 +22013,14 @@ const Table = (() => {
             if (!c) return;
             Hero.addToHero(h.id, [forHero()], cp ? { coins: c } : null);
             if (window.Sound) Sound.blip('coin');
-            say(`${h.name} ${x.chest ? 'takes' : 'buys'} ${it.n}${cp ? ' for ' + Hero.priceText(cp) : ''}.`);
+            say(`${h.name} ${x.chest ? 'takes' : 'buys'} ${it.n}${Number(it.per) > 1 ? ' × ' + it.per : ''}${cp ? ' for ' + Hero.priceText(cp) : ''}.`);
           });
         }
         if (a === 'sell' && h) {
           const inv = Store.clone(listOf(h.inv));
           const s = inv.find((y) => y.id === b.dataset.id);
           if (!s) return;
-          const cp = Math.floor((itemCp(s) * (x.sell == null ? 50 : Number(x.sell) || 0)) / 100);
+          const cp = Math.floor((itemCp(s) * rateFor(s, x.sell == null ? 50 : Number(x.sell) || 0)) / 100);
           const coins = Object.assign({}, h.coins);
           let rest = cp;
           [['gp', 100], ['sp', 10], ['cp', 1]].forEach(([k, v]) => {
@@ -20915,6 +22044,12 @@ const Table = (() => {
           add.q = x.chest ? Hero.cleanQty(n.q) || 1 : null;
           A.patch('shops', id, { items: listOf(cur.items).concat([add]) });
           toast(`${n.n} added.`);
+        });
+        if (a === 'fill') return treasureSheet(id);
+        if (a === 'coins') return coinsSheet((c) => {
+          const cur = S.shops.get(id);
+          if (cur) A.patch('shops', id, { items: [coinsItem(c)].concat(listOf(cur.items)) });
+          openShop(id);
         });
         if (a === 'stock') return stockSheet(id);
         if (a === 'edit') {
@@ -20945,27 +22080,160 @@ const Table = (() => {
       },
     });
   }
+  function coinsSheet(done) {
+    const st = {};
+    Sheet.open({
+      title: 'Add coins',
+      render: () => html`<div class="coins">${Hero.COINS.map(([k, n]) => html`<label class="coin"><span>${k}</span><input type="number" id="ac-${k}" data-k="${k}" min="0" max="9999" inputmode="numeric" value="${st[k] || ''}" placeholder="0" aria-label="${n} pieces"></label>`)}</div><div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go">Put them in</button></div>`,
+      input: (t) => t.dataset.k && (st[t.dataset.k] = Hero.cleanQty(t.value)),
+      act() {
+        if (!coinList(st).length) return toast('Type how many coins first.', 'warn');
+        Sheet.close(true);
+        done(st);
+      },
+    });
+  }
+  // the same number of coins for everyone; what can't be divided goes to the party's purse
+  function splitCoins(c, less, after) {
+    const heroes = [...S.chars.values()].sort(byName('name'));
+    const on = new Set(heroes.filter((h) => h.owner && K.tokenForChar(h.id)).map((h) => h.id));
+    if (!on.size) heroes.forEach((h) => h.owner && on.add(h.id));
+    const share = () => Object.fromEntries(coinList(c).map(([k]) => [k, Math.floor(Hero.cleanQty(c[k]) / Math.max(1, on.size))]));
+    Sheet.open({
+      title: 'Split the coins',
+      live: ['chars'],
+      render: () => html`<p class="prose" style="margin:0"><b>${coinText(c)}</b></p><div class="chips">${heroes.map((h) => html`<button type="button" class="chip" data-act="who" data-id="${h.id}" aria-pressed="${on.has(h.id)}">${h.name || 'Hero'}</button>`)}</div>
+        <p class="hint">${on.size ? `${coinText(share())} each. What’s left over goes to the party.` : 'Choose who gets a share.'}</p><div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go" ${on.size ? '' : 'disabled'}>Share them out</button></div>`,
+      act(a, b, e, draw) {
+        if (a === 'who') {
+          on.has(b.dataset.id) ? on.delete(b.dataset.id) : on.add(b.dataset.id);
+          return draw();
+        }
+        const each = share();
+        const who = [...on].filter((id) => S.chars.has(id));
+        after();
+        less().then((ok) => {
+          if (!ok || !who.length) return;
+          const left = {};
+          coinList(c).forEach(([k]) => (left[k] = Hero.cleanQty(c[k]) - each[k] * who.length));
+          who.forEach((id) => A.patchChar(id, { coins: addCoins(S.chars.get(id).coins, each) }));
+          if (coinList(left).length) A.setGame({ coins: addCoins(S.game.coins, left) });
+          if (window.Sound) Sound.blip('coin');
+          say(`${who.map((id) => S.chars.get(id).name || 'Hero').join(', ')} get ${coinText(each)} each.${coinList(left).length ? ` The party keeps ${coinText(left)}.` : ''}`);
+        });
+      },
+    });
+  }
+
+  /* ---- random treasure and stock: loot.js picks, this turns the picks into things */
+  const lootReady = () => Promise.all(['rules', 'gear', 'compendium', 'spells'].map((n) => Store.loadData(n)));
+  const lootHb = () => [...S.hb.values()].filter((f) => f.kind === 'item' && !f.vis && Store.hbIn(f, S.camp)); // a private book's items stay out: players couldn't read them
+  const lootSrc = (hb) => ({ gear: D.gear.gear, magic: D.compendium.magic, spells: D.spells, hb: hb ? lootHb() : [] });
+  const partyLevel = () => {
+    const all = [...S.chars.values()];
+    const l = (all.some((c) => c.owner) ? all.filter((c) => c.owner) : all).map((c) => Math.max(1, Math.min(20, Number(c.level) || 1)));
+    return l.length ? Math.round(l.reduce((a, x) => a + x, 0) / l.length) : 1;
+  };
+  function lootItems(picks) {
+    return picks.map((p) => {
+      if (p.coins) return coinsItem(p.coins);
+      let it;
+      if (p.val) it = Object.assign(Hero.newItem({ name: p.val.n }, p.val.q, p.val.d || p.val.t), { worth: Math.round(p.val.gp * 100) });
+      else if (p.own) it = Hero.newItem({ name: p.own });
+      else if (p.hb) it = Hero.newItem({ hb: p.hb });
+      else if (p.magic) {
+        const bases = Hero.basesFor(p.magic);
+        it = Hero.newItem({ magic: p.magic, base: bases.length ? bases[Core.rollDie(bases.length) - 1] : '' });
+        if (p.spell) Object.assign(it, { n: cut(`Scroll of ${p.spell.n}`, 60), note: `${Number(p.spell.lvl) ? K.ord(Number(p.spell.lvl)) + '-level spell' : 'Cantrip'}: ${p.spell.n}` });
+      } else it = Hero.newItem({ gear: p.gear }, p.q);
+      if (p.cp != null) {
+        it.cp = p.cp;
+        it.q = p.q == null ? null : p.q;
+        if (p.gear && p.gear.per) it.per = p.gear.per;
+      }
+      return it;
+    });
+  }
+  const LOOT = { size: 'chest', coins: 1, gems: 1, gear: 1, potions: 1, magic: 1, hb: 1 };
+  const lootOpts = () => Object.assign({}, LOOT, LS.get('tt.loot', {}));
+  const loadFail = () => toast('The item lists didn’t load. Check your connection and try again.', 'warn');
+  // a filled chest in one tap; the same choices as last time
+  function randomTreasure() {
+    return lootReady().then(() => {
+      const o = Object.assign(lootOpts(), { level: partyLevel() });
+      const id = A.put('shops', null, { name: Loot.chestName(o.size), items: lootItems(Loot.treasure(o, lootSrc(o.hb))), chest: 1, rnd: 1, vis: 'dm', open: 1, note: '' });
+      openShopSoon(id);
+    }).catch(loadFail);
+  }
+  function treasureSheet(id) {
+    const x0 = S.shops.get(id) || {};
+    const st = Object.assign(lootOpts(), { level: partyLevel(), clear: x0.rnd || !listOf(x0.items).length ? 1 : 0 });
+    lootReady().catch(loadFail);
+    Sheet.open({
+      title: 'Fill it for me',
+      live: ['data'],
+      render: () => html`<div class="field"><span>How much</span><div class="chips">${Loot.SIZES.map(([k, l]) => html`<button type="button" class="chip" data-act="size" data-k="${k}" aria-pressed="${st.size === k}">${l}</button>`)}</div></div>
+        <label class="field"><span>Heroes’ level</span><input type="number" id="ltLvl" min="1" max="20" value="${st.level}"></label>
+        <div class="field"><span>What’s in it</span><div class="chips">${[['coins', 'Coins'], ['gems', 'Gems and art'], ['gear', 'Useful things'], ['potions', 'Potions and scrolls'], ['hb', 'Our homebrew items']].map(([k, l]) => html`<button type="button" class="chip" data-act="on" data-k="${k}" aria-pressed="${!!st[k]}">${l}</button>`)}</div></div>
+        <div class="field"><span>Magic items</span><div class="seg">${[[0, 'None'], [1, 'Sometimes'], [2, 'Plenty']].map(([k, l]) => html`<button type="button" data-act="mg" data-k="${k}" aria-pressed="${Number(st.magic) === k}">${l}</button>`)}</div></div>
+        <button type="button" class="chip" data-act="on" data-k="clear" aria-pressed="${!!st.clear}">Empty it first</button>
+        <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go" ${D.gear && D.compendium && D.spells && D.rules ? '' : 'disabled'}>${icon('d20')} Fill it</button></div>`,
+      act(a, b, e, redraw) {
+        if (a === 'size') st.size = b.dataset.k;
+        if (a === 'on') st[b.dataset.k] = st[b.dataset.k] ? 0 : 1;
+        if (a === 'mg') st.magic = Number(b.dataset.k);
+        if (a !== 'go') return redraw();
+        const x = S.shops.get(id);
+        if (!x) return;
+        const { size, coins, gems, gear, potions, magic, hb } = st;
+        LS.set('tt.loot', { size, coins, gems, gear, potions, magic, hb });
+        const add = lootItems(Loot.treasure(st, lootSrc(hb)));
+        A.patch('shops', id, { items: (st.clear ? [] : listOf(x.items)).concat(add), rnd: st.clear ? 1 : x.rnd || 0 });
+        openShop(id);
+      },
+      input: (t) => t.id === 'ltLvl' && (st.level = Math.max(1, Math.min(20, Math.round(Number(t.value) || 1)))),
+    });
+  }
+  // stock for a shop: a random choice for its trade, or the rules' whole price lists. No id: a new shop.
   function stockSheet(id) {
     const sets = [['weapon', 'Weapons'], ['armor', 'Armor and shields'], ['gear', 'Adventuring gear'], ['tool', 'Tools'], ['mount', 'Mounts and vehicles']];
-    const st = { on: new Set(['gear']), max: '' };
-    Store.loadData('gear').catch(() => {});
+    const lvl = partyLevel();
+    const st = { all: false, kind: 'general', how: 'some', top: lvl < 5 ? 1 : lvl < 11 ? 2 : 3, hb: 1, clear: 0, on: new Set(['gear']), max: '' };
+    lootReady().catch(loadFail);
     Sheet.open({
-      title: 'Stock the shop',
+      title: id ? 'Stock the shop' : 'Random shop',
       live: ['data'],
-      render: () => html`<div class="chips">${sets.map(([k, l]) => html`<button type="button" class="chip" data-act="k" data-k="${k}" aria-pressed="${st.on.has(k)}">${l}</button>`)}</div><label class="field"><span>Nothing dearer than (gold, empty for no limit)</span><input type="number" id="stMax" min="0" value="${st.max}"></label><p class="hint">Everything from the free rules’ price lists, at the listed price. Add homebrew and magic items by hand.</p><div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go" ${D.gear ? '' : 'disabled'}>Add them</button></div>`,
+      render: () => html`${id ? html`<div class="seg full"><button type="button" data-act="mode" data-k="" aria-pressed="${!st.all}">Random</button><button type="button" data-act="mode" data-k="1" aria-pressed="${st.all}">Whole price list</button></div>` : ''}
+        ${st.all ? html`<div class="chips">${sets.map(([k, l]) => html`<button type="button" class="chip" data-act="k" data-k="${k}" aria-pressed="${st.on.has(k)}">${l}</button>`)}</div><label class="field"><span>Nothing dearer than (gold, empty for no limit)</span><input type="number" id="stMax" min="0" value="${st.max}"></label><p class="hint">Everything from the free rules’ price lists, at the listed price.</p>`
+          : html`<div class="field"><span>What it sells</span><div class="chips">${Loot.SHOPS.map(([k, l]) => html`<button type="button" class="chip" data-act="kind" data-k="${k}" aria-pressed="${st.kind === k}">${l}</button>`)}</div></div>
+          <div class="field"><span>How full</span><div class="seg">${Loot.HOW.map(([k, l]) => html`<button type="button" data-act="how" data-k="${k}" aria-pressed="${st.how === k}">${l}</button>`)}</div></div>
+          ${['jewels', 'stable', 'tavern'].includes(st.kind) ? '' : html`<label class="field"><span>Best magic for sale</span><select id="stTop"><option value="-1">No magic at all</option>${Loot.RAR.map((r, i) => html`<option value="${i}" ${st.top === i ? 'selected' : ''}>${titleCase(r)}</option>`)}</select></label><div class="chips"><button type="button" class="chip" data-act="on" data-k="hb" aria-pressed="${!!st.hb}">Our homebrew items too</button></div>`}
+          ${id ? html`<div class="chips"><button type="button" class="chip" data-act="on" data-k="clear" aria-pressed="${!!st.clear}">Empty it first</button></div>` : ''}<p class="hint">Ordinary things cost what the rules say. Magic items get a price by how rare they are; you can change every price.</p>`}
+        <div class="btn-row end"><button type="button" class="btn btn-primary" data-act="go" ${D.gear && D.compendium && D.spells && D.rules ? '' : 'disabled'}>${st.all ? 'Add them' : html`${icon('d20')} ${id ? 'Stock it' : 'Open the shop'}`}</button></div>`,
       act(a, b, e, redraw) {
-        st.max = ($('#stMax') || {}).value || '';
-        if (a === 'k') {
-          st.on.has(b.dataset.k) ? st.on.delete(b.dataset.k) : st.on.add(b.dataset.k);
-          return redraw();
-        }
-        const x = S.shops.get(id);
+        const k = b.dataset.k;
+        if (a === 'mode') st.all = !!k;
+        if (a === 'kind' || a === 'how') st[a] = k;
+        if (a === 'on') st[k] = st[k] ? 0 : 1;
+        if (a === 'k') st.on.has(k) ? st.on.delete(k) : st.on.add(k);
+        if (a !== 'go') return redraw();
+        const x = id ? S.shops.get(id) : {};
+        if (!x) return;
         const have = new Set(listOf(x.items).map((y) => y.n));
-        const add = D.gear.gear.filter((g) => st.on.has(g.k) && g.cp && (st.max === '' || g.cp <= Number(st.max) * 100)).map((g) => Object.assign(Hero.newItem({ gear: g }), { cp: g.cp, q: null })).filter((y) => !have.has(y.n));
-        A.patch('shops', id, { items: listOf(x.items).concat(add) });
+        let add;
+        if (st.all) add = D.gear.gear.filter((g) => st.on.has(g.k) && g.cp && (st.max === '' || g.cp <= Number(st.max) * 100)).map((g) => Object.assign(Hero.newItem({ gear: g }), { cp: g.cp, q: null }, g.per ? { per: g.per } : null)).filter((y) => !have.has(y.n));
+        else {
+          add = lootItems(Loot.stock(st, lootSrc(st.hb)));
+          if (!st.clear) add = add.filter((y) => !have.has(y.n));
+        }
+        const items = (st.clear && !st.all ? [] : listOf(x.items)).concat(add);
+        if (!id) return openShopSoon(A.put('shops', null, { name: Loot.shopName(st.kind), items, chest: 0, vis: 'dm', open: 1, note: '' }));
+        A.patch('shops', id, { items });
         toast(`${plural(add.length, 'item')} added.`);
         openShop(id);
       },
+      change: (t) => t.id === 'stTop' && (st.top = Number(t.value)),
+      input: (t) => t.id === 'stMax' && (st.max = t.value),
     });
   }
 
@@ -21297,6 +22565,7 @@ const Table = (() => {
       case 'rt-edit': return tableSheet(id);
       case 'rt-roll': return rollTable(S.rolltables.get(id));
       case 'sh-new': return openShopSoon(A.put('shops', null, { name: b.dataset.v === 'chest' ? 'Treasure' : 'New shop', items: [], chest: b.dataset.v === 'chest' ? 1 : 0, vis: 'dm', open: 1, note: '' }));
+      case 'sh-rnd': return b.dataset.v === 'chest' ? randomTreasure() : stockSheet(null);
       case 'sh-open': return openShop(id);
       case 'mu-url': return trackSheet(null);
       case 'mu-edit': return trackSheet(id);
@@ -21363,8 +22632,8 @@ const Table = (() => {
   }
 
   return {
-    journal, journalAct, journalInput, journalChange, tools, toolsAct, toolsInput, toolsChange, openPage, editPage, shown, fileList, addFile, choosePicture, picImg, pic, cardHtml, rollTable, drawByName, editMacro, openShop, setTab, pay, cpOf,
-    startTrack, stopTrack, showText, sceneSettings: (id) => Scenes.sceneSettings(id),
+    journal, journalAct, journalInput, journalChange, tools, toolsAct, toolsInput, toolsChange, openPage, editPage, shown, fileList, addFile, choosePicture, readyPicture, picImg, pic, cardHtml, rollTable, drawByName, editMacro, openShop, setTab, pay, cpOf,
+    startTrack, stopTrack, showText, randomTreasure, partyLevel, addCoins, sceneSettings: (id) => Scenes.sceneSettings(id),
   };
 })();
 window.Table = Table;
@@ -21759,6 +23028,15 @@ const Tokens = (() => {
   // what a monster's tokens start with, kept with its picture
   const DEF = ['size', 'tint', 'aura', 'bars', 'light', 'nmShow', 'bare', 'vision', 'dv', 'elev', 'tip', 'marks', 'color'];
 
+  // where the picture chooser opens for this token
+  const shelfFor = (t) => {
+    const m = t.mon && Store.Data.monstersById && Store.Data.monstersById.get(t.mon);
+    const own = (t.ref && Pics.shelfOf(t.ref.mapId)) || Pics.shelfOf(Pics.forName(t.name) || (m && Pics.forName(m.n)) || '');
+    return own || (m ? Pics.groupFor(m.type) : 'people');
+  };
+  // a monster under another name: its picture would give it away, so it is only offered to the DM
+  const hint = (t, info) => (!t.ref && info.mon && Pics.on() && !Store.monImg(t.mon) && Pics.forName(info.mon.n) !== Pics.forName(t.name) ? Pics.forName(info.mon.n) : null);
+
   function sheet(t0) {
     const id = t0.id;
     const st = { mark: '🎯' };
@@ -21790,9 +23068,9 @@ const Tokens = (() => {
             <div class="chips">${chip('flip', t.flip, 'Mirrored')}${S.dm ? chip('top', t.top, 'Always on top') : ''}${S.dm ? chip('lock', t.lock, 'Locked in place') : ''}${t.ref || sides.length ? chip('bare', t.bare, 'No round frame') : ''}</div>
             ${pc ? '' : html`<div class="field"><span>Color</span><div class="swatches">${['#e2654f', '#c9b48a', ...Store.PALETTE].map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="color" data-c="${c}" aria-pressed="${t.color === c}" aria-label="Color ${c}"></button>`)}</div></div>`}
             <div class="field"><span>Tint over the picture</span><div class="swatches"><button type="button" class="chip" data-act="tint" data-c="" aria-pressed="${!t.tint}">None</button>${['#ff3b30', '#34c759', '#3b82f6', '#a855f7', '#111111', '#ffffff'].map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="tint" data-c="${c}" aria-pressed="${t.tint === c}" aria-label="Tint ${c}"></button>`)}</div></div>
-            <div class="field"><span>Picture of this token</span><div class="btn-row">${t.ref ? html`<span class="mini-pic">${Table.picImg(t.ref)}</span>` : ''}${S.dm ? html`<button type="button" class="btn btn-sm" data-act="pic">${icon('image')} ${t.ref ? 'Change' : 'Choose'}</button>${t.ref ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="pic-x">Remove</button>` : ''}` : html`<span class="small muted">The DM sets token pictures.</span>`}</div></div>
+            <div class="field"><span>Picture of this token</span><div class="btn-row">${t.ref ? html`<span class="mini-pic">${Table.picImg(t.ref)}</span>` : ''}${S.dm ? html`<button type="button" class="btn btn-sm" data-act="pic">${icon('image')} ${t.ref ? 'Change' : 'Choose'}</button>${t.ref ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="pic-x">Remove</button>` : ''}${hint(t, info) ? html`<button type="button" class="btn btn-sm" data-act="pic-as">Show it as ${info.mon.n}</button>` : ''}${!t.ref && (t.letters || Pics.auto(t.name)) ? chip('letters', t.letters, 'Letters, no picture') : ''}` : html`<span class="small muted">The DM sets token pictures.</span>`}</div></div>
             ${S.dm ? html`<div class="field"><span>Several faces (a disguise, a shapechanger, a door open and shut)</span><div class="btn-row">${sides.map((s, i) => html`<button type="button" class="mini-pic ${num(t.side) === i ? 'on' : ''}" data-act="side" data-i="${i}" aria-label="Face ${i + 1}">${Table.picImg(s)}</button>`)}<button type="button" class="btn btn-sm" data-act="side-add">${icon('plus')} Add a face</button>${sides.length > 1 ? html`<button type="button" class="btn btn-sm" data-act="side-rnd">Random</button>` : ''}${sides.length ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="side-x">Remove this face</button>` : ''}</div></div>` : ''}
-            ${t.mon && S.dm ? html`<div class="field"><span>Picture for every ${(info.mon && info.mon.n) || 'monster'}</span><div class="btn-row">${info.img ? disc(info.name, info.color, info.img, 'lg monster') : ''}<label class="btn btn-sm">${icon('upload')} Set picture<input type="file" id="tkImg" accept="image/*" class="sr"></label>${(S.art.get(t.mon) || {}).img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="img-clear">Remove</button>` : ''}</div></div>` : ''}
+            ${t.mon && S.dm ? html`<div class="field"><span>Picture for every ${(info.mon && info.mon.n) || 'monster'}</span><div class="btn-row">${Store.monPic(info.mon) ? disc(info.mon.n, info.color, Store.monPic(info.mon), 'lg monster') : ''}<button type="button" class="btn btn-sm" data-act="img-pick">${icon('image')} Choose</button><label class="btn btn-sm">${icon('upload')} Add your own<input type="file" id="tkImg" accept="image/*" class="sr"></label>${(S.art.get(t.mon) || {}).img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="img-clear">Remove</button>` : ''}</div></div>` : ''}
           </div></details>
           <details class="fold" data-fold="tk-num"><summary>Bars and markers</summary><div class="fold-in">
             ${pc ? '' : html`<div class="grid2">${n('max', 'Max HP', t.max || '', 'min="0" max="99999"')}${n('ac', 'AC', t.ac || '', 'min="0" max="40"')}</div>`}
@@ -21833,9 +23111,15 @@ const Tokens = (() => {
           case 'size': return set({ size: Number(b.dataset.s) });
           case 'color': return set({ color: b.dataset.c });
           case 'tint': return set({ tint: b.dataset.c });
-          case 'flip': case 'top': case 'lock': case 'bare': case 'blind': case 'sees': return flip(a);
+          case 'flip': case 'top': case 'lock': case 'bare': case 'letters': case 'blind': case 'sees': return flip(a);
           case 'pic': return Table.choosePicture((ref) => {
-            set({ ref: ref ? { mapId: ref.mapId, chunks: ref.chunks, mime: ref.mime } : null });
+            set({ ref: ref ? { mapId: ref.mapId, chunks: ref.chunks, mime: ref.mime || null } : null });
+            sheet(t);
+          }, { tab: 'ic', group: shelfFor(t) });
+          case 'pic-as': return set({ ref: { mapId: hint(t, Board.tokInfo(t)), chunks: 0 } });
+          case 'img-pick': return Table.readyPicture({ group: shelfFor(t) }, (img) => {
+            Store.W.set('art/' + t.mon, Object.assign({}, bareArt(t.mon), { img, by: S.me.pk, ts: Date.now() }));
+            toast('Picture set for every token of this monster.');
             sheet(t);
           });
           case 'pic-x': return set({ ref: null, bare: 0 });
@@ -21843,7 +23127,7 @@ const Tokens = (() => {
             if (ref) {
               const l = arr('sides');
               if (!l.length && t.ref) l.push(t.ref);
-              l.push({ mapId: ref.mapId, chunks: ref.chunks, mime: ref.mime });
+              l.push({ mapId: ref.mapId, chunks: ref.chunks, mime: ref.mime || null });
               set({ sides: l.slice(0, 20), side: l.length - 1 });
             }
             sheet(t);
@@ -21958,6 +23242,415 @@ const Tokens = (() => {
 })();
 window.Tokens = Tokens;
 
+/* ---- dates.js ---- */
+/* ===================================================================
+   dates.js — when do we play next: the date in the top bar, who can
+   come, and adding it to a calendar. The DM sets the dates (dates/*);
+   everyone answers for themselves (ans.<person>). An answer counts for
+   one evening only: it carries that evening's time, so a repeating or
+   moved date asks again.
+   =================================================================== */
+const Dates = (() => {
+  'use strict';
+  const S = Store.S;
+  const LS = Store.LS;
+  const A = Store.Act;
+  const K = UI.kit;
+  const { html, icon, toast, Sheet, confirmSheet, setHTML } = K;
+  const ANS = [['y', 'I can come', 'Coming'], ['m', 'Maybe', 'Maybe'], ['n', 'I can’t', 'Can’t come']];
+  const REP = { week: 'every week', '2week': 'every two weeks' };
+
+  // days in English like the rest of the app, the clock the way this device shows it
+  const h12 = (() => {
+    try {
+      return !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12;
+    } catch (e) {
+      return false;
+    }
+  })();
+  const fmt = (o) => {
+    const f = new Intl.DateTimeFormat('en-GB', o);
+    return (t) => f.format(t).replace(/(\d) /g, '$1\u00a0'); // "26 December" and "7:00 pm" stay on one line
+  };
+  const longDay = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
+  const shortDay = fmt({ weekday: 'short', day: 'numeric', month: 'short' });
+  const clock = fmt({ hour: 'numeric', minute: '2-digit', hour12: h12 });
+  const midnight = (t) => {
+    const d = new Date(t);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  const daysTo = (t) => Math.round((midnight(t) - midnight(Date.now())) / 864e5);
+  const away = (t) => (t <= Date.now() ? 'now' : ['today', 'tomorrow'][daysTo(t)] || `in ${daysTo(t)} days`);
+  const myZone = () => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch (e) {
+      return '';
+    }
+  };
+
+  const list = () => [...S.dates.values()].map((d) => ({ d, at: Core.nextGame(d, Date.now()) })).filter((x) => x.at).sort((a, b) => a.at - b.at);
+  // whoever set the date is coming, unless they say otherwise
+  function answer(d, pk, at) {
+    const a = d.ans && d.ans[pk];
+    return a && a.at === at && ANS.some((x) => x[0] === a.v) ? a.v : pk === d.by ? 'y' : '';
+  }
+  const asked = (x) => !S.readOnly && !answer(x.d, S.me.pk, x.at);
+  const heroOf = (pk) => [...S.chars.values()].filter((c) => c.owner === pk).map((c) => c.name).filter(Boolean).join(', ');
+  const myName = () => S.me.nick || heroOf(S.me.pk) || 'Someone';
+  // everyone with a hero in this campaign, and whoever answered
+  function people(d) {
+    const ids = new Set([...S.chars.values()].map((c) => c.owner).filter(Boolean));
+    Object.keys(d.ans || {}).forEach((k) => d.ans[k] && ids.add(k));
+    if (d.by) ids.add(d.by);
+    return [...ids].map((pk) => {
+      const a = (d.ans && d.ans[pk]) || {};
+      return { pk, name: (S.accounts.get(pk) || {}).name || a.n || (pk === S.me.pk ? myName() : heroOf(pk)) || (pk === d.by ? 'The DM' : 'Someone') };
+    });
+  }
+
+  /* ------------------------------------------------------- the top bar */
+  function render() {
+    const el = document.getElementById('datePill');
+    if (!el) return;
+    const l = list();
+    const x = l[0];
+    const hide = !x && !S.dm;
+    if (el.hidden !== hide) el.hidden = hide;
+    if (hide) return;
+    const n = x ? daysTo(x.at) : 0;
+    const text = !x ? 'Next game' : x.at <= Date.now() ? 'Playing now' : (n < 1 ? 'Today' : n < 2 ? 'Tomorrow' : shortDay(x.at)) + ' ' + clock(x.at);
+    const span = el.querySelector('span');
+    if (span.textContent !== text) span.textContent = text;
+    el.classList.toggle('ask', l.some(asked));
+    el.title = x ? `Next game: ${longDay(x.at)}, ${clock(x.at)}${l.some(asked) ? '. Can you come?' : ''}` : 'Set the date of your next game';
+    el.setAttribute('aria-label', el.title);
+  }
+  // a new or moved date says so once on each device
+  let nudgeT = 0;
+  function nudge() {
+    clearTimeout(nudgeT);
+    nudgeT = setTimeout(() => {
+      if (!S.loaded || Sheet.cur || document.hidden) return;
+      const seen = LS.get('tt.dateSeen', {});
+      const x = list().find((y) => asked(y) && seen[y.d.id] !== y.at);
+      if (!x) return;
+      const keep = {};
+      list().forEach((y) => seen[y.d.id] && (keep[y.d.id] = seen[y.d.id]));
+      keep[x.d.id] = x.at;
+      LS.set('tt.dateSeen', keep);
+      const node = document.createElement('div');
+      node.style.display = 'contents';
+      node.className = 'date-ask';
+      setHTML(node, html`<div class="t-main"><div class="t-who">Next game</div><div>${longDay(x.at)}, ${clock(x.at)}</div></div><button type="button" class="btn btn-sm btn-primary">Can you come?</button>`);
+      node.querySelector('button').addEventListener('click', open);
+      toast('', null, { node, ms: 12000 });
+    }, 1500);
+  }
+
+  /* ---------------------------------------------------------- calendars */
+  const title = () => `D&D: ${Store.campaignName()}`;
+  const address = () => (K.inClaude() || (S.mode === 'local' && !S.p2p) ? '' : S.p2p ? Store.inviteLink() : location.origin + location.pathname);
+  const details = (d) => [d.note, address()].filter(Boolean).join('\n');
+  function googleLink(d, at) {
+    const z = (t) => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, '');
+    const q = { action: 'TEMPLATE', text: title(), dates: `${z(at)}/${z(at + 4 * 36e5)}`, details: details(d) };
+    if (d.tz) q.ctz = d.tz;
+    if (Core.gameStep(d)) q.recur = `RRULE:FREQ=WEEKLY;INTERVAL=${Core.gameStep(d) / 7}`;
+    return 'https://calendar.google.com/calendar/render?' + new URLSearchParams(q);
+  }
+
+  /* ----------------------------------------------------------- the sheet */
+  const pad = (n) => String(n).padStart(2, '0');
+  const dayField = (t) => {
+    const d = new Date(t);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const clockField = (t) => `${pad(new Date(t).getHours())}:${pad(new Date(t).getMinutes())}`;
+  // a new date starts at the next Saturday evening, or a week after the last one
+  function freshForm() {
+    const l = list();
+    const last = l.length ? l[l.length - 1].at : Math.max(0, ...[...S.dates.values()].map((d) => Number(d.at) || 0));
+    let t = last ? Core.daysOn(last, 7) : 0;
+    if (!last) {
+      const d = new Date();
+      d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
+      d.setHours(19, 0, 0, 0);
+      t = d.getTime();
+    }
+    while (t < Date.now()) t = Core.daysOn(t, 7);
+    return { id: '', day: dayField(t), time: clockField(t), note: '', rep: '' };
+  }
+  function open() {
+    const st = { form: S.dm && !list().length ? freshForm() : null };
+    document.querySelectorAll('.toast .date-ask').forEach((x) => x.closest('.toast').remove());
+    const card = ({ d, at }) => {
+      const mine = answer(d, S.me.pk, at);
+      const all = people(d).map((p) => Object.assign(p, { v: answer(d, p.pk, at) }));
+      const names = (v) => all.filter((p) => p.v === v).map((p) => p.name).join(', ');
+      const quiet = names('');
+      const zone = d.tz && Core.zoneShift(at, d.tz) !== Core.zoneShift(at) ? new Intl.DateTimeFormat('en-GB', { weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: h12, timeZone: d.tz }).format(at) : '';
+      return html`<div class="card date-card"><div class="card-title"><h3>${longDay(at)}</h3><span class="badge brass">${away(at)}</span></div>
+        <p class="date-time"><b>${clock(at)}</b>${REP[d.rep] ? html` <span class="muted">· ${REP[d.rep]}</span>` : ''}</p>
+        ${zone ? html`<p class="hint">Your own time. For the DM it’s ${zone}.</p>` : ''}
+        ${d.note ? html`<p class="prose" style="margin:0;white-space:pre-line">${d.note}</p>` : ''}
+        ${S.readOnly ? '' : html`<div class="seg full" role="group" aria-label="Can you come?">${ANS.map(([v, l]) => html`<button type="button" data-act="ans" data-id="${d.id}" data-at="${at}" data-v="${v}" aria-pressed="${mine === v}">${l}</button>`)}</div>`}
+        <dl class="kv">${ANS.map(([v, , l]) => (names(v) ? html`<dt>${l}</dt><dd>${names(v)}</dd>` : ''))}${quiet ? html`<dt>No answer yet</dt><dd class="muted">${quiet}</dd>` : ''}</dl>
+        <div class="btn-row"><button type="button" class="btn btn-sm" data-act="ics" data-id="${d.id}" data-at="${at}">${icon('calendar')} Add to my calendar</button>${K.inClaude() ? '' : html`<a class="btn btn-sm" href="${googleLink(d, at)}" target="_blank" rel="noopener">Google Calendar</a>`}</div>
+        ${S.dm ? html`<div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="edit" data-id="${d.id}" data-at="${at}">${icon('edit')} Change</button>${REP[d.rep] ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="skip" data-id="${d.id}" data-at="${at}">Skip this one</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-act="del" data-id="${d.id}">${icon('trash')} Delete</button></div>` : ''}</div>`;
+    };
+    const form = (f) => html`<form class="card"><div class="card-title"><h3>${f.id ? 'Change the date' : 'New date'}</h3></div>
+      <div class="grid2"><label class="field"><span>Day</span><input type="date" id="dtDay" value="${f.day}" required></label><label class="field"><span>Time</span><input type="time" id="dtTime" value="${f.time}" required></label></div>
+      <label class="field"><span>Note (where, what to bring)</span><input type="text" id="dtNote" maxlength="300" value="${f.note}"></label>
+      <div class="field"><span>Again</span><div class="seg full">${[['', 'Just once'], ['week', 'Every week'], ['2week', 'Every 2 weeks']].map(([v, l]) => html`<button type="button" data-act="rep" data-v="${v}" aria-pressed="${f.rep === v}">${l}</button>`)}</div></div>
+      <p class="hint">Friends in other countries see it in their own time.${f.id ? ' If you move it, everyone is asked again.' : ''}</p>
+      <div class="btn-row end">${list().length ? html`<button type="button" class="btn btn-ghost" data-act="no">Cancel</button>` : ''}<button type="submit" class="btn btn-primary">${f.id ? 'Save' : 'Set the date'}</button></div></form>`;
+    Sheet.open({
+      title: 'Next game',
+      live: ['dates', 'me', 'chars', 'accounts'],
+      render() {
+        const l = list();
+        return html`${st.form && st.form.id ? '' : l.map(card)}
+          ${!l.length && !S.dm ? html`<p class="hint">No date yet. The DM sets it here.</p>` : ''}
+          ${S.dm ? (st.form ? form(st.form) : html`<button type="button" class="btn" data-act="new">${icon('plus')} Add another date</button><p class="hint">Not sure which day? Add two dates and see who can come to which.</p>`) : ''}`;
+      },
+      act(a, b, e, draw) {
+        const d = b.dataset.id && S.dates.get(b.dataset.id);
+        const at = Number(b.dataset.at) || 0;
+        if (a === 'new' || a === 'no') {
+          st.form = a === 'new' ? freshForm() : null;
+          return draw();
+        }
+        if (a === 'rep') {
+          st.form.rep = b.dataset.v;
+          return draw();
+        }
+        if (!d) return;
+        if (a === 'ans') return A.patch('dates', d.id, { ans: { [S.me.pk]: { v: b.dataset.v, n: myName().slice(0, 40), at } } });
+        if (a === 'ics') return K.saveFile('next-game.ics', Core.icsEvent({ id: d.id, at, tz: d.tz, rep: d.rep, title: title(), note: details(d), now: Date.now() }), 'text/calendar');
+        if (!S.dm) return;
+        if (a === 'edit') {
+          st.form = { id: d.id, was: at, day: dayField(at), time: clockField(at), note: d.note || '', rep: d.rep || '' };
+          return draw();
+        }
+        if (a === 'skip') return A.patch('dates', d.id, { at: Core.daysOn(at, Core.gameStep(d), d.tz) });
+        if (a === 'del') return confirmSheet('Delete this date?', 'It goes away for everyone, with the answers.', 'Delete', () => A.remove('dates', d.id));
+      },
+      input(t) {
+        const k = { dtDay: 'day', dtTime: 'time', dtNote: 'note' }[t.id];
+        if (k && st.form) st.form[k] = t.value;
+      },
+      submit(f, draw) {
+        const o = st.form;
+        const at = o && new Date(`${o.day}T${o.time}`).getTime();
+        if (!at || !S.dm) return toast('Choose a day and a time.', 'warn');
+        if (at + Core.GAME_STAYS < Date.now()) return toast('That day is over already.', 'warn');
+        const doc = { at, tz: myZone(), rep: o.rep, note: o.note.trim().slice(0, 300) };
+        if (o.id && S.dates.has(o.id)) A.patch('dates', o.id, doc);
+        else {
+          // dates that are over go when a new one comes
+          [...S.dates.values()].forEach((d) => !Core.nextGame(d, Date.now()) && A.remove('dates', d.id));
+          A.put('dates', null, Object.assign(doc, { by: S.me.pk, ans: {} }));
+        }
+        st.form = null;
+        draw();
+        toast('Saved. Everyone sees it at the top of the table.');
+      },
+    });
+  }
+
+  function init() {
+    const el = document.getElementById('datePill');
+    if (!el) return;
+    el.addEventListener('click', open);
+    ['dates', 'me', 'loaded', 'accounts'].forEach((k) => Store.on(k, render));
+    if (!Store.WATCH) ['dates', 'loaded'].forEach((k) => Store.on(k, nudge));
+    setInterval(render, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      render();
+      nudge();
+    });
+    render();
+  }
+  return { init, open, list, render, longDay, clock };
+})();
+
+/* ---- app.js ---- */
+/* ===================================================================
+   app.js — the table as an app: its own icon on the home screen, a
+   service worker that opens it at once and without internet (app/sw.js),
+   new versions, and the note that shows while the table can't be reached.
+   Not on claude.ai, and only over https (or on this computer itself).
+   =================================================================== */
+const App = (() => {
+  'use strict';
+  const { S, LS } = Store;
+  const K = UI.kit;
+  const { html, setHTML, icon, toast, Sheet } = K;
+
+  const [BUILD, FILES_V] = String((document.querySelector('meta[name="tt-build"]') || {}).content || '').split(' ');
+  const FILES = ['rules', 'features', 'gear', 'spells', 'compendium', 'monsters', 'pictures', 'scenery'];
+  const UA = navigator.userAgent;
+  const IOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const PHONE = IOS || /Android/.test(UA);
+  const MAC = !IOS && /Macintosh/.test(UA) && /Version\/(1[7-9]|[2-9]\d)[.\d]* Safari\//.test(UA);
+  const IN_APP = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  // automated browsers keep nothing, unless the address has ?app (tools/check_app.js)
+  const TESTING = navigator.webdriver && !/[?&]app\b/.test(location.search);
+  const can = !!FILES_V && window.isSecureContext && 'serviceWorker' in navigator && !K.inClaude() && !Store.WATCH && !TESTING;
+
+  let ask = null; // the browser's own "install" question, kept until someone presses the button
+  let fresh = false; // a newer version is on this device, and opens with the next reload
+  let touched = false; // someone has done something on this page
+  let lastHi = 0;
+
+  /* ------------------------------------------------------ new versions */
+  const seen = (() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('tt.builds') || '[]');
+    } catch (e) {
+      return null; // can't remember anything: then never reload by itself
+    }
+  })();
+  function hi() {
+    const c = navigator.serviceWorker.controller;
+    if (!c) return;
+    lastHi = Date.now();
+    c.postMessage({ t: 'hi' });
+  }
+  function button(text, label, fn, ms) {
+    const node = document.createElement('div');
+    node.style.display = 'contents';
+    setHTML(node, html`<div class="t-main">${text}</div><button type="button" class="btn btn-sm btn-primary">${label}</button>`);
+    node.querySelector('button').addEventListener('click', fn);
+    toast('', null, { node, ms });
+  }
+  function onPage(build) {
+    if (!build || build === BUILD || !seen || seen.includes(build)) return;
+    // each version reloads the page once at most, whatever the servers in between answer
+    seen.push(build);
+    try {
+      sessionStorage.setItem('tt.builds', JSON.stringify(seen.slice(-20)));
+    } catch (e) {
+      return;
+    }
+    if (!touched && performance.now() < 20000) return location.reload();
+    fresh = true;
+    Store.emit('app');
+    button('There’s a new version of Tavern Table.', 'Reload', () => location.reload(), 20000);
+  }
+  function register() {
+    const sw = navigator.serviceWorker;
+    sw.addEventListener('message', (e) => e.data && e.data.t === 'page' && onPage(e.data.build));
+    hi(); // opened from what this device kept: is there something newer?
+    const keep = () => sw.ready.then((r) => {
+      const less = navigator.connection && navigator.connection.saveData;
+      const files = (less ? FILES.slice(0, 4) : FILES).map((n) => `data/${n}.json?v=${FILES_V}`);
+      if (S.p2p) files.push('vendor/peerjs.min.js?v=' + FILES_V);
+      if (r.active) r.active.postMessage({ t: 'keep', v: FILES_V, files });
+    });
+    // first the table itself; everything else can wait until it's quiet
+    const go = () => sw.register('sw.js', { updateViaCache: 'none' }).then(() => setTimeout(keep, 5000)).catch(() => {});
+    if (S.loaded) go();
+    else {
+      const off = Store.on('loaded', () => {
+        off();
+        setTimeout(go, 1000);
+      });
+    }
+    document.addEventListener('visibilitychange', () => !document.hidden && Date.now() - lastHi > 30 * 60000 && hi());
+    if (IN_APP && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+
+  /* ------------------------------------------------- "put it on your phone" */
+  function how() {
+    if (IN_APP) return '';
+    if (ask) return 'ask';
+    return IOS ? 'ios' : PHONE ? 'menu' : MAC ? 'mac' : '';
+  }
+  const again = () => (S.accountsMode || S.p2p ? html`<li>Open it from there. The first time, sign in once more.</li>` : html`<li>Open it from there.</li>`);
+  function card() {
+    return html`${fresh ? html`<div class="card"><div class="card-title"><h3>New version</h3></div><p class="prose">There’s a newer Tavern Table. It opens when you reload.</p><div class="btn-row"><button type="button" class="btn btn-primary" data-act="app-reload">Reload</button></div></div>` : ''}${putIt()}`;
+  }
+  function putIt() {
+    const h = can ? how() : '';
+    if (!h) return '';
+    const at = Store.keptAt();
+    return html`<div class="card"><div class="card-title"><h3>${PHONE ? 'Put it on your phone' : 'Put it on this computer'}</h3></div>
+      <p class="prose">Tavern Table gets its own icon and opens like any other app. It starts faster, and you can read your heroes without internet.</p>
+      ${h === 'ask' ? html`<div class="btn-row"><button type="button" class="btn btn-primary" data-act="app-install">${icon('plus')} Install</button></div>`
+        : h === 'ios' ? html`<ol class="app-steps"><li>Tap <b>Share</b>, the square with an arrow. In newer iPhones it’s under the <b>•••</b> button.</li><li>Tap <b>Add to Home Screen</b>.</li>${again()}</ol>`
+          : h === 'mac' ? html`<p class="prose">In Safari’s <b>File</b> menu, choose <b>Add to Dock</b>.</p>`
+            : html`<ol class="app-steps"><li>Open your browser’s menu (<b>⋮</b>).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li></ol>`}
+      ${at ? html`<p class="hint">Saved here to read without internet: ${when(at)}. Signing out removes it.</p>` : ''}</div>`;
+  }
+  function act(a) {
+    if (a === 'app-reload') location.reload();
+    else if (a === 'app-install' && ask) {
+      const q = ask;
+      ask = null;
+      q.prompt();
+      q.userChoice.then((r) => r && r.outcome === 'accepted' && toast('Done. Look for the golden die on your home screen.')).catch(() => {}).then(() => Store.emit('app'));
+    } else return false;
+    return true;
+  }
+  const open = () => Sheet.open({ title: 'The app', live: ['app', 'kept'], render: () => putIt() || html`<p class="prose">Tavern Table is on this device already.</p>`, act });
+  // once, on a phone, to someone who came back: a word that this exists
+  function tip() {
+    if (!PHONE || LS.get('tt.appTip', 0) || (LS.get('tt.visits', 0) || 0) < 2 || !/^(ask|ios)$/.test(how()) || Sheet.cur || document.hidden) return;
+    LS.set('tt.appTip', 1);
+    button('Want Tavern Table on your home screen, like an app?', 'Show me', open, 12000);
+  }
+
+  /* ------------------------------------------- when the table can't be reached */
+  function when(at) {
+    const d = new Date(at);
+    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const ago = Math.round((day(new Date()) - day(d)) / 864e5);
+    return `${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : Dates.longDay(at)} at ${Dates.clock(at)}`;
+  }
+  const closed = () => !!(S.p2p && S.p2p.trouble === 'peer-unavailable');
+  // a slow connection gets some time before it's called none
+  const slow = () => !S.offline || (navigator.onLine !== false && !closed() && Date.now() - S.cold.since < 9000);
+  const coldPill = () => (slow() ? 'Connecting…' : closed() ? 'Table closed' : 'Offline');
+  function note() {
+    const el = document.getElementById('coldNote');
+    const why = !S.cold ? '' : slow() ? 'Still connecting.' : closed() ? 'The DM’s table isn’t open.' : 'No connection.';
+    const t = why && `${why} This is how it was ${when(S.cold.at)}. You can read everything and roll dice.`;
+    if (el.textContent !== t) el.textContent = t;
+    if (el.hidden !== !t) {
+      el.hidden = !t;
+      Board.refresh();
+      if (t) setTimeout(() => S.cold && Store.emit('me'), 9100); // by then it's known
+    }
+  }
+
+  function init() {
+    Store.on('me', note);
+    Store.on('warm', (away) => away > 9000 && toast('You’re back at the table.'));
+    if (!can) return;
+    // an iPhone opens the address the manifest gives, which has no invite link in it. Without a manifest it takes this page's own.
+    const m = IOS && /[#&]join=/.test(location.hash) && document.querySelector('link[rel="manifest"]');
+    if (m) m.remove();
+    ['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => (touched = true), { capture: true, once: true, passive: true }));
+    addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault(); // our own button asks, when someone wants it
+      ask = e;
+      Store.emit('app');
+    });
+    addEventListener('appinstalled', () => {
+      ask = null;
+      Store.emit('app');
+    });
+    LS.set('tt.visits', Math.min(9, (LS.get('tt.visits', 0) || 0) + 1));
+    register();
+    if (PHONE && !IN_APP) setTimeout(() => S.loaded && !S.cold && tip(), 20000);
+  }
+  return { init, card, act, open, coldPill, when };
+})();
+window.App = App;
+
 /* ---- main.js ---- */
 /* ===================================================================
    main.js — boot: draw the table first, then light up shared data.
@@ -21971,6 +23664,8 @@ window.Tokens = Tokens;
     const data = hotData || {};
     Board.init(document.getElementById('board'));
     UI.init(data);
+    Dates.init();
+    App.init();
     if (data.view) setTimeout(() => Board.setView(data.view), 50);
     Store.loadData('gear').catch(() => {}); // tools, languages and starting equipment; the table works without it
     Store.loadData('rules').catch(() => UI.toast('The rules data didn’t load. Reload the page to try again.', 'warn'));

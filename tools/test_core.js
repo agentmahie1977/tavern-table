@@ -441,4 +441,31 @@ eq(d.resources.filter((x) => x.custom || x.feat).map((x) => [x.reset, x.regain])
   eq(Core.buildKey({ cls: 'a', base: { str: 1, dex: 2 } }), Core.buildKey({ base: { dex: 2, str: 1 }, cls: 'a', hp: 3, notes: 'x' }), 'build key ignores order and hit points');
   ok(Core.buildKey({ cls: 'a', level: 1 }) !== Core.buildKey({ cls: 'a', level: 2 }), 'build key follows the build');
 }
+/* the next game: same time on the clock, also when summer time changes */
+{
+  const B = 'Europe/Berlin';
+  const at = Date.UTC(2026, 9, 17, 17, 0); // Saturday 17 October 2026, 19:00 in Berlin (summer time)
+  const H = 36e5;
+  eq(Core.zoneShift(at, B), 2 * H, 'Berlin in summer');
+  eq(Core.zoneShift(Date.UTC(2026, 0, 5), B), H, 'Berlin in winter');
+  eq(Core.zoneShift(at, 'Asia/Baghdad'), 3 * H, 'Baghdad');
+  eq(Core.daysOn(at, 7, B), at + 7 * 24 * H, 'a week on');
+  eq(Core.daysOn(at, 14, B), at + 14 * 24 * H + H, 'over the end of summer time: 19:00 again');
+  eq(Core.nextGame({ at, tz: B }, at - 1000), at, 'to come');
+  eq(Core.nextGame({ at, tz: B }, at + 5 * H), at, 'being played');
+  eq(Core.nextGame({ at, tz: B }, at + 7 * H), 0, 'over');
+  eq(Core.nextGame({ at, tz: B, rep: 'week' }, at + 7 * H), at + 7 * 24 * H, 'next week');
+  eq(Core.nextGame({ at, tz: B, rep: '2week' }, at + 7 * H), at + 14 * 24 * H + H, 'in two weeks, in winter time');
+  eq(Core.nextGame({ at, tz: B, rep: 'week' }, at - 90 * 24 * H), at, 'a repeating date that hasn’t started');
+  const far = Core.nextGame({ at, tz: B, rep: 'week' }, at + 1000 * 24 * H);
+  ok(far > at + 1000 * 24 * H - 6 * H && far <= at + 1007 * 24 * H + H, 'years later still the nearest one');
+  eq(new Intl.DateTimeFormat('en-GB', { timeZone: B, weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(far), 'Sat 19:00', 'and still Saturday 19:00');
+  eq([Core.nextGame({}, at), Core.nextGame(null, at), Core.nextGame({ at: 'x' }, at)], [0, 0, 0], 'no date');
+  eq(Core.nextGame({ at, tz: 'No/Where', rep: 'week' }, at), at, 'an unknown time zone doesn’t break it');
+  const one = Core.icsEvent({ id: 'd1', at, title: 'Game: Mines, part 2; the "deep"', note: 'Bring dice\nand snacks', now: at });
+  ok(/DTSTART:20261017T170000Z\r\nDTEND:20261017T210000Z/.test(one) && /SUMMARY:Game: Mines\\, part 2\\; the/.test(one) && /DESCRIPTION:Bring dice\\nand snacks/.test(one) && !/RRULE/.test(one), 'calendar file: one evening');
+  const many = Core.icsEvent({ id: 'd1', at, tz: B, rep: '2week', title: 'گیم '.repeat(40), now: at });
+  ok(/DTSTART;TZID=Europe\/Berlin:20261017T190000\r\n/.test(many) && /RRULE:FREQ=WEEKLY;INTERVAL=2/.test(many), 'calendar file: repeating');
+  ok(many.split('\r\n').every((x) => Buffer.byteLength(x) <= 75), 'calendar file: no line over 75 bytes');
+}
 console.log('core tests passed:', n);

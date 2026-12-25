@@ -80,6 +80,9 @@ provider's firewall if it has one.
   isn't reachable during filtering.
 - **The same files still work on claude.ai.** Inside a Claude artifact the page uses
   Claude's shared storage instead of this server.
+- Putting the table on a phone's home screen, and reading heroes without internet, need an
+  `https://` address (the public server below, or web hosting). On a plain `http://` address
+  at home the page works as always, in the browser.
 
 ## Public server with accounts (VPS + HTTPS)
 

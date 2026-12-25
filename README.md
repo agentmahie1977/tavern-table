@@ -24,11 +24,15 @@ only Iran's national network is up. Use your own server below for that.)
 folder and open your address; see [SHARED-HOSTING.md](SHARED-HOSTING.md).
 
 See [HOSTING.md](HOSTING.md) for playing across a home network, from home with a
-public IP, or on a small VPS,
+public IP, or on a small VPS.
+
 **On claude.ai:** publish `index.html` with the `data/` folder as a Claude artifact
 with the db, room and user capabilities. Friends with a Claude account join as Editors.
 
 **Solo:** open the page without a server and it runs on that device only.
+
+**As an app on your phone:** open the table, then People and settings → **Put it on your phone**. It gets its own icon,
+opens faster, and your heroes open without internet too, to read and to roll dice. (Needs an `https://` address.)
 
 ## Features
 
@@ -38,16 +42,19 @@ with the db, room and user capabilities. Friends with a Claude account join as E
 - Walls, doors (locked, secret), windows, curtains, one-way walls; lights, darkvision, day to night, fog that remembers, a fog brush
 - Drawing, writing, pictures, patterned areas, roofs that fade, a DM layer, map pins, traps, magic effects, undo
 - Tokens with bars, markers, auras, carried light, several faces, defaults per monster; ruler with corners, pings, keyboard shortcuts
+- Ready-made pictures: 225 creatures and people (tokens get one from their name) and 119 things to put on the map, such as trees, tables, chests and traps
 - Many scenes with folders and search, a split party, and a window that only watches
 
 **Heroes**
 - Step-by-step builder: every choice explained where you make it, starting equipment, several classes, level-up in the same place, quick build
 - Sheet with rolls, trackers, rests, companions, story, conditions, a printed version, and every rule readable where it's used
 - Inventories with full explanations, containers, weight, attunement and charges, a party inventory, shops and treasure
+- Random treasure and random shops: one tap fills a chest or a shop, and coins can be split among the party
 
 **The table**
 - Chat with whispers, slash commands, macros, inline rolls, secret rolls, 3D dice and the full dice language
 - Journal with pages for some or everyone, DM notes, links and tags; cards and hands; roll tables; shared music and ambience
+- The next game: date and time at the top of the table, in everyone's own time zone, and who can come
 - Encounter builder with difficulty ratings over the SRD monsters; turn order with timers, hidden turns and XP
 - Rules search over the whole SRD
 
@@ -63,15 +70,19 @@ with the db, room and user capabilities. Friends with a Claude account join as E
 ```bash
 python3 tools/build.py      # rebuild index.html after editing src/
 node tools/test_core.js     # rules tests
-node tools/check_table.js   # browser check (needs Playwright for Node)
+node tools/check_table.js   # browser check (needs Playwright for Node; more of them in tools/)
 ```
 
 Project layout and conventions: [CLAUDE.md](CLAUDE.md).
 
-## License of the rules content
+## License of the rules content and pictures
 
 This work includes material taken from the System Reference Document 5.1 ("SRD 5.1")
 by Wizards of the Coast LLC, available at
 https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed
 under the Creative Commons Attribution 4.0 International License
 (https://creativecommons.org/licenses/by/4.0/legalcode).
+
+The creature pictures are icons by Lorc, Delapouite and other artists from https://game-icons.net, recolored, under the
+Creative Commons Attribution 3.0 license (https://creativecommons.org/licenses/by/3.0/). The things for the map were
+drawn for this app (`tools/map_art.js`).

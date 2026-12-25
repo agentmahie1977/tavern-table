@@ -106,7 +106,7 @@ const Chat = (() => {
   function avatar(e) {
     if (!ST.ava) return '';
     const ch = e.ch && S.chars.get(e.ch);
-    const img = (ch && ch.portrait) || (e.mon && Store.monImg(e.mon)) || null;
+    const img = (ch && ch.portrait) || (e.mon && (Store.monImg(e.mon) || Pics.auto(e.who))) || null;
     return disc(e.who || '?', safeColor(e.col) || '#36594f', img, 'sm');
   }
   function entryHtml(e) {

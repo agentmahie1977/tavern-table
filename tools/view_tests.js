@@ -112,6 +112,21 @@ module.exports = async function viewTests({ w, ok, no, check, read, snap, D, P, 
   await no('player takes a card from someone', w(P, 'upd', 'hands/' + dana, { cards: { q1: 0 } }));
   await no('player empties someone’s hand', w(P, 'set', 'hands/' + dana, { owner: dana, cards: {} }));
   await no('player deletes someone’s hand', w(P, 'del', 'hands/' + dana));
+  // the next game: the DM sets it, everyone answers for themselves only
+  const at = Date.now() + 864e5;
+  await ok('DM sets the date of the next game', w(D, 'set', 'dates/g1', { at, tz: 'Asia/Baghdad', note: 'Bring snacks', by: dana, ans: {} }));
+  await see('the next game', 'dates/g1', (d) => d && d.at === at && d.note === 'Bring snacks');
+  await ok('player says they can come', w(P, 'upd', 'dates/g1', { ans: { [pip]: { v: 'y', n: 'Pip', at } } }));
+  await see('their own answer', 'dates/g1', (d) => d && d.ans && d.ans[pip] && d.ans[pip].v === 'y');
+  await ok('player changes their mind', w(P, 'upd', 'dates/g1', { ans: { [pip]: { v: 'n', n: 'Pip', at } } }));
+  await no('player answers for someone else', w(P, 'upd', 'dates/g1', { ans: { [dana]: { v: 'n', n: 'Dana', at } } }));
+  await no('player moves the date', w(P, 'upd', 'dates/g1', { at: at + 1 }));
+  await no('player writes something odd as an answer', w(P, 'upd', 'dates/g1', { ans: { [pip]: { v: 'y', n: 'Pip', at, html: '<b>' } } }));
+  await no('player answers with a made-up word', w(P, 'upd', 'dates/g1', { ans: { [pip]: { v: 'later', n: 'Pip', at } } }));
+  await no('player sets a date', w(P, 'set', 'dates/g2', { at, by: pip, ans: {} }));
+  await no('player deletes the date', w(P, 'del', 'dates/g1'));
+  await ok('DM deletes the date', w(D, 'del', 'dates/g1'));
+
   // shops
   await ok('DM stocks a shop', w(D, 'set', 'shops/p1', { name: 'Smithy', vis: 'dm', open: 1, items: [{ n: 'Sword', q: 2 }], by: dana }));
   await see('shop that isn’t shown', 'shops/p1', none);

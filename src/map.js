@@ -31,7 +31,8 @@ const Board = (() => {
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : null);
-  const safeImg = (u) => (typeof u === 'string' && /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(u) ? u : null);
+  // a picture that travels inside a document, or a ready-made one (null until it is drawn, then everything redraws)
+  const safeImg = (u) => (typeof u !== 'string' ? null : /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(u) || Pics.ours.has(u) ? u : Pics.url(u));
   const initials = (n) => {
     const w = String(n || '?').trim().split(/\s+/).filter(Boolean);
     if (!w.length) return '?';
@@ -658,8 +659,10 @@ const Board = (() => {
     const mon = t.mon && Store.Data.monstersById ? Store.Data.monstersById.get(t.mon) : null;
     // a creature whose name the DM keeps to themselves
     const secret = t.nmSee === 'dm' && !dmEye() && !ownsToken(t);
+    const name = t.name || (mon && mon.n) || 'Token';
+    const face = hook('face', t);
     return {
-      secret, name: secret ? 'Unknown creature' : t.name || (mon && mon.n) || 'Token', color: safeColor(t.color) || (t.kind === 'monster' ? '#e2654f' : '#c9b48a'), img: secret && !t.pic ? null : safeImg(t.pic) || safeImg(Store.monImg(t.mon)),
+      secret, name: secret ? 'Unknown creature' : name, color: safeColor(t.color) || (t.kind === 'monster' ? '#e2654f' : '#c9b48a'), img: secret && !t.pic ? null : safeImg(t.pic) || (face && safeImg(face.mapId)) || safeImg(Store.monImg(t.mon)) || (t.letters ? null : safeImg(Pics.auto(name))),
       hp: t.hp, max: t.max, ac: t.ac, conds: t.conds || [], showHp: dmEye() || ownsToken(t) || (t.hpSee ? t.hpSee === 'all' : t.kind !== 'monster'), mon,
     };
   }
@@ -1416,6 +1419,7 @@ const Board = (() => {
     root.classList.toggle('tool-measure', t === 'measure');
     root.classList.toggle('tool-ping', t === 'ping');
     hook('tool', t);
+    if (scene && scene.virtual) renderMsg(); // the "Set up the table" card would be in the way of a tool
     renderHud();
   }
   function onHudClick(e) {
@@ -1592,7 +1596,7 @@ const Board = (() => {
       html = `<h3>Unrolling the map</h3><div class="progress"><i style="width:${Math.round((m.progress || 0) * 100)}%"></i></div><p class="hint">Large maps take a moment the first time.</p>`;
     } else if (scene && scene.mapId && m && m.status === 'error') {
       html = `<h3>This map didn’t load</h3><p class="hint">Part of the image is missing or the connection dropped.</p><div class="btn-row"><button class="btn btn-primary" data-act="map-retry">Try again</button></div>`;
-    } else if (scene && scene.virtual && !dismissedMsg && S.loaded !== false && !sceneTokens().length) {
+    } else if (scene && scene.virtual && !dismissedMsg && S.loaded !== false && tool === 'select' && !sceneTokens().length) {
       if (S.dm) {
         html = `<h3>Set up the table</h3><p class="hint">Upload a battle map, or start on this blank grid. You can calibrate the grid to match your map’s squares.</p>
           <div class="btn-row"><button class="btn btn-primary" data-act="scene-upload">${icon('upload')} Upload a map</button>

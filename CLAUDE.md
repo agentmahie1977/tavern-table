@@ -25,10 +25,18 @@ ratings, initiative tracking, and a shared dice log.
   - `hero.js` (`Hero`) — hero list, sheet, spells, inventory, printing. `builder.js` (`Builder`) — the step-by-step builder and level-up.
   - `sound.js` (`Sound`, `Dice3D`), `chat.js` (`Chat`), `table.js` (`Table`: journal, macros, cards, roll tables, shops, music,
     rules search, art, move), `scenes.js` (`Scenes`), `token.js` (`Tokens`: everything one token can be).
+  - `loot.js` (`Loot`) — random treasure and shop stock. No DOM; own tables and prices, no book text. `Table` shows it.
+  - `dates.js` (`Dates`) — the next game: the pill in the top bar, who can come, calendar files. The date math is in `core.js`.
+  - `pics.js` (`Pics`) — the ready-made pictures: ids, picture from a name, the shelves in the pickers.
+  - `app.js` (`App`) — the table as an app: service worker, new versions, "Put it on your phone", the note while the table can't be reached.
   - `main.js` — boot.
   - `style.css`, `body.html` — styles and markup shell.
 - `data/` — SRD 5.1 content compacted to JSON (`rules`, `spells`, `monsters`, `features`, `gear`: equipment with text, tools,
   starting kits; `compendium`: magic items and rules text for the search), fetched at runtime from `data/*.json`.
+  Also `pictures` (creature icons from game-icons.net, CC BY 3.0) and `scenery` (our own drawings of things for the map).
+  A new data file goes into `DATA` in build.py, `DATA_FILES` in server.js and `FILES` in app.js.
+- `app/` — `sw.js` (the service worker), `manifest.webmanifest`, `head.html` (head tags of the hosted pages) and the icons. build.py copies
+  them into `docs/` and `dist-php/`; server.js serves them. Not on claude.ai.
 - `server.js` — self-hosted mode, plain Node.js with no dependencies: serves the page and `data/`,
   keeps the shared documents in `table-data/` (map pieces as files), pushes changes and presence over
   server-sent events. `store.js` detects it (`api/hello`) when not inside claude.ai, so one build runs
@@ -65,6 +73,11 @@ ratings, initiative tracking, and a shared dice log.
   - `check_online.js` — "Play online" with a host and two friends through a local lobby (`npm i peer`, or `PEER_PATH`): two people reaching for
     one card or the last potion, the host reloading mid-move, the host gone for good.
   - `check_inventory.js` — the inventory on a phone. The Playwright checks take `CHROMIUM_PATH` / `CHROMIUM_ARGS` when Playwright has no browser of its own.
+  - `check_app.js [--php]` — the app: opening without the server, coming back, new versions, signing out, a table that doesn't answer.
+  - `check_extras.js` — random treasure and shops, the next game, ready-made pictures (on `docs/`).
+  - `test_loot.js` — unit tests for `loot.js`. `make_icons.js` draws the app icons.
+  - `prep_pictures.js` — writes `data/pictures.json` and `data/scenery.json` from the @iconify-json/game-icons package and `map_art.js`
+    (our drawings, 100 units to a square): `SVGO_PATH=… node tools/prep_pictures.js <icons.json>`.
   - `test_server.js` — server.js accounts mode and permissions (run: `node tools/test_server.js`).
   - `check_accounts.js` — Playwright (Node) check of two people at an `--accounts` server. `--php` [`--no-rewrite`]:
     the same at `php/api.php` (serves `dist-php/`).
@@ -78,10 +91,10 @@ ratings, initiative tracking, and a shared dice log.
 
 ```bash
 python3 tools/build.py          # rebuild index.html after editing src/
-node tools/test_core.js         # logic tests (also test_dice.js, test_geo.js, test_rules.js)
+node tools/test_core.js         # logic tests (also test_dice.js, test_geo.js, test_rules.js, test_loot.js)
 node tools/test_php.js          # shared-hosting backend (needs php with pdo_sqlite)
 php -S 127.0.0.1:8000 -t dist-php php/router.php   # try the PHP version locally
-node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js, check_online.js)
+node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js, check_online.js, check_app.js, check_extras.js)
 python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 ```
 
@@ -146,7 +159,7 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 - Shared document paths: `game/state`, `scenes/*`, `tokens/*`, `templates/*`, `chars/*`,
   `init/*`, `encounters/*`, `homebrew/*`, `library/*`, `log/*`, `mapchunks/*` (map images in ~190 KB base64 pieces),
   `objs/*` (things on the map, `k` = draw/text/img/shape/light/pin/trap, `ly` = map/tok/fore/gm), `journal/*` (`see`/`edit` = 'dm' | 'all' | [account ids]),
-  `dm/*` (DM only: notes `j-<page>`, `t-<token>`), `macros/*`, `rolltables/*`, `decks/*`, `hands/<account>`, `shops/*`, `music/*`, `files/*` (art and music files).
+  `dm/*` (DM only: notes `j-<page>`, `t-<token>`), `macros/*`, `rolltables/*`, `decks/*`, `hands/<account>`, `shops/*`, `music/*`, `files/*` (art and music files), `dates/*` (when we play next).
 - Hidden things never leave the server in accounts mode: `viewFor()` in server.js and `view_text()` in php/api.php cut every document down to what
   a person may see (hidden tokens, DM layer, secret doors, whispers, `sec` rolls, hands, private pages, tracks that aren't playing). A new field that
   could give something away goes into both, with a line in `view_tests.js`. Other modes hide only in the page.
@@ -157,6 +170,20 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
   `W.holdMs`, `connBack()`); only then does "didn’t save" show and `denied` put a token back. `noLine()` marks "no connection at all"; a server
   that answers with an error gets about 15 seconds.
 - Printed pages (`printHero`) are plain strings: every value goes through `esc()`, numbers too (`ch.snap` comes from another person's browser).
+- Shops and chests are both `shops/*` (`chest: 1`). A coin entry is `{n: 'Coins', coins: {gp…}}`; gems and art carry `worth` (cp) and sell for all
+  of it; chests made at random carry `rnd: 1`.
+- `dates/*`: `{at, tz, rep: '' | 'week' | '2week', note, by, ans: {<pk>: {v: 'y' | 'm' | 'n', n, at}}}`. In accounts mode a player writes only
+  their own `ans` entry (`allowed()` in both servers, cases in `view_tests.js`).
+- Ready-made pictures are ids, never files: `pic:goblin`, `pic:goblin.a8322a` (another color), `pic:m-tree` (a thing for the map). They go where a
+  map id or a picture address goes (`t.pic`, `ref`, `portrait`, homebrew `img`, `objs` `src`). `Pics.auto(name)` goes by the **visible** name only, so a
+  renamed monster gives nothing away. Letters instead: `t.letters` for one token, `game/state.opts.pics = 0` for the table.
+- The service worker never touches `api/…` and has no version of its own: it goes by the two stamps in `<meta name="tt-build">` (page, data files).
+  A new page is kept only after its data files are. Automated browsers get no service worker unless the address has `?app`.
+- Without a connection (`S.cold`, with `S.readOnly`): `Kept` in store.js keeps the documents this person was sent (IndexedDB `tt.kept`, per account and
+  campaign, or per online room), `firstWord()` opens them when the table doesn't answer, `warm()` goes live again. Signing out, a session the server
+  ended, or leaving an online table wipes it. Nothing may write by itself while `S.readOnly`.
+- `<meta name="tt-host">` (`php` / `node`) says the page belongs to a server: then `findServer()` waits (`waitScreen()`) instead of opening an empty solo table.
+- `UI`'s `onBack()` is the phone's back button (CloseWatcher): sheet, then hero, then panel, then out.
 - Walls are `[x1, y1, x2, y2, kind]` in the scene (`Geo.KINDS`); open doors are `scene.open['x1_y1_x2_y2']`.
 - `?watch=1` is a window that only watches, as a player; `?panel=<tab>` is one panel in its own window.
 - Content is SRD 5.1 (CC-BY-4.0); keep the attribution in the People and settings sheet.

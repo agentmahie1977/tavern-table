@@ -5,9 +5,9 @@ root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.pat
 src = os.path.join(root, "src")
 read = lambda n: open(os.path.join(src, n), encoding="utf-8").read()
 # one shared script, in the order the parts need each other; data/<name>.json for each name in DATA
-SCRIPTS = ["core.js", "geo.js", "dice.js", "store.js", "map.js", "fx.js", "layers.js", "ui.js", "hero.js", "builder.js", "sound.js", "chat.js", "table.js", "scenes.js", "token.js", "main.js"]
+SCRIPTS = ["core.js", "geo.js", "dice.js", "store.js", "pics.js", "map.js", "fx.js", "layers.js", "ui.js", "hero.js", "builder.js", "sound.js", "chat.js", "loot.js", "table.js", "scenes.js", "token.js", "dates.js", "app.js", "main.js"]
 SCRIPTS = [n for n in SCRIPTS if os.path.exists(os.path.join(src, n))]
-DATA = ["rules", "spells", "monsters", "features", "gear", "compendium"]
+DATA = ["rules", "spells", "monsters", "features", "gear", "compendium", "pictures", "scenery"]
 
 head = """<title>Tavern Table</title>
 <meta name="claude:search" content="A virtual tabletop for fifth edition roleplaying with friends, in the spirit of Roll20. A map with tokens, fog, walls, light, drawings and spell areas fills the screen, in dark felt green with brass. People roll dice in a chat, build heroes with full sheets, run turn order and encounters, and share a journal, card decks, shops, music and homebrew.">
@@ -30,7 +30,8 @@ for n in ["data/" + d + ".json" for d in DATA] + ["vendor/peerjs.min.js"]:
         hv.update(f.read())
 if out.count("'__TT_BUILD_V__'") != 1:
     raise SystemExit("store.js needs exactly one '__TT_BUILD_V__' placeholder")
-out = out.replace("'__TT_BUILD_V__'", "'" + hv.hexdigest()[:12] + "'")
+data_v = hv.hexdigest()[:12]
+out = out.replace("'__TT_BUILD_V__'", "'" + data_v + "'")
 if "</script" in "".join(read(n) for n in SCRIPTS):
     raise SystemExit("script source contains </script")
 with open(os.path.join(root, "index.html"), "w", encoding="utf-8") as f:
@@ -47,12 +48,27 @@ page = out.replace(
     # never block the first paint on Google Fonts (it can be slow or blocked)
     '<link rel="stylesheet" media="print" onload="this.media=\'all\'" href="https://fonts.googleapis.com',
 )
-doc = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
-       '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-       '<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>'
-       '</head><body>' + page + '</body></html>')
+# app/: what makes the page an app on a phone. The two stamps (this page, its data/ and vendor/ files) are what app/sw.js
+# goes by; tt-host says the page belongs to a table server, so it never opens an empty table of its own by itself
+with open(os.path.join(root, "app", "head.html"), encoding="utf-8") as f:
+    app_head = f.read().strip()
+page_v = hashlib.sha1((app_head + page).encode("utf-8")).hexdigest()[:12]
+def document(host):
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+            f'<meta name="tt-build" content="{page_v} {data_v}">' + (f'<meta name="tt-host" content="{host}">' if host else '') + '\n' + app_head +
+            '\n<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>'
+            '</head><body>' + page + '</body></html>')
+def app_files(to):
+    os.makedirs(os.path.join(to, "app"), exist_ok=True)
+    for n in ["manifest.webmanifest", "sw.js"]:
+        shutil.copyfile(os.path.join(root, "app", n), os.path.join(to, n))
+    for n in sorted(os.listdir(os.path.join(root, "app"))):
+        if n.startswith("icon"):
+            shutil.copyfile(os.path.join(root, "app", n), os.path.join(to, "app", n))
+app_files(site)
 with open(os.path.join(site, "index.html"), "w", encoding="utf-8") as f:
-    f.write(doc)
+    f.write(document(""))
 for n in DATA:
     shutil.copyfile(os.path.join(root, "data", n + ".json"), os.path.join(site, "data", n + ".json"))
 for n in ["peerjs.min.js", "peerjs.LICENSE"]:
@@ -65,7 +81,8 @@ dist = os.path.join(root, "dist-php")
 for sub in ["data", "vendor"]:
     os.makedirs(os.path.join(dist, sub), exist_ok=True)
 with open(os.path.join(dist, "index.html"), "w", encoding="utf-8") as f:
-    f.write(doc)
+    f.write(document("php"))
+app_files(dist)
 for n in DATA:
     shutil.copyfile(os.path.join(root, "data", n + ".json"), os.path.join(dist, "data", n + ".json"))
 for n in ["peerjs.min.js", "peerjs.LICENSE"]:

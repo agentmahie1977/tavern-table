@@ -151,14 +151,14 @@ const Hero = (() => {
     const o = {
       f, g, m, hidden: !!it.hb && !f, name: it.n || (f && f.name) || (g && g.n) || (m && m.n) || 'Item',
       wt: it.wt != null ? num(it.wt) : f && f.wt != null ? num(f.wt) : g && g.wt ? g.wt / (g.per || 1) : 0,
-      cp: (f && f.cp) || (g && !it.m ? g.cp : 0) || 0,
+      cp: (f && f.cp) || (g && !it.m ? g.cp : 0) || num(it.worth) || 0, // worth: gems and art, in copper
       attune: f ? !!f.attune : !!it.ma,
       magic: !!it.m || (f && f.rarity && f.rarity !== 'mundane'),
       W: wId ? R.weapons[wId] : f && f.weaponDef && f.weaponDef.dmg ? Object.assign({ custom: true, n: f.name }, f.weaponDef, { props: String(f.weaponDef.props || '').split(',').map((x) => x.trim()).filter(Boolean) }) : null,
       A: aId === 'shield' ? { n: 'Shield', shield: true } : aId ? R.armor[aId] : f && f.armorDef && f.armorDef.base ? f.armorDef : null,
     };
     o.rarity = f ? f.rarity : m ? m.r.toLowerCase() : '';
-    o.kind = f ? (f.rarity === 'mundane' ? f.itype || 'Gear' : [titleCase(f.rarity || 'uncommon'), f.itype].filter(Boolean).join(' · ')) : m ? `${m.r} · ${m.k}` : g ? { weapon: 'Weapon', armor: 'Armor', tool: 'Tool', mount: g.sub || 'Mount', gear: 'Gear' }[g.k] : o.hidden ? 'Private book item' : 'Item';
+    o.kind = f ? (f.rarity === 'mundane' ? f.itype || 'Gear' : [titleCase(f.rarity || 'uncommon'), f.itype].filter(Boolean).join(' · ')) : m ? `${m.r} · ${m.k}` : g ? { weapon: 'Weapon', armor: 'Armor', tool: 'Tool', mount: g.sub || 'Mount', gear: 'Gear' }[g.k] : o.hidden ? 'Private book item' : it.worth ? 'Treasure' : 'Item';
     o.fx = f ? f.effects || [] : Array.isArray(it.fx) ? it.fx : [];
     o.canEquip = !!(f || it.m || it.fx || o.W || o.A);
     o.works = !!it.eq && (!o.attune || !!it.at);
@@ -235,7 +235,7 @@ const Hero = (() => {
     const eq = inv && o.canEquip;
     return html`<div class="row inv-row">${eq ? html`<button type="button" class="tickbox" data-act="inv-eq" data-i="${i}" aria-pressed="${!!it.eq}" aria-label="${it.eq ? 'Take off' : 'Equip'} ${o.name}" title="${it.eq ? 'Equipped' : 'Not equipped'}" ${edit ? '' : 'disabled'}>${it.eq ? icon('check') : ''}</button>` : ''}
       <span class="main"><button type="button" class="linkish" data-act="${scope}-open" data-i="${i}">${o.name}</button>
-        <span class="sub" style="display:block;white-space:normal">${[o.kind, o.wt ? Math.round(o.wt * cleanQty(it.q) * 10) / 10 + ' lb' : '', it.eq && o.canEquip ? (o.works ? 'in use' : 'needs attunement') : '', it.note].filter(Boolean).join(' · ')}</span></span>
+        <span class="sub" style="display:block;white-space:normal">${[o.kind, o.wt ? Math.round(o.wt * cleanQty(it.q) * 10) / 10 + ' lb' : '', it.eq && o.canEquip ? (o.works ? 'in use' : 'needs attunement') : '', it.worth ? 'worth ' + priceText(num(it.worth)) + (cleanQty(it.q) > 1 ? ' each' : '') : '', it.note].filter(Boolean).join(' · ')}</span></span>
       <div class="stepper"><button type="button" data-act="${scope}-q" data-i="${i}" data-d="-1" aria-label="One fewer" ${edit && cleanQty(it.q) > 0 ? '' : 'disabled'}>−</button><span class="val num">${cleanQty(it.q)}</span><button type="button" data-act="${scope}-q" data-i="${i}" data-d="1" aria-label="One more" ${edit ? '' : 'disabled'}>+</button></div>
       ${inv && o.attune ? html`<div class="chips" style="flex-basis:100%"><button type="button" class="chip" data-act="inv-at" data-i="${i}" aria-pressed="${!!it.at}" ${edit && (it.at || (attunedCount || 0) < 3) ? '' : 'disabled'}>${it.at ? 'Attuned' : 'Attune'}</button></div>` : ''}</div>`;
   }

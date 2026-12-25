@@ -15,7 +15,8 @@ extension. Almost every host has both.
 2. In cPanel open **File Manager** and go to `public_html` (or a folder inside it,
    for example `public_html/table`, if the site is for other things too).
 3. Upload everything inside `dist-php`: `index.html`, `api.php`, `.htaccess`,
-   `config.sample.php` and the `data` and `vendor` folders. The easiest way is to
+   `config.sample.php`, `sw.js`, `manifest.webmanifest` and the `app`, `data` and
+   `vendor` folders. The easiest way is to
    zip the folder's contents on your computer, upload the zip, then right-click it →
    **Extract**.
 4. `.htaccess` starts with a dot, so it may be hidden: in File Manager, **Settings** →
@@ -33,7 +34,7 @@ In cPanel open **Select PHP Version** (or **MultiPHP Manager**):
 
 In cPanel open **SSL/TLS Status** (or **Let's Encrypt**) and get a free certificate
 for your domain. Then always use the `https://` address. Passwords travel safely and
-sign-in cookies are marked secure.
+sign-in cookies are marked secure. The app for phones needs it too.
 
 ## 4. Settings (optional, but read this)
 
@@ -65,6 +66,13 @@ As owner you can, in **People and settings**:
 - make other people DMs, or players again;
 - reset someone's password if they forget it;
 - download and restore backups.
+
+## On a phone
+
+Friends can put the table on their home screen: **People and settings → Put it on your
+phone**. It opens like any other app, starts faster, and shows their heroes without
+internet too, to read and to roll dice. What a phone keeps for that is only what that
+person may see, and signing out removes it.
 
 ## Backups
 
@@ -110,5 +118,6 @@ use **Restore backup** with that file. Everyone then makes an account on the new
   `'accounts' => false, 'password' => 'YOUR PASSWORD',`. Accounts are better: they
   stop players moving monsters or editing other people's heroes.
 - Up to 40 open pages at once, across all campaigns.
-- Updating to a new version: upload the new `index.html`, `api.php`, `data` and `vendor`
-  again. Your `config.php` and `tt-data` stay as they are.
+- Updating to a new version: upload everything inside the new `dist-php` over the old
+  files. Your `config.php` and `tt-data` aren't in it, so they stay as they are. Phones
+  and computers that have the page notice the new version by themselves.

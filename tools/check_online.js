@@ -212,6 +212,20 @@ const freePort = () => new Promise((res) => {
     expect((await tokenAt(ann, tok)) === 9, 'the token isn’t back where it was');
     expect(await ann.evaluate(() => window.told.some((m) => /kept and sent/.test(m))), 'nothing said that the move was being kept');
   });
+  await step('the DM’s table is closed: a friend still reads the heroes, and is back by themselves when it opens', async () => {
+    await bob.reload();
+    await until(bob, () => typeof Store !== 'undefined' && Store.S.loaded && !!Store.S.cold, null, 12000);
+    await until(bob, () => /table isn’t open.*You can read everything/.test(document.getElementById('coldNote').textContent));
+    expect(await bob.evaluate(() => Store.S.chars.size > 0 && Store.S.readOnly && Store.S.mode === 'remote'), 'the heroes aren’t there');
+    await host.goto(URL_);
+    await until(bob, () => !Store.S.cold && !Store.S.offline && !Store.S.readOnly && document.getElementById('coldNote').hidden, null, 30000);
+    // opened from the home screen: the address has no invite link, it goes back to the table they were at
+    const app = await bob.context().newPage();
+    await app.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    await app.goto(URL_);
+    await until(app, () => typeof Store !== 'undefined' && Store.S.loaded && Store.S.p2p && Store.S.p2p.role === 'guest', null, 15000);
+    await app.close();
+  });
   if (SHOTS) for (const p of [ann, bob]) await p.screenshot({ path: path.join(SHOTS, `online-${p.label}.png`) }).catch(() => {});
 
   for (const p of pages) results.push([p.errs.length ? 'FAIL' : 'ok', p.label + ': no page errors', p.errs.slice(0, 3).join(' | ')]);

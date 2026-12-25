@@ -395,7 +395,7 @@ const Builder = (() => {
       <section class="card"><div class="card-title"><h3>Who they are</h3></div>
         <label class="field"><span>Name</span><div class="btn-row nowrap"><input type="text" id="b-name" data-bind="name" value="${c.name}" maxlength="60" placeholder="Thorin Ironfoot" autocomplete="off"><button type="button" class="btn btn-ghost btn-sm" data-act="name">Suggest</button></div></label>
         <div class="field"><span>Token color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="color" data-c="${col}" aria-pressed="${c.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
-        <div class="field"><span>Portrait</span><div class="btn-row">${portrait ? disc(c.name, c.color, portrait, 'lg') : ''}<label class="btn btn-sm">${icon('upload')} ${portrait ? 'Change photo' : 'Add a photo'}<input type="file" id="b-portrait" accept="image/*" class="sr"></label>${portrait ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="portrait-clear">Remove</button>` : ''}</div></div></section>
+        <div class="field"><span>Portrait</span><div class="btn-row">${portrait ? disc(c.name, c.color, portrait, 'lg') : ''}<button type="button" class="btn btn-sm" data-act="portrait-pick">${icon('image')} Choose a picture</button><label class="btn btn-sm">${icon('upload')} Add a photo<input type="file" id="b-portrait" accept="image/*" class="sr"></label>${portrait ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="portrait-clear">Remove</button>` : ''}</div></div></section>
       <section class="card"><div class="card-title"><h3>Rules for this hero</h3></div>
         <div class="field"><span>Leveling</span><div class="seg full"><button type="button" data-act="opt" data-k="xpMode" data-v="" aria-pressed="${c.xpMode !== 'xp'}">Milestones</button><button type="button" data-act="opt" data-k="xpMode" data-v="xp" aria-pressed="${c.xpMode === 'xp'}">Experience points</button></div></div>
         <div class="field"><span>Weight</span><div class="seg full">${[['simple', 'Simple'], ['variant', 'Step by step'], ['none', 'Off']].map(([v, l]) => html`<button type="button" data-act="opt" data-k="enc" data-v="${v}" aria-pressed="${(c.enc || 'simple') === v}">${l}</button>`)}</div></div>
@@ -924,6 +924,12 @@ const Builder = (() => {
       case 'portrait-clear':
         c.portrait = '';
         break;
+      case 'portrait-pick':
+        return Table.readyPicture({ group: 'people' }, (id) => {
+          c.portrait = id;
+          saveDraft();
+          redraw();
+        });
       case 'cls-change':
         return Sheet.open({
           title: 'Change class',

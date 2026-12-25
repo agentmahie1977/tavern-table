@@ -160,6 +160,7 @@ const Layers = (() => {
     if (o.src) return Board.safeImg(o.src);
     const ref = o.ref || o;
     if (!ref || !ref.mapId) return null;
+    if (Pics.is(ref.mapId)) return Pics.url(ref.mapId);
     const m = S.maps.get(ref.mapId);
     if (!m) Store.fetchMap(ref);
     return m && m.status === 'ready' ? m.url : null;
@@ -458,6 +459,7 @@ const Layers = (() => {
     let out = wallsSvg();
     if (trail) out += line(trail.pts, '#f3cf78');
     if (draft && draft.svg) out += draft.svg();
+    out += ghostSvg();
     if (poly) {
       const w = Math.max(2, 3 / B.V.z);
       out += (poly.pts.length > 1 ? line(poly.pts, '#f3cf78') : '') + `<circle cx="${poly.pts[0][0]}" cy="${poly.pts[0][1]}" r="${w * 3}" fill="#f3cf78" stroke="#0a1512" stroke-width="${w}"/>`;
@@ -1026,6 +1028,8 @@ const Layers = (() => {
         return isDm() ? tap(() => pinSheet(null, wx, wy)) : null;
       case 'text':
         return mayDraw() ? tap(() => textSheet(null, wx, wy)) : null;
+      case 'stamp':
+        return mayDraw() && stamp ? tap(() => putStamp(wx, wy)) : null;
       case 'fx': {
         const beam = Fx.LINES.includes(O.fx);
         const go = (z) => Fx.send(Object.assign(Fx.pick(O.fx), { c: O.fxc, x: Math.round(wx), y: Math.round(wy), x2: Math.round(z[0]), y2: Math.round(z[1]), s: O.scale }));
@@ -1255,6 +1259,11 @@ const Layers = (() => {
         return bar('Draw', O.draw === 'poly' ? 'Tap the corners, then the first one again.' : 'Drag on the map. Hold Shift to keep to the grid.', seg('o-draw', [['free', 'Freehand'], ['line', 'Line'], ['arrow', 'Arrow'], ['rect', 'Box'], ['oval', 'Oval'], ['poly', 'Shape']], O.draw) + `<div class="tb-row"><span class="small muted">Line</span>${dots('o-stroke', O.stroke)}</div><div class="tb-row"><span class="small muted">Fill</span>${dots('o-fill', O.fill, 1)}</div>` + seg('o-sw', [[2, 'Fine'], [5, 'Medium'], [12, 'Thick'], [28, 'Broad']], O.sw) + `<div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="draw-clear">Clear ${S.dm ? 'all' : 'my'} drawings</button></div>`);
       case 'text':
         return bar('Write on the map', 'Tap where the words should go.', `<div class="tb-row">${dots('o-stroke', O.stroke)}</div>`);
+      case 'stamp':
+        if (!stamp) return '';
+        return `<div class="aimbar toolbar stampbar"><div class="main"><div class="title">${esc(stamp.n)}</div><div class="small muted">Tap the map to put it there, and again for another one.</div></div>
+          <div class="btn-row"><span class="mini-pic">${Pics.url(stamp.id) ? `<img alt="" src="${esc(Pics.url(stamp.id))}" style="transform:rotate(${stamp.rot}deg)">` : ''}</span><button type="button" class="btn btn-sm" data-act="st-rot">Turn</button><button type="button" class="btn btn-sm btn-icon" data-act="st-less" aria-label="Smaller" title="Smaller">−</button><button type="button" class="btn btn-sm btn-icon" data-act="st-more" aria-label="Bigger" title="Bigger">+</button><button type="button" class="btn btn-sm" data-act="lt" data-t="pics">${icon('image')} Another</button></div>
+          <div class="btn-row">${chip('st-snap', stamp.snap, 'On the grid')}${chip('st-mix', stamp.mix, 'Mix them up')}<button type="button" class="btn btn-primary btn-sm" data-act="tool-done">Done</button></div></div>`;
       case 'patch':
         return bar('Colored area', 'Drag it out on the map.', seg('o-area', [['circle', 'Round'], ['rect', 'Box'], ['cone', 'Cone']], O.area) + `<select data-sel="pat" aria-label="Pattern">${Object.entries(PATTERNS).map(([k, p]) => `<option value="${k}" ${O.pat === k ? 'selected' : ''}>${p[0]}</option>`).join('')}</select>`);
       case 'fx':
@@ -1339,6 +1348,11 @@ const Layers = (() => {
       B.renderFx();
       return true;
     }
+    if (/^st-/.test(a) && stamp) {
+      stampAct(a);
+      B.renderHud();
+      return true;
+    }
     switch (a) {
       case 'toolbox':
         boxOpen = !boxOpen;
@@ -1371,6 +1385,12 @@ const Layers = (() => {
         poly = null;
         wallSel = -1;
         if (ruler) dropRuler();
+        if (tool() === 'stamp' && stamp && stamp.ids.length === 1 && S.objs.has(stamp.ids[0])) {
+          // just one: keep hold of it, so it can be made to fit
+          setTool('select');
+          setPick(['o:' + stamp.ids[0]]);
+          break;
+        }
         setTool('select');
         break;
       case 'pause':
@@ -1877,9 +1897,10 @@ const Layers = (() => {
   }
 
   /* -------------------------------------------------------- pictures */
+  let shelf = null; // where the picture sheet was left, so the next one is a tap away
   function openPictures() {
     const { html, Sheet, icon: ic, toast, raw: rawHtml } = K();
-    const st = { q: '' };
+    const st = (shelf = Object.assign(shelf || Pics.shelfState('art'), { q: '' }));
     const place = async (doc) => {
       const [x, y] = B.cellCenter(...Board.viewCenterCell());
       const g = B.grid.size;
@@ -1894,18 +1915,31 @@ const Layers = (() => {
       O.ly = layerNow();
       setTimeout(() => setPick(['o:' + id]), 80);
     };
-    Sheet.open({
+    ['scenery', 'pictures'].forEach((f) => Pics.need(f, true));
+    const cur = Sheet.open({
       title: 'Pictures for the map',
       wide: true,
       live: ['files', 'maps'],
       render() {
-        const files = Table.fileList('img', st.q);
-        return html`<div class="btn-row"><label class="btn btn-primary">${ic('upload')} Add a picture<input type="file" id="picFile" accept="image/*" class="sr" multiple></label></div>
-          <p class="hint">${S.dm ? 'Pictures you add are kept in the art library for next time.' : 'Pictures are made small enough to load quickly for everyone.'}</p>
-          ${S.dm && S.files.size ? html`<label class="field"><span>Art library</span><input type="search" id="picQ" value="${st.q}" placeholder="Name or tag"></label><div class="pic-grid">${files.slice(0, 80).map((f) => html`<button type="button" class="pic" data-act="file" data-id="${f.id}" title="${f.name}">${picUrl(f) ? rawHtml(`<img alt="" src="${esc(picUrl(f))}">`) : ''}<span>${f.name}</span></button>`)}</div>` : ''}
-          ${STICKERS.map(([n, list]) => html`<div><div class="label">${n}</div><div class="stk-row">${glyphs(list).map((e) => html`<button type="button" class="stk" data-act="em" data-e="${e}">${e}</button>`)}</div></div>`)}`;
+        const q = st.q.trim();
+        const lib = S.dm && S.files.size > 0;
+        if (st.tab === 'lib' && !lib) st.tab = 'art';
+        const files = lib && (q || st.tab === 'lib') ? Table.fileList('img', st.q).slice(0, 80) : [];
+        return html`<div class="btn-row nowrap"><input type="search" id="picQ" value="${st.q}" placeholder="Search: tree, chest, wolf…" aria-label="Search the pictures" autocomplete="off"><label class="btn">${ic('upload')} Add your own<input type="file" id="picFile" accept="image/*" class="sr" multiple></label></div>
+          ${q ? '' : html`<div class="seg full">${[['art', 'Things'], ['ic', 'Creatures'], ...(lib ? [['lib', 'My pictures']] : []), ['em', 'Symbols']].map(([k, l]) => html`<button type="button" data-act="tab" data-v="${k}" aria-pressed="${st.tab === k}">${l}</button>`)}</div>`}
+          ${files.length ? html`<div class="pic-grid">${files.map((f) => html`<button type="button" class="pic" data-act="file" data-id="${f.id}" title="${f.name}">${picUrl(f) ? rawHtml(`<img alt="" src="${esc(picUrl(f))}">`) : ''}<span>${f.name}</span></button>`)}</div>` : ''}
+          ${q || st.tab === 'art' || st.tab === 'ic' ? Pics.shelf(st) : ''}
+          ${!q && st.tab === 'em' ? STICKERS.map(([n, list]) => html`<div><div class="label">${n}</div><div class="stk-row">${glyphs(list).map((e) => html`<button type="button" class="stk" data-act="em" data-e="${e}">${e}</button>`)}</div></div>`) : ''}
+          ${st.tab === 'lib' && !q ? html`<p class="hint">Pictures you add are kept here for next time.</p>` : ''}`;
       },
-      act(a, b) {
+      act(a, b, e, draw) {
+        const id = Pics.shelfAct(a, b, st, draw);
+        if (typeof id === 'string') return startStamp(id);
+        if (id) return;
+        if (a === 'tab') {
+          st.tab = b.dataset.v;
+          return draw();
+        }
         if (a === 'em') return place({ em: b.dataset.e, cells: 1 });
         const f = a === 'file' && S.files.get(b.dataset.id);
         if (f) place({ ref: { mapId: f.mapId, chunks: f.chunks, mime: f.mime }, w0: f.w, h0: f.h, name: f.name });
@@ -1929,6 +1963,73 @@ const Layers = (() => {
         }
       },
     });
+    cur.unsubs.push(Store.on('pics', cur.draw)); // also while the search box has the cursor
+  }
+
+  /* ------------- ready-made things: every tap on the map puts one down */
+  // id, name, size in squares, turn, how much bigger, kept to the grid, each one a bit different
+  let stamp = null;
+  let ghost = null; // where the mouse is
+  const ALIGNED = ['hedge', 'log', 'pond', 'puddle']; // plants and rocks look better turned at random, these don't
+  function startStamp(id) {
+    const [w, h] = Pics.size(id);
+    const wild = Pics.shelfOf(id) === 'nature' && !ALIGNED.includes(id.replace('pic:m-', ''));
+    stamp = { id, n: Pics.label(id), w, h, rot: 0, k: 1, snap: !wild, mix: wild, ids: [] };
+    nextStamp();
+    K().Sheet.close(true);
+    if (UI.show) UI.show('table');
+    boxOpen = false;
+    setPick([]);
+    Board.selectTok(null);
+    setTool('stamp');
+  }
+  function nextStamp() {
+    stamp.mr = stamp.mix ? Math.floor(Math.random() * 360) : 0;
+    stamp.mk = stamp.mix ? 0.85 + Math.random() * 0.3 : 1;
+  }
+  function stampBox(x, y) {
+    const g = B.grid.size;
+    const w = stamp.w * g * stamp.k * stamp.mk;
+    const h = stamp.h * g * stamp.k * stamp.mk;
+    const rot = (stamp.rot + stamp.mr) % 360;
+    let [cx, cy] = [x, y];
+    if (stamp.snap && B.geo.type !== 'sq') [cx, cy] = B.cellCenter(...B.cellOf(x, y));
+    else if (stamp.snap) {
+      // over an odd number of squares its middle is the middle of a square, over an even number a grid line;
+      // something thin (a door, a fence) may lie on a line or in the middle
+      const turned = rot % 180 === 90;
+      const on = (v, len, i) => {
+        const thin = len < g * 0.55;
+        const off = !thin && Math.max(1, Math.round(len / g)) % 2 ? g / 2 : 0;
+        return B.snapPoint(...(i ? [0, v - off] : [v - off, 0]), thin ? g / 2 : g)[i] + off;
+      };
+      cx = on(x, turned ? h : w, 0);
+      cy = on(y, turned ? w : h, 1);
+    }
+    return { x: r1(cx - w / 2), y: r1(cy - h / 2), w: r1(w), h: r1(h), rot };
+  }
+  function putStamp(x, y) {
+    const s = stamp;
+    add(Object.assign({ k: 'img', src: s.id, name: s.n, w0: Math.round(s.w * 100), h0: Math.round(s.h * 100) }, stampBox(x, y))).then((id) => s.ids.push(id));
+    nextStamp();
+    B.renderFx();
+  }
+  const ghostSvg = () => {
+    const u = stamp && ghost && tool() === 'stamp' && Pics.url(stamp.id);
+    if (!u) return '';
+    const b = stampBox(...ghost);
+    return `<image href="${esc(u)}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" preserveAspectRatio="none" opacity="0.6" transform="rotate(${b.rot} ${r1(b.x + b.w / 2)} ${r1(b.y + b.h / 2)})"/>`;
+  };
+  function stampAct(a) {
+    if (a === 'st-rot') stamp.rot = (stamp.rot + (stamp.mix ? 45 : 90)) % 360;
+    else if (a === 'st-more') stamp.k = clamp(stamp.k * 1.25, 0.3, 6);
+    else if (a === 'st-less') stamp.k = clamp(stamp.k / 1.25, 0.3, 6);
+    else if (a === 'st-snap') stamp.snap = !stamp.snap;
+    else if (a === 'st-mix') {
+      stamp.mix = !stamp.mix;
+      nextStamp();
+    }
+    B.renderFx();
   }
   // a picture from this device: DMs keep it in the art library, players' small ones travel inside the document
   async function picDoc(file) {
@@ -1962,6 +2063,7 @@ const Layers = (() => {
     if (Array.isArray(t.sides) && t.sides.length) return t.sides[clamp(Math.floor(num(t.side)), 0, t.sides.length - 1)];
     return t.ref || null;
   }
+  H.face = faceOf;
   H.token = (t, el, info) => {
     const see = B.dmEye() || Board.ownsToken(t);
     el.classList.toggle('is-pick', pick.has('t:' + t.id));
@@ -2190,8 +2292,14 @@ const Layers = (() => {
     root.querySelectorAll('.layer-objs').forEach((el) => (elLayer[el.dataset.ly] = el));
     root.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'mouse') lastPointer = B.toWorld(e.clientX, e.clientY);
+      if (tool() !== 'stamp') return;
+      ghost = lastPointer && !e.target.closest('.hud, .toolbar, .toolbox, button') ? lastPointer : null;
+      B.renderFx();
     }, { passive: true });
-    root.addEventListener('pointerleave', () => (lastPointer = null));
+    root.addEventListener('pointerleave', () => {
+      lastPointer = ghost = null;
+      if (tool() === 'stamp') B.renderFx();
+    });
     root.addEventListener('change', (e) => {
       const k = e.target.dataset && e.target.dataset.sel;
       if (!k) return;

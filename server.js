@@ -50,8 +50,12 @@ const MAX_PEERS = 40;
 function buildPage() {
   const body = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
     .split('\n').filter((l) => !/fonts\.(googleapis|gstatic)\.com/.test(l)).join('\n');
-  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
-    '<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>' +
+  // the same head as tools/build.py writes: the stamps the service worker goes by, and what makes it an app on a phone
+  const appHead = fs.readFileSync(path.join(ROOT, 'app', 'head.html'), 'utf8').trim();
+  const stamp = crypto.createHash('sha1').update(appHead + body).digest('hex').slice(0, 12) + ' ' + (/const BUILD_V = '([0-9a-f]{6,40})'/.exec(body) || [])[1];
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
+    '<meta name="tt-build" content="' + stamp + '"><meta name="tt-host" content="node">\n' + appHead +
+    '\n<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>' +
     body + '</body></html>';
 }
 const PAGE = buildPage();
@@ -60,8 +64,11 @@ const zlib = require('zlib');
 const PAGE_GZ = zlib.gzipSync(PAGE);
 const PAGE_TAG = '"' + crypto.createHash('sha1').update(PAGE).digest('hex').slice(0, 16) + '"';
 const dataGz = new Map();
+// the table as an app: its manifest, icons and service worker (browsers use them over https, or on this computer itself)
+const APP_FILES = new Map([['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', 'text/javascript; charset=utf-8']]);
+fs.readdirSync(path.join(ROOT, 'app')).filter((n) => /^icon[\w-]*\.(png|svg)$/.test(n)).forEach((n) => APP_FILES.set('/app/' + n, n.endsWith('.svg') ? 'image/svg+xml' : 'image/png'));
 const wantsGzip = (req) => /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
-const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features', 'gear', 'compendium']);
+const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features', 'gear', 'compendium', 'pictures', 'scenery']);
 
 /* ---------------------------------------------------------- documents */
 // paths look like "tokens/t123"; map pieces ("mapchunks/...") are kept as files
@@ -321,6 +328,14 @@ function allowed(t, p, op, cur, next, user) {
     return isObj(next.cards) && Object.keys(was).every((k) => same(was[k], next.cards[k]));
   }
   if (col === 'shops') return !!cur && !!next && cur.vis === 'all' && !!cur.open && sameBut(cur, next, ['items']);
+  if (col === 'dates') {
+    // the DM sets the date; everyone else says whether they can come, and only for themselves
+    if (!cur || !next || !sameBut(cur, next, ['ans']) || !isObj(next.ans)) return false;
+    const was = isObj(cur.ans) ? cur.ans : {};
+    const a = next.ans[me];
+    if (a != null && !(isObj(a) && ['y', 'm', 'n'].includes(a.v) && sameBut({}, a, ['v', 'n', 'at']) && String(a.n || '').length <= 60 && typeof (a.at || 0) === 'number')) return false;
+    return [...new Set(Object.keys(was).concat(Object.keys(next.ans)))].every((k) => k === me || same(was[k], next.ans[k]));
+  }
   if (col === 'scenes') {
     // players open and close ordinary doors, nothing else
     if (!cur || !next || !sameBut(cur, next, ['open'])) return false;
@@ -576,6 +591,10 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, head);
       return fs.createReadStream(path.join(ROOT, 'data', dm[1] + '.json')).pipe(res);
+    }
+    if (req.method === 'GET' && APP_FILES.has(route)) {
+      res.writeHead(200, { 'content-type': APP_FILES.get(route), 'cache-control': route.startsWith('/app/') ? 'public, max-age=86400' : 'no-cache' });
+      return fs.createReadStream(path.join(ROOT, 'app', path.basename(route))).pipe(res);
     }
     if (route === '/api/hello') {
       if (ACCOUNTS) {
