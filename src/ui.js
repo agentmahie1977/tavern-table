@@ -409,9 +409,18 @@ const UI = (() => {
   }
   function renderTabs() {
     const tabs = TABS.filter((t) => !t.dm || S.dm);
-    const nav = $('#tabs');
-    setHTML(nav, tabs.map((t) => html`<button type="button" class="tab" data-tab="${t.id}" aria-selected="${tab === t.id}"><span class="${t.id === 'log' && unseenLog && tab !== 'log' ? 'tab-badge' : ''}">${icon(t.icon)}</span><span>${t.label}</span></button>`));
-    setHTML($('#sideTabs'), html`${tabs.filter((t) => t.id !== 'table').map((t) => html`<button type="button" class="side-tab" data-tab="${t.id}" aria-selected="${sideTab === t.id}"><span class="${t.id === 'log' && unseenLog && sideTab !== 'log' ? 'tab-badge' : ''}">${icon(t.icon)}</span><span>${t.label}</span></button>`)}<button type="button" class="side-tab side-wide-btn" id="sideWide" aria-pressed="${sideWide}" title="Wider panel" aria-label="Wider panel">${icon('wide')}</button>`);
+    const one = (cls) => (t) => html`<button type="button" class="${cls}" data-tab="${t.id}"><span>${icon(t.icon)}</span><span>${t.label}</span></button>`;
+    setHTML($('#tabs'), tabs.map(one('tab')));
+    setHTML($('#sideTabs'), html`${tabs.filter((t) => t.id !== 'table').map(one('side-tab'))}<button type="button" class="side-tab side-wide-btn" id="sideWide" title="Wider panel" aria-label="Wider panel">${icon('wide')}</button>`);
+    // which one is open, and the dot for news, are marks on buttons that stay
+    const mark = (el, cur) => el.querySelectorAll('[data-tab]').forEach((b) => {
+      const id = b.dataset.tab;
+      if ((b.getAttribute('aria-selected') === 'true') !== (id === cur) || !b.hasAttribute('aria-selected')) b.setAttribute('aria-selected', String(id === cur));
+      b.firstElementChild.classList.toggle('tab-badge', id === 'log' && unseenLog && cur !== 'log');
+    });
+    mark($('#tabs'), tab);
+    mark($('#sideTabs'), sideTab);
+    $('#sideWide').setAttribute('aria-pressed', String(sideWide));
   }
   function show(id) {
     if (id === 'encounter' && !S.dm) id = 'heroes';
@@ -441,11 +450,12 @@ const UI = (() => {
   }
   function applyPanels() {
     const p = currentPanel();
+    const fresh = p && panels[p] && panels[p].el.hidden;
     $('#side').hidden = !p;
-    for (const k in panels) panels[k].el.hidden = k !== p;
+    for (const k in panels) if (panels[k].el.hidden !== (k !== p)) panels[k].el.hidden = k !== p;
     if (p) renderPanel(p, true);
+    if (fresh && panels[p].opened) panels[p].opened();
     sizeSide();
-    Board.refresh();
   }
   // a wider side panel: for the two builders, and whenever the person asks for one
   function sizeSide() {
@@ -466,18 +476,23 @@ const UI = (() => {
     }
     if (p.typing && !force) {
       dirty.add(id);
+      if (p.fill && p.el.firstChild) p.fill();
       return;
     }
     dirty.delete(id);
     const s = html`<div class="panel-in">${p.render()}</div>`.__html;
-    if (s === p.last && p.el.firstChild) return;
+    if (s === p.last && p.el.firstChild) return p.fill && p.fill();
     p.last = s;
     const st = p.el.scrollTop;
     const [fid, caret] = focusInfo(p.el);
+    // a list that keeps itself up to date (fill) moves over as it is
+    const kept = p.fill && p.el.querySelector('[data-kept]');
     p.el.innerHTML = s;
+    if (kept) p.el.querySelector('[data-kept]').replaceWith(kept);
     keepFolds(p.el);
     p.el.scrollTop = st;
     restoreFocus(p.el, fid, caret);
+    if (p.fill) p.fill();
     if (p.after) p.after();
     if (id === 'heroes' || id === 'encounter') sizeSide();
   }
@@ -3169,7 +3184,8 @@ const UI = (() => {
       },
       input: (t) => Chat.input(t),
       change: (t) => Chat.change(t),
-      after: () => Chat.scroll(),
+      fill: () => Chat.fill(),
+      opened: () => Chat.scroll(),
     });
     panel('journal', { render: () => Table.journal(), act: (a, b, e) => Table.journalAct(a, b, e), input: (t) => Table.journalInput(t), change: (t) => Table.journalChange(t) });
     panel('tools', { render: () => Table.tools(), act: (a, b, e) => Table.toolsAct(a, b, e), input: (t) => Table.toolsInput(t), change: (t) => Table.toolsChange(t) });
@@ -3196,7 +3212,10 @@ const UI = (() => {
     });
     document.getElementById('settingsBtn').addEventListener('click', openPeople);
     document.getElementById('scenePill').addEventListener('click', () => (S.dm ? Scenes.open() : toast(`The DM is showing “${Store.activeScene().name || 'Blank grid'}”.`)));
-    window.matchMedia('(min-width: 960px)').addEventListener('change', () => applyPanels());
+    window.matchMedia('(min-width: 960px)').addEventListener('change', () => {
+      applyPanels();
+      Board.refresh();
+    });
     document.getElementById('board').classList.toggle('show-names', !!showNames);
 
     Store.on('chars', () => schedule('heroes', 'encounter', 'combat'));
@@ -3235,7 +3254,7 @@ const UI = (() => {
     Store.on('log', (fresh) => {
       const viewing = currentPanel() === 'log';
       const note = Chat.arrived(fresh || [], viewing);
-      if (viewing && !panels.log.typing) schedule('log');
+      if (viewing) schedule('log');
       if (note && !viewing) {
         unseenLog = true;
         renderTabs();
@@ -3248,6 +3267,7 @@ const UI = (() => {
     Store.on('me', () => schedule('journal', 'tools'));
     renderTabs();
     applyPanels();
+    Board.refresh();
     renderTop();
   }
   function afterBoot() {

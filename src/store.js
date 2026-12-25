@@ -242,6 +242,10 @@ const Store = (() => {
   }
 
   /* -------------------------------------------- local stand-in backend */
+  const savers = new Set(); // the open tables of this device: each saves what is still waiting
+  const saveNow = () => savers.forEach((f) => f());
+  addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', () => document.hidden && saveNow());
   function localBackend(cid) {
     const KEY = 'tt.local.v1' + campSuffix(cid || 'main');
     const M = mirror();
@@ -254,33 +258,50 @@ const Store = (() => {
     try {
       bc = new BroadcastChannel('tt.local.db' + campSuffix(cid || 'main'));
     } catch (e) { /* no channel */ }
-    let saveT = 0;
+    let saveT = 0; // a save is waiting
+    let savedAt = 0;
     let saveFailed = false;
-    // save right after the current batch of changes. Not on a timer: browsers slow timers down in
-    // background tabs, and a DM's hosting tab often is one, so a reload could lose the last changes.
     let stopped = false;
+    // The browser takes the whole table as one text, so each document's part of it is kept: only what changed is
+    // written out again (documents never change, a new one takes their place).
+    const texts = new WeakMap();
+    function textOf(d) {
+      let t = texts.get(d);
+      if (t === undefined) texts.set(d, (t = JSON.stringify(d)));
+      return t;
+    }
+    function save() {
+      if (!saveT) return;
+      clearTimeout(saveT);
+      saveT = 0;
+      if (stopped) return;
+      savedAt = Date.now();
+      try {
+        let s = '';
+        docs.forEach((d, p) => {
+          if (!p.startsWith('mapchunks/')) s += (s ? ',' : '') + JSON.stringify(p) + ':' + textOf(d);
+        });
+        localStorage.setItem(KEY, '{' + s + '}');
+        if (saveFailed) toastFn('This device can save the table again.');
+        saveFailed = false;
+      } catch (e) {
+        console.warn('saving the table on this device failed', e);
+        // the page keeps working from memory, but a reload would lose every change since: say so once
+        if (!saveFailed) toastWarn('This device’s storage is full, so changes aren’t being saved. Download a backup (People and settings) and remove old maps or pictures.');
+        saveFailed = true;
+      }
+    }
+    // Save right after the current batch of changes; when they come thick and fast, a few times a second. In a tab in the
+    // background always at once: browsers slow its timers down, and a DM's hosting tab often is one.
     function persist() {
       if (saveT || stopped) return;
-      saveT = 1;
-      queueMicrotask(() => {
-        saveT = 0;
-        if (stopped) return;
-        try {
-          const o = {};
-          docs.forEach((d, p) => {
-            if (!p.startsWith('mapchunks/')) o[p] = d;
-          });
-          localStorage.setItem(KEY, JSON.stringify(o));
-          if (saveFailed) toastFn('This device can save the table again.');
-          saveFailed = false;
-        } catch (e) {
-          console.warn('saving the table on this device failed', e);
-          // the page keeps working from memory, but a reload would lose every change since: say so once
-          if (!saveFailed) toastWarn('This device’s storage is full, so changes aren’t being saved. Download a backup (People and settings) and remove old maps or pictures.');
-          saveFailed = true;
-        }
-      });
+      const since = Date.now() - savedAt;
+      if (document.hidden || since > 300 || since < 0) {
+        saveT = -1;
+        queueMicrotask(save);
+      } else saveT = setTimeout(save, 300 - since);
     }
+    savers.add(save);
     // Map pieces are too big for localStorage, so they live in IndexedDB (best effort)
     const idb = (() => {
       let dbp = null;
@@ -538,7 +559,7 @@ const Store = (() => {
   const serverTable = (user, cid) => 's|' + ((user && user.id) || '-') + '|' + (cid || 'main');
   async function findServer() {
     if (!/^https?:$/.test(location.protocol)) return null;
-    if (/\.github\.io$/.test(location.hostname)) return null; // GitHub Pages can't run the table server: skip the check
+    if (/\.github\.io$/.test(location.hostname) || (!HOST && metaOf('tt-build'))) return null; // the plain website (docs/) has no table server behind it
     const known = lastServer(); // this address answered before
     let key = LS.get('tt.key', '') || '';
     let absent = 0; // answers that say there is no table server at this address
@@ -546,7 +567,11 @@ const Store = (() => {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), known || HOST ? 10000 : 4000);
       try {
-        const r = await fetch(apiUrl('api/hello' + q), { cache: 'no-store', signal: ctl.signal });
+        const u = apiUrl('api/hello' + q);
+        // the page may have asked already, before this program was here (app/head.html)
+        const early = window.TT_ASKED && window.TT_ASKED.u === u ? window.TT_ASKED.r : null;
+        window.TT_ASKED = null;
+        const r = await (early ? Promise.race([early, new Promise((ok, no) => ctl.signal.addEventListener('abort', () => no(new Error('no answer'))))]) : fetch(u, { cache: 'no-store', signal: ctl.signal }));
         const j = await r.json().catch(() => null);
         if (j && j.tavern) return { status: r.status, j };
         if (r.status === 404 || r.status === 405) absent++;
@@ -2686,6 +2711,7 @@ const Store = (() => {
     if (S.camp !== 'main' && !(LS.get('tt.campaigns', []) || []).some((c) => c && c.id === S.camp)) S.camp = 'main';
   }
   function dropHere(id) {
+    saveNow();
     LS.set('tt.campaigns', (LS.get('tt.campaigns', []) || []).filter((c) => c && c.id !== id));
     ['tt.local.v1', 'tt.room'].forEach((k) => LS.set(k + campSuffix(id), null));
     const main = LS.get('tt.local.v1', {}) || {};
@@ -3196,6 +3222,7 @@ const Store = (() => {
       return out;
     }
     // this device's storage (solo, or hosting from the GitHub link)
+    saveNow();
     for (const c of out.campaigns) {
       const sfx = campSuffix(c.id);
       out.tables[c.id] = Object.assign({}, LS.get('tt.local.v1' + sfx, {}) || {}, await idbAll('tt.local.maps' + sfx));
@@ -3251,6 +3278,7 @@ const Store = (() => {
       for (const c of camps) if (c.id !== 'main' && !(b.tables.main || {})['campaigns/' + c.id]) await Store.db.doc('campaigns/' + c.id).set({ name: String(c.name || 'Campaign').slice(0, 60), created: Date.now() });
       return true;
     }
+    saveNow();
     const reg = LS.get('tt.campaigns', []) || [];
     camps.forEach((c) => c.id !== 'main' && !reg.some((x) => x.id === c.id) && reg.push({ id: c.id, name: String(c.name || 'Campaign').slice(0, 60), created: Date.now() }));
     LS.set('tt.campaigns', reg);

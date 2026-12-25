@@ -68,6 +68,8 @@ const App = (() => {
     const keep = () => sw.ready.then((r) => {
       const less = navigator.connection && navigator.connection.saveData;
       const files = (less ? FILES.slice(0, 4) : FILES).map((n) => `data/${n}.json?v=${FILES_V}`);
+      const program = document.querySelector('script[src^="app/tavern.js?v="]');
+      if (program) files.unshift(program.getAttribute('src'));
       if (S.p2p) files.push('vendor/peerjs.min.js?v=' + FILES_V);
       if (r.active) r.active.postMessage({ t: 'keep', v: FILES_V, files });
     });

@@ -48,14 +48,21 @@ const MAX_PRESENCE = 6 * 1024;
 const MAX_PEERS = 40;
 
 /* --------------------------------------------------------------- page */
-// The built index.html is the page content; wrap it in a document and drop
-// the Google Fonts links (unreachable during filtering; system fonts are used).
+// The built index.html is the page content with the program in it; wrap it in a document, drop the Google Fonts
+// links (unreachable during filtering; system fonts are used) and give the program its own address, so browsers
+// keep it between visits (tools/build.py does the same for the two websites).
+const sha12 = (t) => crypto.createHash('sha1').update(t).digest('hex').slice(0, 12);
+let PROGRAM = '';
 function buildPage() {
-  const body = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')
-    .split('\n').filter((l) => !/fonts\.(googleapis|gstatic)\.com/.test(l)).join('\n');
+  const all = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const [, before, dataV, js] = /^([\s\S]*)\n<script>\n\/\* data ([0-9a-f]{6,40}) \*\/\n([\s\S]*)\n<\/script>\s*$/.exec(all) || [];
+  if (!js) throw new Error('index.html isn’t what tools/build.py writes. Run: python3 tools/build.py');
+  const body = before.split('\n').filter((l) => !/fonts\.(googleapis|gstatic)\.com/.test(l)).join('\n');
+  const jsV = sha12(js);
+  PROGRAM = `var TT_V="${jsV}";\n${js}\n`;
   // the same head as tools/build.py writes: the stamps the service worker goes by, and what makes it an app on a phone
-  const appHead = fs.readFileSync(path.join(ROOT, 'app', 'head.html'), 'utf8').trim();
-  const stamp = crypto.createHash('sha1').update(appHead + body).digest('hex').slice(0, 12) + ' ' + (/const BUILD_V = '([0-9a-f]{6,40})'/.exec(body) || [])[1];
+  const appHead = fs.readFileSync(path.join(ROOT, 'app', 'head.html'), 'utf8').trim().replace(/%SCRIPT%/g, jsV).replace(/%DATA%/g, dataV);
+  const stamp = sha12(appHead + body) + ' ' + dataV;
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
     '<meta name="tt-build" content="' + stamp + '"><meta name="tt-host" content="node">\n' + appHead +
     '\n<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>' +
@@ -65,6 +72,7 @@ const PAGE = buildPage();
 // compressed once at start: the page and rules data are about four times smaller on the wire
 const zlib = require('zlib');
 const PAGE_GZ = zlib.gzipSync(PAGE);
+const PROGRAM_GZ = zlib.gzipSync(PROGRAM);
 const PAGE_TAG = '"' + crypto.createHash('sha1').update(PAGE).digest('hex').slice(0, 16) + '"';
 const dataGz = new Map();
 // the table as an app: its manifest, icons and service worker (browsers use them over https, or on this computer itself)
@@ -579,6 +587,36 @@ setInterval(() => {
 }, 60000).unref();
 
 /* ------------------------------------------------- people + live push */
+// What goes down one person's line. The first message is the whole table: packed, a phone has it in a quarter of the
+// time. Everything said in one go is packed together and sent right away.
+function openLine(req, res) {
+  const head = { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' };
+  if (!wantsGzip(req)) {
+    res.writeHead(200, head);
+    return res;
+  }
+  res.writeHead(200, Object.assign(head, { 'content-encoding': 'gzip', vary: 'accept-encoding' }));
+  const z = zlib.createGzip({ level: 5, windowBits: 14, memLevel: 7 });
+  let due = false;
+  z.on('error', () => {}); // the line is gone already
+  z.pipe(res);
+  res.on('close', () => z.destroy());
+  return {
+    write(s) {
+      if (z.destroyed || z.writableEnded) return;
+      z.write(s);
+      if (due) return;
+      due = true;
+      setImmediate(() => {
+        due = false;
+        if (!z.destroyed && !z.writableEnded) z.flush(zlib.constants.Z_SYNC_FLUSH);
+      });
+    },
+    end() {
+      if (!z.destroyed) z.end();
+    },
+  };
+}
 function send(res, event, data) {
   res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
 }
@@ -766,6 +804,12 @@ const server = http.createServer(async (req, res) => {
       }
       res.writeHead(200, head);
       return res.end(PAGE);
+    }
+    if (req.method === 'GET' && route === '/app/tavern.js') {
+      const head = { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': /^[0-9a-f]+$/.test(url.searchParams.get('v') || '') ? 'public, max-age=31536000, immutable' : 'no-cache', vary: 'accept-encoding' };
+      if (wantsGzip(req)) head['content-encoding'] = 'gzip';
+      res.writeHead(200, head);
+      return res.end(wantsGzip(req) ? PROGRAM_GZ : PROGRAM);
     }
     const dm = /^\/data\/([a-z]+)\.json$/.exec(route);
     if (req.method === 'GET' && dm && DATA_FILES.has(dm[1])) {
@@ -958,12 +1002,12 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && route === '/api/events') {
       if (totalClients() >= MAX_PEERS) return json(res, 503, { code: 'unavailable', message: 'table is full' });
-      res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-      res.write('retry: 2000\n\n');
+      const line = openLine(req, res);
+      line.write('retry: 2000\n\n');
       const peer = 'p' + crypto.randomBytes(8).toString('hex');
       const owner = user ? !!user.admin : isLocal(req);
-      t.clients.set(peer, { res, presence: {}, t: Date.now(), owner, uid: user && user.id, sess: sess && sess.h });
-      send(res, 'hello', { peer, owner, now: Date.now() }); // now: the clock everyone's music goes by
+      t.clients.set(peer, { res: line, presence: {}, t: Date.now(), owner, uid: user && user.id, sess: sess && sess.h });
+      send(line, 'hello', { peer, owner, now: Date.now() }); // now: the clock everyone's music goes by
       const snap = {};
       const put = (d, p) => {
         const v = viewFor(t, p, d, user);
@@ -971,7 +1015,7 @@ const server = http.createServer(async (req, res) => {
       };
       t.docs.forEach((d, p) => !isGlobal(p) && put(d, p));
       table('main').docs.forEach((d, p) => isGlobal(p) && put(d, p));
-      send(res, 'snap', { docs: snap });
+      send(line, 'snap', { docs: snap });
       peersSoon(t);
       req.on('close', () => {
         t.clients.delete(peer);

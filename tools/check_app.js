@@ -262,7 +262,10 @@ const copy = (from, to) => fs.cpSync(path.join(ROOT, from), to, { recursive: tru
   });
   await step('…and asks when someone is busy', async () => {
     await newVersion('abc2');
-    await p.addInitScript(() => addEventListener('DOMContentLoaded', () => dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))));
+    // they press a key as soon as the program is there
+    await p.addInitScript(() => {
+      const t = setInterval(() => typeof App !== 'undefined' && (clearInterval(t), dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))), 10);
+    });
     await p.reload();
     await loaded(p);
     await p.waitForFunction(() => /new version/i.test(document.getElementById('toasts').innerText));

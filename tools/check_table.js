@@ -76,7 +76,7 @@ const freePort = () => new Promise((res) => {
     await p.fill('#siPass', 'lanternlight');
     await p.fill('#siPass2', 'lanternlight');
     await p.click('#siGo');
-    await p.waitForFunction('Store.S.loaded && Store.S.server && Store.S.accountsMode && !!Store.Data.rules', null, { timeout: 15000 });
+    await p.waitForFunction('typeof Store !== "undefined" && Store.S.loaded && Store.S.server && Store.S.accountsMode && !!Store.Data.rules', null, { timeout: 15000 });
   };
   const tab = async (p, t) => {
     await p.click(`[data-tab=${t}] >> visible=true`);
@@ -363,7 +363,7 @@ const freePort = () => new Promise((res) => {
     const w = await dm.context().newPage();
     w.on('pageerror', (e) => dm.errs.push('watch: ' + e));
     await w.goto(URL + '?watch=1', { waitUntil: 'domcontentloaded' });
-    await w.waitForFunction('Store.S.loaded && !!Store.Data.rules', null, { timeout: 15000 });
+    await w.waitForFunction('typeof Store !== "undefined" && Store.S.loaded && !!Store.Data.rules', null, { timeout: 15000 });
     await wait(500);
     const r = await w.evaluate(() => [Store.S.dm, getComputedStyle(document.querySelector('#side')).display, getComputedStyle(document.querySelector('.rail')).display, document.querySelectorAll('.tok').length]);
     if (SHOTS) await w.screenshot({ path: path.join(SHOTS, 'watch.png') });

@@ -25,7 +25,7 @@ if (preg_match('#(^|/)(\.|tt-data|table-data|config(\.sample)?\.php$|router\.php
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: same-origin');
-// the page, data/*.json and vendor/*.js: cached and compressed like .htaccess does
+// the page, its program, data/*.json and vendor/*.js: cached and compressed like .htaccess does
 function tt_static($file, $type, $cache) {
   $tag = '"' . substr(md5(filemtime($file) . ':' . filesize($file)), 0, 16) . '"';
   header('Content-Type: ' . $type);
@@ -47,9 +47,9 @@ function tt_static($file, $type, $cache) {
 }
 $root = $_SERVER['DOCUMENT_ROOT'];
 if ($path === '/' || $path === '/index.html') return tt_static($root . '/index.html', 'text/html; charset=utf-8', 'no-cache');
-if (preg_match('#^/(data|vendor)/[A-Za-z0-9_.-]+\.(json|js)$#', $path, $m) && is_file($root . $path)) {
+if (preg_match('#^/(?:(?:data|vendor)/[A-Za-z0-9_.-]+|app/tavern)\.(json|js)$#', $path, $m) && is_file($root . $path)) {
   $versioned = isset($_GET['v']) && preg_match('/^[0-9a-f]+$/', (string) $_GET['v']);
-  return tt_static($root . $path, $m[2] === 'json' ? 'application/json; charset=utf-8' : 'text/javascript; charset=utf-8', $versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
+  return tt_static($root . $path, $m[1] === 'json' ? 'application/json; charset=utf-8' : 'text/javascript; charset=utf-8', $versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
 }
 if ($path === '/sw.js') return tt_static($root . $path, 'text/javascript; charset=utf-8', 'no-cache');
 if ($path === '/manifest.webmanifest') return tt_static($root . $path, 'application/manifest+json', 'no-cache');

@@ -25,11 +25,11 @@ DirectoryIndex index.html
   RewriteRule ^(tt-data|table-data)(/|$) - [F,L]
 </IfModule>
 
-# the page asks for data/*.json and vendor/*.js with ?v=<build hash>: those
-# answers never change, so browsers keep them; the page itself is checked each time
+# the page asks for its program (app/tavern.js), data/*.json and vendor/*.js with ?v=<build hash>:
+# those answers never change, so browsers keep them; the page itself is checked each time
 <IfModule mod_rewrite.c>
   RewriteCond %{QUERY_STRING} (^|&)v=[0-9a-f]+(&|$)
-  RewriteRule ^(data|vendor)/[^/]+\.(json|js)$ - [E=TT_VERSIONED:1]
+  RewriteRule ^((data|vendor)/[^/]+\.(json|js)|app/tavern\.js)$ - [E=TT_VERSIONED:1]
 </IfModule>
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"

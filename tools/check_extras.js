@@ -116,15 +116,15 @@ const expect = (cond, msg) => {
       [['Goblin', 'Goblin 2', 2, 2], ['Wolf', 'Wolf', 3, 2], ['Lich', 'Old man', 4, 2]].forEach(([m, name, c, r]) => Store.Act.addToken({ scene, kind: 'monster', mon: mon(m), name, c, r, size: 1, hp: 5, max: 5 }));
       UI.show('table');
     });
-    await until(p, () => document.querySelectorAll('.tok-disc img').length === 2);
-    const plain = await p.evaluate(() => [...document.querySelectorAll('.tok')].filter((t) => !t.querySelector('.tok-disc img')).map((t) => t.getAttribute('aria-label')).join());
+    await until(p, () => document.querySelectorAll('.tok-disc.has-pic').length === 2);
+    const plain = await p.evaluate(() => [...document.querySelectorAll('.tok')].filter((t) => !t.querySelector('.tok-disc.has-pic')).map((t) => t.getAttribute('aria-label')).join());
     expect(/Old man/.test(plain) && !/lich/i.test(plain), 'given away: ' + plain);
   });
   await step('the DM can show it as the lich, or as something else in another color', async () => {
     const tok = () => p.evaluate(() => { const t = [...Store.S.tokens.values()].find((x) => x.name === 'Old man'); return JSON.stringify([t.pic, t.ref]); });
     await p.evaluate(() => Tokens.sheet([...Store.S.tokens.values()].find((x) => x.name === 'Old man')));
     await p.click('.sheet [data-act=pic-as]');
-    await until(p, () => document.querySelectorAll('.tok-disc img').length === 3);
+    await until(p, () => document.querySelectorAll('.tok-disc.has-pic').length === 3);
     const lich = await tok();
     await p.click('.sheet [data-act=pic]');
     await p.click('.sheet .swatch[data-v="6b459e"]');
@@ -135,9 +135,9 @@ const expect = (cond, msg) => {
   });
   await step('the DM can switch the pictures off', async () => {
     await p.evaluate(() => Store.Act.setGame({ opts: { pics: 0 } }));
-    await until(p, () => document.querySelectorAll('.tok-disc img').length === 1);
+    await until(p, () => document.querySelectorAll('.tok-disc.has-pic').length === 1);
     await p.evaluate(() => Store.Act.setGame({ opts: { pics: 1 } }));
-    await until(p, () => document.querySelectorAll('.tok-disc img').length === 3);
+    await until(p, () => document.querySelectorAll('.tok-disc.has-pic').length === 3);
   });
   await step('things for the map: each click puts one down', async () => {
     await p.click('[data-act=toolbox]');

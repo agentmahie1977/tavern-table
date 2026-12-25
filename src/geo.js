@@ -217,59 +217,116 @@ const Geo = (() => {
     d = ((d % 360) + 540) % 360 - 180;
     return Math.abs(d) <= arc / 2 + 1e-6;
   };
-  // the cells within ft of a token with nothing in the way: ["c,r", ...]
-  function reach(tok, G, list, o) {
+  // The walls that decide what can be seen from (x, y) within rad pixels. The list stays the same object while the walls do
+  const blockers = new WeakMap(); // walls() -> only those that stop sight
+  function nearWalls(list, x, y, rad) {
+    let l = blockers.get(list);
+    if (!l) blockers.set(list, (l = list.filter(stopsSight)));
+    return C.wallsNear(x, y, rad, seenFrom(l, x, y));
+  }
+  // A door that opens at the other end of the map changes nothing here: what was worked out with the same walls near by stays right
+  const sameWalls = (a, b) => a.length === b.length && a.every((w, i) => w[0] === b[i][0] && w[1] === b[i][1] && w[2] === b[i][2] && w[3] === b[i][3]);
+  const sightRadius = (tok, G, ft) => (ft / 5) * G.size + (Math.max(1, Number(tok.size) || 1) * G.size) / 2;
+  // A token's (or light's) eyes: { sees(c, r), cells() -> ["c,r", ...], near }. o: { ft, rule, arc, facing }
+  function eye(tok, G, list, o) {
     const ft = Math.max(0, Number(o.ft) || 0);
     const [cx, cy] = G.tokenCenter(tok);
-    const segs = seenFrom(list.filter(stopsSight), cx, cy);
     const own = new Set(G.cells(tok).map((p) => p.join(',')));
-    let out;
-    if (G.type === 'sq' && o.rule !== 'euc' && o.rule !== 'man') {
-      out = C.visibleCells([Object.assign({}, tok, { vision: ft })], G.grid, segs, { rule: o.rule, defaultVisionFt: ft }).map(([c, r]) => c + ',' + r);
+    const square = G.type === 'sq' && o.rule !== 'euc' && o.rule !== 'man';
+    const t = square ? Object.assign({}, tok, { vision: ft }) : tok;
+    const rad = square ? C.visionRadiusPx(t, G.grid, ft) : sightRadius(tok, G, ft);
+    const near = nearWalls(list, cx, cy, rad);
+    let sees;
+    let every; // calls fn(c, r) for every cell that can be in reach
+    if (square) {
+      const e = C.eyesOf(t, G.grid, near, ft, rad, o.rule || '5');
+      sees = e.sees;
+      every = (fn) => {
+        for (let c = e.c - e.max; c <= e.c + e.max; c++) for (let r = e.r - e.max; r <= e.r + e.max; r++) fn(c, r);
+      };
     } else {
-      const rad = (ft / 5) * G.size + (Math.max(1, Number(tok.size) || 1) * G.size) / 2;
-      const near = C.wallsNear(cx, cy, rad, segs);
       const poly = near.length ? C.visibilityPolygon(cx, cy, rad, near) : null;
       const from = G.cells(tok);
-      out = [];
-      G.within(cx - rad, cy - rad, cx + rad, cy + rad).forEach(([c, r]) => {
-        const k = c + ',' + r;
-        if (own.has(k)) return out.push(k);
-        if (!from.some(([a, b]) => G.feet(a, b, c, r, o.rule) <= ft)) return;
+      sees = (c, r) => {
+        if (!from.some(([a, b]) => G.feet(a, b, c, r, o.rule) <= ft)) return false;
+        if (!poly) return true;
         const [x, y] = G.center(c, r);
-        if (!poly || C.inPolygon(poly, x, y)) out.push(k);
-      });
+        return C.inPolygon(poly, x, y);
+      };
+      every = (fn) => G.within(cx - rad, cy - rad, cx + rad, cy + rad).forEach(([c, r]) => fn(c, r));
     }
-    if (o.arc > 0 && o.arc < 360) {
-      out = out.filter((k) => {
-        if (own.has(k)) return true;
-        const [c, r] = k.split(',').map(Number);
-        const [x, y] = G.center(c, r);
-        return inArc(x, y, cx, cy, Number(o.facing) || 0, o.arc);
-      });
-    }
-    own.forEach((k) => !out.includes(k) && out.push(k));
-    return out;
+    const arc = o.arc > 0 && o.arc < 360 ? o.arc : 0;
+    const facing = Number(o.facing) || 0;
+    const ok = (c, r) => sees(c, r) && (!arc || inArc(...G.center(c, r), cx, cy, facing, arc));
+    return {
+      near,
+      sees: (c, r, k) => ok(c, r) || own.has(k || c + ',' + r),
+      cells() {
+        const out = [];
+        every((c, r) => ok(c, r) && out.push(c + ',' + r));
+        if (own.size === 1 && out.length) {
+          const [k] = own;
+          if (!out.includes(k)) out.push(k);
+        } else {
+          const has = new Set(out);
+          own.forEach((k) => !has.has(k) && out.push(k));
+        }
+        return out;
+      },
+    };
   }
+  // the cells within ft of a token with nothing in the way: ["c,r", ...]
+  const reach = (tok, G, list, o) => eye(tok, G, list, o).cells();
   // a light {x, y, b, d (feet of bright, then dim), cone, rot}: Map "c,r" -> 2 bright, 1 dim
   function lit(light, G, list, rule) {
     const out = new Map();
     const b = Math.max(0, Number(light.b) || 0);
     const d = Math.max(0, Number(light.d) || 0);
+    out.near = [];
     if (!(b + d)) return out;
     const [c, r] = G.at(light.x, light.y);
-    const src = { c, r, size: 1 };
-    const o = { rule, arc: Number(light.cone) || 0, facing: Number(light.rot) || 0 };
-    reach(src, G, list, Object.assign({ ft: b + d }, o)).forEach((k) => {
-      const [x, y] = k.split(',').map(Number);
-      out.set(k, G.feet(c, r, x, y, rule) <= b ? 2 : 1);
+    const e = eye({ c, r, size: 1 }, G, list, { ft: b + d, rule, arc: Number(light.cone) || 0, facing: Number(light.rot) || 0 });
+    out.near = e.near;
+    e.cells().forEach((k) => {
+      const i = k.indexOf(',');
+      out.set(k, G.feet(c, r, Number(k.slice(0, i)), Number(k.slice(i + 1)), rule) <= b ? 2 : 1);
     });
     return out;
   }
+  // the walls near a light, to see whether what lit() said still holds
+  function litNear(light, G, list, rule) {
+    const b = Math.max(0, Number(light.b) || 0) + Math.max(0, Number(light.d) || 0);
+    if (!b) return [];
+    const [c, r] = G.at(light.x, light.y);
+    return eyeNear({ c, r, size: 1 }, G, list, b, rule);
+  }
+  // the walls eye() would use, without the rest
+  function eyeNear(tok, G, list, ft, rule) {
+    const [cx, cy] = G.tokenCenter(tok);
+    const square = G.type === 'sq' && rule !== 'euc' && rule !== 'man';
+    return nearWalls(list, cx, cy, square ? C.visionRadiusPx(Object.assign({}, tok, { vision: ft }), G.grid, ft) : sightRadius(tok, G, ft));
+  }
   // What a set of tokens sees, together. o: { mode: 'day' | 'dim' | 'dark', ft: usual sight, rule, far: how far anyone could see,
-  // lights: [Map from lit()], sight(tok, ft): cached reach() }. Returns { "c,r": 2 clear | 1 dim | 3 darkvision only }.
+  // lights: [Map from lit()], sight(tok, ft): cached reach(), sees(tok, ft): cached eye().sees (else it goes by sight) }.
+  // Returns { "c,r": 2 clear | 1 dim | 3 darkvision only }.
   function vision(tokens, o) {
     const seen = {};
+    const sees = o.sees || ((t, ft) => {
+      const s = new Set(o.sight(t, ft));
+      return (c, r, k) => s.has(k);
+    });
+    // every lit cell once, with the best light it gets. In the dark only these count far away, so only these are looked at
+    let glow = null;
+    const lighted = () => {
+      if (glow) return glow;
+      const best = new Map();
+      o.lights.forEach((L) => L.forEach((v, k) => v > (best.get(k) || 0) && best.set(k, v)));
+      glow = [...best].map(([k, v]) => {
+        const i = k.indexOf(',');
+        return [Number(k.slice(0, i)), Number(k.slice(i + 1)), k, v];
+      });
+      return glow;
+    };
     const add = (k, v) => {
       const was = seen[k];
       if (!was || (was !== 2 && v === 2) || (was === 3 && v === 1)) seen[k] = v;
@@ -282,16 +339,18 @@ const Geo = (() => {
         o.sight(t, 5).forEach((k) => add(k, 3)); // you always make out what's right next to you
         if (dv) o.sight(t, dv).forEach((k) => add(k, 3));
         const far = own == null ? o.far : Math.min(own, o.far);
-        if (o.lights.length && far) o.sight(t, far).forEach((k) => {
-          let v = 0;
-          for (const L of o.lights) v = Math.max(v, L.get(k) || 0);
-          if (v) add(k, v);
-        });
+        if (o.lights.length && far) {
+          const can = sees(t, far);
+          lighted().forEach(([c, r, k, v]) => seen[k] !== 2 && can(c, r, k) && add(k, v));
+        }
         return;
       }
       const ft = own == null ? o.ft : own;
       o.sight(t, ft).forEach((k) => add(k, o.mode === 'dim' ? 1 : 2));
-      if (o.mode === 'dim' && o.lights.length) o.sight(t, ft).forEach((k) => o.lights.some((L) => L.get(k) === 2) && add(k, 2));
+      if (o.mode === 'dim' && o.lights.length) {
+        const can = sees(t, ft);
+        lighted().forEach(([c, r, k, v]) => v === 2 && seen[k] !== 2 && can(c, r, k) && add(k, 2));
+      }
     });
     return seen;
   }
@@ -358,7 +417,7 @@ const Geo = (() => {
 
   return {
     GRID_TYPES, DIAG_RULES, KINDS, make, feet, fmtDist, templateCells, walls, doorKey, isDoor, stopsSight, stopsMove, faces, seenFrom, pathClear, nearSegment, cross,
-    reach, lit, vision, inArc, fromUvtt, simplify, gridFromBox,
+    reach, eye, eyeNear, sameWalls, nearWalls, lit, litNear, vision, inArc, fromUvtt, simplify, gridFromBox,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;

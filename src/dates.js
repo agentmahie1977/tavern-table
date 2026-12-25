@@ -16,20 +16,21 @@ const Dates = (() => {
   const REP = { week: 'every week', '2week': 'every two weeks' };
 
   // days in English like the rest of the app, the clock the way this device shows it
-  const h12 = (() => {
+  const h12 = () => {
     try {
       return !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12;
     } catch (e) {
       return false;
     }
-  })();
+  };
+  // made when the first date is shown: the browser needs a good while for its first one, and the page is still opening
   const fmt = (o) => {
-    const f = new Intl.DateTimeFormat('en-GB', o);
-    return (t) => f.format(t).replace(/(\d) /g, '$1\u00a0'); // "26 December" and "7:00 pm" stay on one line
+    let f = null;
+    return (t) => (f || (f = new Intl.DateTimeFormat('en-GB', typeof o === 'function' ? o() : o))).format(t).replace(/(\d) /g, '$1\u00a0'); // "26 December" and "7:00 pm" stay on one line
   };
   const longDay = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
   const shortDay = fmt({ weekday: 'short', day: 'numeric', month: 'short' });
-  const clock = fmt({ hour: 'numeric', minute: '2-digit', hour12: h12 });
+  const clock = fmt(() => ({ hour: 'numeric', minute: '2-digit', hour12: h12() }));
   const midnight = (t) => {
     const d = new Date(t);
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -152,7 +153,7 @@ const Dates = (() => {
       const all = people(d).map((p) => Object.assign(p, { v: answer(d, p.pk, at) }));
       const names = (v) => all.filter((p) => p.v === v).map((p) => p.name).join(', ');
       const quiet = names('');
-      const zone = d.tz && Core.zoneShift(at, d.tz) !== Core.zoneShift(at) ? new Intl.DateTimeFormat('en-GB', { weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: h12, timeZone: d.tz }).format(at) : '';
+      const zone = d.tz && Core.zoneShift(at, d.tz) !== Core.zoneShift(at) ? new Intl.DateTimeFormat('en-GB', { weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: h12(), timeZone: d.tz }).format(at) : '';
       return html`<div class="card date-card"><div class="card-title"><h3>${longDay(at)}</h3><span class="badge brass">${away(at)}</span></div>
         <p class="date-time"><b>${clock(at)}</b>${REP[d.rep] ? html` <span class="muted">· ${REP[d.rep]}</span>` : ''}</p>
         ${zone ? html`<p class="hint">Your own time. For the DM it’s ${zone}.</p>` : ''}

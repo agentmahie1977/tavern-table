@@ -1770,64 +1770,85 @@ const Core = (() => {
   }
   // Walls that can block sight within radiusPx of (ox,oy); farther walls can't change anything
   function wallsNear(ox, oy, radiusPx, walls) {
-    if (!Array.isArray(walls) || !walls.length) return [];
-    return walls.filter((sg) => {
-      const x1 = Array.isArray(sg) ? sg[0] : sg.x1;
-      const y1 = Array.isArray(sg) ? sg[1] : sg.y1;
-      const x2 = Array.isArray(sg) ? sg[2] : sg.x2;
-      const y2 = Array.isArray(sg) ? sg[3] : sg.y2;
-      const L = (x2 - x1) ** 2 + (y2 - y1) ** 2 || 1;
-      const t = Math.max(0, Math.min(1, ((ox - x1) * (x2 - x1) + (oy - y1) * (y2 - y1)) / L));
-      return Math.hypot(ox - (x1 + t * (x2 - x1)), oy - (y1 + t * (y2 - y1))) <= radiusPx;
-    });
+    const out = [];
+    if (!Array.isArray(walls)) return out;
+    for (let i = 0; i < walls.length; i++) {
+      const sg = walls[i];
+      const flat = Array.isArray(sg);
+      const x1 = flat ? sg[0] : sg.x1;
+      const y1 = flat ? sg[1] : sg.y1;
+      const sx = (flat ? sg[2] : sg.x2) - x1;
+      const sy = (flat ? sg[3] : sg.y2) - y1;
+      const L = sx * sx + sy * sy || 1;
+      const t = Math.max(0, Math.min(1, ((ox - x1) * sx + (oy - y1) * sy) / L));
+      if (Math.hypot(ox - (x1 + t * sx), oy - (y1 + t * sy)) <= radiusPx) out.push(sg);
+    }
+    return out;
   }
-  // Line-of-sight polygon [[x,y], ...] around (ox,oy), clipped by walls
+  // Line-of-sight polygon [[x,y], ...] around (ox,oy), clipped by walls. Hundreds of rays meet every wall near by, for every
+  // hero and light, each time something moves: so the walls lie in plain number arrays and the test of raySegmentHit is
+  // written out in the loop
   function visibilityPolygon(ox, oy, radiusPx, walls, perimeterSteps) {
     const steps = perimeterSteps || 72;
     const segs = Array.isArray(walls) ? walls : [];
+    const n = segs.length;
+    const X = new Float64Array(n);
+    const Y = new Float64Array(n);
+    const SX = new Float64Array(n);
+    const SY = new Float64Array(n);
     const angles = [];
     for (let i = 0; i < steps; i++) angles.push((i / steps) * Math.PI * 2 - Math.PI);
     // extra rays just either side of wall ends, to see cleanly around corners
-    const r2 = radiusPx * radiusPx;
-    segs.forEach((sg) => {
-      const pts = Array.isArray(sg) ? [[sg[0], sg[1]], [sg[2], sg[3]]] : [[sg.x1, sg.y1], [sg.x2, sg.y2]];
-      pts.forEach(([px, py]) => {
-        const dx = px - ox;
-        const dy = py - oy;
-        if (dx * dx + dy * dy <= r2 * 2.25) {
-          const a = Math.atan2(dy, dx);
-          angles.push(a - 0.00015, a, a + 0.00015);
-        }
-      });
-    });
-    angles.sort((a, b) => a - b);
+    const r2 = radiusPx * radiusPx * 2.25;
+    const corner = (px, py) => {
+      const dx = px - ox;
+      const dy = py - oy;
+      if (dx * dx + dy * dy <= r2) {
+        const a = Math.atan2(dy, dx);
+        angles.push(a - 0.00015, a, a + 0.00015);
+      }
+    };
+    for (let i = 0; i < n; i++) {
+      const sg = segs[i];
+      const flat = Array.isArray(sg);
+      const x1 = flat ? sg[0] : sg.x1;
+      const y1 = flat ? sg[1] : sg.y1;
+      const x2 = flat ? sg[2] : sg.x2;
+      const y2 = flat ? sg[3] : sg.y2;
+      X[i] = x1;
+      Y[i] = y1;
+      SX[i] = x2 - x1;
+      SY[i] = y2 - y1;
+      corner(x1, y1);
+      corner(x2, y2);
+    }
+    const A = Float64Array.from(angles).sort();
     const poly = [];
-    for (let i = 0; i < angles.length; i++) {
-      const a = angles[i];
-      if (i > 0 && a - angles[i - 1] < 1e-5) continue;
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (let i = 0; i < A.length; i++) {
+      const a = A[i];
+      if (i > 0 && a - A[i - 1] < 1e-5) continue;
       const dx = Math.cos(a);
       const dy = Math.sin(a);
-      let bestT = radiusPx;
-      let bx = ox + dx * radiusPx;
-      let by = oy + dy * radiusPx;
-      for (const sg of segs) {
-        const hit = raySegmentHit(ox, oy, dx, dy, bestT, sg);
-        if (hit && hit.t < bestT) {
-          bestT = hit.t;
-          bx = hit.x;
-          by = hit.y;
-        }
+      const wide = Math.abs(dx) > Math.abs(dy);
+      let best = radiusPx;
+      for (let j = 0; j < n; j++) {
+        const den = SX[j] * dy - SY[j] * dx;
+        if (den < 1e-8 && den > -1e-8) continue;
+        const u = (dx * (Y[j] - oy) + dy * (ox - X[j])) / den;
+        if (u < -1e-6 || u > 1 + 1e-6) continue;
+        const t = wide ? (X[j] + SX[j] * u - ox) / dx : (Y[j] + SY[j] * u - oy) / dy;
+        if (t >= 0 && t < best) best = t;
       }
-      poly.push([bx, by]);
+      const x = ox + dx * best;
+      const y = oy + dy * best;
+      if (x < bx0) bx0 = x;
+      if (y < by0) by0 = y;
+      if (x > bx1) bx1 = x;
+      if (y > by1) by1 = y;
+      poly.push([x, y]);
     }
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    poly.forEach(([x, y]) => {
-      if (x < x0) x0 = x;
-      if (y < y0) y0 = y;
-      if (x > x1) x1 = x;
-      if (y > y1) y1 = y;
-    });
-    poly.bbox = [x0, y0, x1, y1];
+    poly.bbox = [bx0, by0, bx1, by1];
     return poly;
   }
   // Point in polygon (even-odd rule)
@@ -1844,70 +1865,87 @@ const Core = (() => {
     }
     return inside;
   }
-  // Grid cells [c, r] that player tokens can see: within vision (grid distance, '5' or '5-10') and not behind walls
-  function visibleCells(tokens, grid, walls, opts) {
-    const list = Array.isArray(tokens) ? tokens : tokens ? [tokens] : [];
+  // One token's eyes on a square grid: sees(c, r) says whether it sees that square, within its vision (grid distance,
+  // '5' or '5-10') and not behind walls. What it needs is worked out once, so asking for many squares is cheap.
+  // near: the walls within visionRadiusPx (wallsNear)
+  function eyesOf(tok, grid, near, ft, rad, rule) {
     const g = grid.size || 40;
     const ox = grid.ox || 0;
     const oy = grid.oy || 0;
+    const [cx, cy] = tokenCenter(tok, grid);
+    const poly = near.length ? visibilityPolygon(cx, cy, rad, near) : null;
+    const cells = tokenCells(tok);
+    const c0 = cells[0][0];
+    const r0 = cells[0][1];
+    const last = cells[cells.length - 1];
+    const c1 = last[0];
+    const r1 = last[1];
+    const by10 = rule === '5-10';
+    // one row of square centers at a time: where the sight polygon's edges cross that row, sorted, so each square is a
+    // binary search instead of a walk around the whole polygon (same even-odd test as inPolygon)
+    const rows = new Map();
+    const crossings = (r, py) => {
+      const xs = [];
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const yi = poly[i][1];
+        const yj = poly[j][1];
+        if ((yi > py) !== (yj > py)) {
+          const xi = poly[i][0];
+          xs.push(((poly[j][0] - xi) * (py - yi)) / (yj - yi + 1e-12) + xi);
+        }
+      }
+      xs.sort((a, b) => a - b);
+      rows.set(r, xs);
+      return xs;
+    };
+    const inPoly = (c, r) => {
+      const px = ox + (c + 0.5) * g;
+      const py = oy + (r + 0.5) * g;
+      const b = poly.bbox;
+      if (px < b[0] || px > b[2] || py < b[1] || py > b[3]) return false;
+      const xs = rows.get(r) || crossings(r, py);
+      // how many crossings lie to the right of px (px < x): odd means inside
+      let lo = 0;
+      let hi = xs.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (xs[mid] <= px) lo = mid + 1;
+        else hi = mid;
+      }
+      return (xs.length - lo) % 2 === 1;
+    };
+    // the distance to the nearest square the token stands on (they fill a block, so that is a clamp)
+    const sees = (c, r) => {
+      const a = c < c0 ? c0 - c : c > c1 ? c - c1 : 0;
+      const b = r < r0 ? r0 - r : r > r1 ? r - r1 : 0;
+      const mx = a > b ? a : b;
+      if ((by10 ? 5 * (mx + Math.floor((a > b ? b : a) / 2)) : 5 * mx) > ft) return false;
+      return !poly || inPoly(c, r);
+    };
+    const reachCells = Math.ceil(ft / 5) + Math.max(1, Math.round(tok.size || 1));
+    return { sees, c: Math.floor((cx - ox) / g), r: Math.floor((cy - oy) / g), max: reachCells };
+  }
+  // Grid cells [c, r] that player tokens can see
+  function visibleCells(tokens, grid, walls, opts) {
+    const list = Array.isArray(tokens) ? tokens : tokens ? [tokens] : [];
     const rule = (opts && opts.rule) || '5';
     const defaultFt = opts && opts.defaultVisionFt != null ? opts.defaultVisionFt : 60;
-    const seen = new Set();
+    const seen = list.length > 1 ? new Set() : null;
     const out = [];
     list.forEach((tok) => {
       if (!tok) return;
       const ft = Math.max(0, Number(tok.vision != null ? tok.vision : defaultFt));
       const [cx, cy] = tokenCenter(tok, grid);
       const rad = visionRadiusPx(tok, grid, defaultFt);
-      const near = wallsNear(cx, cy, rad, walls);
-      const poly = near.length ? visibilityPolygon(cx, cy, rad, near) : null;
-      const tCells = tokenCells(tok); // once per token, not once per cell
-      const maxCells = Math.ceil(ft / 5) + Math.max(1, Math.round(tok.size || 1));
-      const baseC = Math.floor((cx - ox) / g);
-      const baseR = Math.floor((cy - oy) / g);
-      // one row of square centers at a time: where the sight polygon's edges cross that row, sorted,
-      // so each square is a binary search instead of a walk around the whole polygon (same even-odd test as inPolygon)
-      const rowCross = new Map();
-      const crossings = (py) => {
-        let xs = rowCross.get(py);
-        if (xs) return xs;
-        xs = [];
-        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-          const xi = poly[i][0];
-          const yi = poly[i][1];
-          const xj = poly[j][0];
-          const yj = poly[j][1];
-          if ((yi > py) !== (yj > py)) xs.push(((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi);
-        }
-        xs.sort((a, b) => a - b);
-        rowCross.set(py, xs);
-        return xs;
-      };
-      const inPoly = (px, py) => {
-        const b = poly.bbox;
-        if (b && (px < b[0] || px > b[2] || py < b[1] || py > b[3])) return false;
-        const xs = crossings(py);
-        // how many crossings lie to the right of px (px < x): odd means inside
-        let lo = 0;
-        let hi = xs.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (xs[mid] <= px) lo = mid + 1;
-          else hi = mid;
-        }
-        return (xs.length - lo) % 2 === 1;
-      };
-      for (let dc = -maxCells; dc <= maxCells; dc++) {
-        for (let dr = -maxCells; dr <= maxCells; dr++) {
-          const c = baseC + dc;
-          const r = baseR + dr;
-          const key = c + ',' + r;
-          if (seen.has(key)) continue;
-          let best = Infinity;
-          for (let k = 0; k < tCells.length && best > ft; k++) best = Math.min(best, distanceFt(c - tCells[k][0], r - tCells[k][1], rule));
-          if (best > ft) continue;
-          if (poly && !inPoly(ox + (c + 0.5) * g, oy + (r + 0.5) * g)) continue;
-          seen.add(key);
+      const eye = eyesOf(tok, grid, wallsNear(cx, cy, rad, walls), ft, rad, rule);
+      for (let c = eye.c - eye.max; c <= eye.c + eye.max; c++) {
+        for (let r = eye.r - eye.max; r <= eye.r + eye.max; r++) {
+          if (!eye.sees(c, r)) continue;
+          if (seen) {
+            const key = c + ',' + r;
+            if (seen.has(key)) continue;
+            seen.add(key);
+          }
           out.push([c, r]);
         }
       }
@@ -2973,7 +3011,7 @@ const Core = (() => {
     buildKey, hashText, stableJson, snapDerived, applySnap,
     bookPrompt, bookSample, parseBookAnswer, bookEntry, bookKindOf, bookLists, itemMechanics, itemSpells, priceCp, slug,
     atLevel, calc, dieAt, withDie, growText, advText, classParts, castTypeOf, multiclassNeeds, subCasting, raceFromHomebrew, backgroundFromHomebrew, raceTraitIds, cleanTable, SENSES, MOVES,
-    tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
+    tokenCenter, visionRadiusPx, wallsNear, raySegmentHit, visibilityPolygon, inPolygon, eyesOf, visibleCells, createFogState, stepFog, tokenVisibleToPlayers,
     zoneShift, daysOn, nextGame, gameStep, icsEvent, GAME_STAYS, inviteFrom,
     _setRng: (f) => { rng = f; },
   };

@@ -70,14 +70,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.fill('#siPass', pw);
     await p.fill('#siPass2', pw);
     await p.click('#siGo');
-    await p.waitForFunction('Store.S.loaded && Store.S.server && Store.S.accountsMode', null, { timeout: 15000 });
+    await p.waitForFunction('typeof Store !== "undefined" && Store.S.loaded && Store.S.server && Store.S.accountsMode', null, { timeout: 15000 });
   };
   const signIn = async (p, name, pw) => {
     await p.waitForSelector('#signin #siName', { timeout: 15000 });
     await p.fill('#siName', name);
     await p.fill('#siPass', pw);
     await p.click('#siGo');
-    await p.waitForFunction('Store.S.loaded && Store.S.server && Store.S.accountsMode', null, { timeout: 15000 });
+    await p.waitForFunction('typeof Store !== "undefined" && Store.S.loaded && Store.S.server && Store.S.accountsMode', null, { timeout: 15000 });
   };
   const toastSays = (p, text) => p.waitForFunction((t) => [...document.querySelectorAll('#toasts .toast')].some((e) => e.textContent.includes(t)), text, { timeout: 5000 });
 
@@ -216,7 +216,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await step('reload keeps both signed in', async () => {
     await dm.reload({ waitUntil: 'domcontentloaded' });
     await pl.reload({ waitUntil: 'domcontentloaded' });
-    for (const p of [dm, pl]) await p.waitForFunction('Store.S.loaded && Store.S.accountsMode', null, { timeout: 15000 });
+    for (const p of [dm, pl]) await p.waitForFunction('typeof Store !== "undefined" && Store.S.loaded && Store.S.accountsMode', null, { timeout: 15000 });
     const r = [await dm.evaluate(() => [Store.S.me.nick, Store.S.dm, !!document.getElementById('signin')]), await pl.evaluate(() => [Store.S.me.nick, Store.S.dm, !!document.getElementById('signin')])];
     expect(r[0][0] === 'Dana' && r[0][1] && !r[0][2] && r[1][0] === 'Pip' && !r[1][1] && !r[1][2], JSON.stringify(r));
     return r;

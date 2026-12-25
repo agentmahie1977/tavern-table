@@ -145,10 +145,15 @@ a.btn { text-decoration: none; }
 .status-pill { font-size: 12px; color: var(--warn); border: 1px solid rgba(232, 184, 77, 0.4); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
 
 #main { position: relative; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
-#side { position: absolute; inset: 0; background: var(--panel); z-index: 20; display: flex; flex-direction: column; min-height: 0; }
+#side { position: absolute; inset: 0; background: var(--panel); z-index: 20; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
 #side[hidden] { display: none !important; }
-.side-tabs { display: none; }
-.panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.side-tabs { display: none; grid-area: 1 / 1; }
+.panel { grid-area: 2 / 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* what's hidden stays laid out where the browser can do that: opening it again is only painting it */
+@supports (content-visibility: hidden) {
+  .panel[hidden], #side[hidden] { display: grid !important; content-visibility: hidden; visibility: hidden; }
+  .panel[hidden] { display: block !important; }
+}
 .panel-in { padding: 16px var(--gut-r) 28px var(--gut-l); display: grid; gap: 16px; align-content: start; max-width: 720px; margin: 0 auto; }
 
 #tabs {
@@ -167,8 +172,7 @@ a.btn { text-decoration: none; }
 
 @media (min-width: 960px) {
   #main { grid-template-columns: minmax(0, 1fr) 430px; }
-  #side { position: relative; inset: auto; border-left: 1px solid var(--line); display: flex !important; }
-  #side[hidden] { display: flex !important; }
+  #side, #side[hidden] { position: relative; inset: auto; border-left: 1px solid var(--line); display: grid !important; content-visibility: visible; visibility: visible; }
   #tabs { display: none; }
   .side-tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); background: var(--felt-deep); }
   .side-tab { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--ink-3); padding: 8px 4px 9px; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
@@ -310,12 +314,11 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
 .polled .tok.remote { transition: transform 0.3s linear; }
 .tok.dragging { z-index: 5; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)); }
 .tok-disc {
-  width: 86%; height: 86%; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
-  background: var(--tc, #888); color: #0e1c18; font-weight: 700;
+  width: 86%; height: 86%; border-radius: 50%; display: grid; place-items: center;
+  background: var(--tc, #888) center / cover no-repeat; color: #0e1c18; font-weight: 700;
   font-size: calc(var(--g, 70) * var(--s, 1) * 0.3px); letter-spacing: -0.02em;
   box-shadow: 0 0 0 calc(var(--g, 70) * 0.045px) rgba(0, 0, 0, 0.55), 0 0 0 calc(var(--g, 70) * 0.075px) var(--tc, #888), 0 4px 10px rgba(0, 0, 0, 0.5);
 }
-.tok-disc img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .tok.kind-monster .tok-disc { background: radial-gradient(circle at 35% 30%, #5a2219, #2a0d09); color: #ffd2c6; --tc: var(--blood); }
 .tok.kind-npc .tok-disc { color: #10201c; }
 .tok.small-disc .tok-disc { width: 60%; height: 60%; }
@@ -324,21 +327,20 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
   border-radius: 999px; background: var(--felt-deep); color: var(--ink); border: 1px solid var(--blood);
   font-size: calc(var(--g, 70) * 0.18px); display: grid; place-items: center; padding: 0 3px; font-weight: 700;
 }
-.tok-bar { position: absolute; left: 14%; right: 14%; bottom: 2%; height: calc(var(--g, 70) * 0.07px); border-radius: 99px; background: rgba(0, 0, 0, 0.7); overflow: hidden; }
-.tok-bar i { display: block; height: 100%; background: var(--heal); }
-.tok-bar i.mid { background: var(--warn); }
-.tok-bar i.low { background: var(--blood); }
+.tok-bar { position: absolute; left: 14%; right: 14%; bottom: 2%; height: calc(var(--g, 70) * 0.07px); border-radius: 99px; background: linear-gradient(90deg, var(--hc, var(--heal)) var(--p, 100%), rgba(0, 0, 0, 0.7) var(--p, 100%)); }
+.tok-bar.mid { --hc: var(--warn); }
+.tok-bar.low { --hc: var(--blood); }
 .tok-cond { position: absolute; left: 2%; top: 0; height: calc(var(--g, 70) * 0.28px); min-width: calc(var(--g, 70) * 0.28px); border-radius: 99px; background: #4a1a12; color: #ffd2c6; font-size: calc(var(--g, 70) * 0.17px); display: grid; place-items: center; font-weight: 700; border: 1px solid var(--blood); padding: 0 3px; }
 .tok-name {
   position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px;
   font-size: calc(var(--g, 70) * 0.19px); white-space: nowrap; padding: 1px 6px; border-radius: 6px;
-  background: var(--glass); color: var(--ink); pointer-events: none; opacity: 0; transition: opacity 0.15s;
+  background: var(--glass-2); color: var(--ink); pointer-events: none; display: none;
 }
-.tok:hover .tok-name, .tok.is-sel .tok-name, .tok.dragging .tok-name, .tok.is-turn .tok-name, .show-names .tok-name { opacity: 1; }
+.tok:hover .tok-name, .tok.is-sel .tok-name, .tok.dragging .tok-name, .tok.is-turn .tok-name, .show-names .tok-name { display: block; }
 .tok.is-sel .tok-disc { box-shadow: 0 0 0 calc(var(--g, 70) * 0.045px) rgba(0, 0, 0, 0.55), 0 0 0 calc(var(--g, 70) * 0.075px) var(--tc, #888), 0 0 0 calc(var(--g, 70) * 0.12px) var(--brass-hi), 0 4px 10px rgba(0, 0, 0, 0.5); }
 .tok.is-turn::before {
   content: ""; position: absolute; inset: -6%; border-radius: 50%;
-  border: calc(var(--g, 70) * 0.05px) solid var(--brass-hi); animation: turnpulse 1.6s ease-in-out infinite;
+  border: calc(var(--g, 70) * 0.05px) solid var(--brass-hi); animation: turnpulse 1.2s ease-in-out 3;
 }
 @keyframes turnpulse { 0%, 100% { opacity: 0.95; } 50% { opacity: 0.35; } }
 .tok.is-hidden { opacity: 0.45; }
@@ -357,7 +359,7 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
 /* board HUD */
 .rail {
   position: absolute; top: 12px; right: calc(10px + env(safe-area-inset-right, 0px)); display: grid; gap: 6px; z-index: 8;
-  padding: 6px; border-radius: 14px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(6px);
+  padding: 6px; border-radius: 14px; background: var(--glass-2); border: 1px solid var(--line);
 }
 .rail button { width: 44px; height: 44px; border-radius: 10px; border: 0; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; position: relative; touch-action: manipulation; }
 .rail button[aria-pressed="true"] { background: var(--brass); color: var(--brass-ink); }
@@ -917,8 +919,8 @@ input.enc-name { font-family: var(--font-display); font-size: 21px; }
 .tok.is-pick .tok-disc { outline: calc(var(--g, 70) * 0.05px) solid var(--arcane); outline-offset: 1px; }
 .tok.is-top { z-index: 4; }
 .tok.is-bloodied .tok-disc { box-shadow: 0 0 0 calc(var(--g, 70) * 0.045px) rgba(0, 0, 0, 0.55), 0 0 0 calc(var(--g, 70) * 0.075px) #b32d1c, 0 0 calc(var(--g, 70) * 0.18px) rgba(226, 60, 40, 0.75); }
-.tok.name-on .tok-name { opacity: 1; }
-.tok.name-off .tok-name { display: none; }
+.tok.name-on .tok-name { display: block; }
+.tok.name-off .tok-name { display: none !important; }
 
 /* map tools */
 .toolbox { position: absolute; z-index: 9; top: 12px; right: calc(72px + env(safe-area-inset-right, 0px)); width: min(300px, calc(100% - 92px)); max-height: calc(100% - 90px); overflow-y: auto; display: grid; gap: 10px; padding: 12px; border-radius: 14px; background: var(--glass-2); border: 1px solid var(--line-2); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); }

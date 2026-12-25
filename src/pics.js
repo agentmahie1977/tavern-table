@@ -149,7 +149,52 @@ const Pics = (() => {
     busy = false;
     if (fresh % 12) tell();
   }
+  // (webp: a tenth of the size and a third of the work; a browser that can't write it gives a png)
+  const asFile = (cv) => new Promise((ok) => cv.toBlob(ok, 'image/webp', 0.9)).then((b) => (b ? URL.createObjectURL(b) : null));
+  // a creature picture, the same as svg() makes it: drawn here it costs a fifth of what the browser needs for an SVG file
+  function face(id) {
+    const m = ID.exec(id);
+    const d = m && !m[1] && got[fileOf(m)];
+    if (!d || !has(d.ic, m[2]) || typeof Path2D !== 'function') return null;
+    const [, , base, path] = d.ic[m[2]];
+    const c = m[3] || base;
+    const dark = bright(c) > 0.58;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const x = cv.getContext('2d');
+    x.scale(0.5, 0.5);
+    const g = x.createRadialGradient(184.32, 143.36, 0, 184.32, 143.36, 440.32);
+    g.addColorStop(0, mix(c, 255, 0.24));
+    g.addColorStop(0.55, '#' + c);
+    g.addColorStop(1, mix(c, 0, 0.52));
+    x.fillStyle = g;
+    x.beginPath();
+    x.arc(256, 256, 256, 0, 7);
+    x.fill();
+    x.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+    x.lineWidth = 16;
+    x.beginPath();
+    x.arc(256, 256, 248, 0, 7);
+    x.stroke();
+    x.translate(66, 66);
+    x.scale(0.742, 0.742);
+    const p = new Path2D(path);
+    x.save();
+    x.translate(9, 14);
+    x.globalAlpha = dark ? 0.35 : 0.42;
+    x.fillStyle = dark ? '#fff' : '#000';
+    x.fill(p);
+    x.restore();
+    x.fillStyle = dark ? '#221c16' : '#fbf3df';
+    x.fill(p);
+    return cv;
+  }
   async function make(id) {
+    try {
+      const cv = face(id);
+      const u = cv && (await asFile(cv));
+      if (u) return u;
+    } catch (e) { /* then the long way */ }
     let text = svg(id);
     if (!text) return false;
     const [w, h] = size(id);
@@ -169,10 +214,10 @@ const Pics = (() => {
       cv.width = W;
       cv.height = H;
       cv.getContext('2d').drawImage(im, 0, 0, W, H);
-      const b = await new Promise((ok) => cv.toBlob(ok, 'image/png'));
-      if (b) {
+      const u = await asFile(cv);
+      if (u) {
         URL.revokeObjectURL(src);
-        return URL.createObjectURL(b);
+        return u;
       }
     } catch (e) { /* a browser that doesn't hand the pixels back: the drawing itself will do */ }
     return src;

@@ -19,7 +19,7 @@ const assert = require('assert');
     page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
     page.on('console', (m) => m.type() === 'error' && !/fonts|ERR_FAILED|Failed to load resource/.test(m.text()) && errors.push('console: ' + m.text()));
     await page.goto(`http://127.0.0.1:${port}/?c=inv${Math.random().toString(36).slice(2, 8)}`);
-    await page.waitForFunction('Store.S.loaded && !!Store.Data.rules', null, { timeout: 20000 });
+    await page.waitForFunction('typeof Store !== "undefined" && Store.S.loaded && !!Store.Data.rules', null, { timeout: 20000 });
     await page.evaluate(() => Store.Act.saveChar(null, { name: 'T', race: 'human', cls: 'fighter', level: 1, owner: Store.S.me.pk, base: {} }));
     await page.waitForTimeout(300);
     await page.tap('#tabs [data-tab=heroes]');

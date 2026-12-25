@@ -7,3 +7,58 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Tavern Table">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+
+<link rel="preload" href="app/tavern.js?v=%SCRIPT%" as="script" fetchpriority="high">
+<link rel="preload" href="data/rules.json?v=%DATA%" as="fetch" type="application/json" crossorigin>
+<script>
+/* The program is a file of its own and starts when the empty table is on the screen. When it doesn't arrive, or an older
+   one does (a web host in the middle of an update), it is asked for again, and only then the person hears about it. */
+(function () {
+  var v = '%SCRIPT%', src = 'app/tavern.js?v=' + v, started = false;
+  function start() {
+    if (started) return;
+    started = true;
+    var s = document.createElement('script');
+    s.src = src;
+    s.onload = s.onerror = done;
+    document.head.appendChild(s);
+  }
+  function done() {
+    var n = 9, ok = window.TT_V === v;
+    try {
+      n = Number(sessionStorage.getItem('tt.again')) || 0;
+      if (!ok) sessionStorage.setItem('tt.again', n + 1);
+      else if (n) sessionStorage.removeItem('tt.again');
+    } catch (e) { /* can't count: then never by itself */ }
+    if (ok) return;
+    fetch(src, { cache: 'reload' }).then(function (r) { return r.text(); }).then(function (t) {
+      if (t.slice(0, 60).indexOf(v) < 0) throw new Error('not this one');
+      if (n < 2) location.reload();
+      else say('Tavern Table can’t run in this browser. Update the browser, or try another one.');
+    }).catch(function () { say('Tavern Table didn’t load completely. Check your connection and try again.'); });
+  }
+  function say(t) {
+    var d = document.createElement('div');
+    d.setAttribute('role', 'alert');
+    d.style.cssText = 'position:fixed;left:16px;right:16px;top:30%;max-width:420px;margin:0 auto;padding:20px;border-radius:6px;background:#fff;color:#1c1c1c;font:17px/1.5 system-ui,sans-serif;z-index:999;box-shadow:0 8px 30px rgba(0,0,0,.5)';
+    d.textContent = t;
+    var b = document.createElement('button');
+    b.textContent = 'Try again';
+    b.style.cssText = 'display:block;margin-top:14px;padding:10px 18px;font:inherit;font-weight:700';
+    b.onclick = function () { location.reload(); };
+    d.appendChild(b);
+    document.body.appendChild(d);
+  }
+  // a page that belongs to a server: it is asked who we are while the program is still on its way (findServer in store.js)
+  function kept(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  if (document.querySelector('meta[name="tt-host"]') && window.fetch) {
+    var u = (kept('tt.apiPhp') === true ? 'api.php?r=hello&' : 'api/hello?') + 'key=' + encodeURIComponent(kept('tt.key') || '');
+    window.TT_ASKED = { u: u, r: fetch(u, { cache: 'no-store' }) };
+    window.TT_ASKED.r.catch(function () {});
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    requestAnimationFrame(function () { setTimeout(start); });
+    setTimeout(start, 150); // a tab in the background draws nothing
+  });
+})();
+</script>

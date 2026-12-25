@@ -38,7 +38,7 @@ let kill = null;
   p.on('pageerror', (e) => errs.push(String(e.stack || e).slice(0, 300)));
   p.on('console', (m) => m.type() === 'error' && !/ERR_|Failed to load/.test(m.text()) && errs.push(m.text().slice(0, 200)));
   await p.goto(`http://localhost:${PORT}/`, { waitUntil: 'domcontentloaded' });
-  await p.waitForFunction('Store.S.loaded && !!Store.Data.rules', null, { timeout: 15000 });
+  await p.waitForFunction('typeof Store !== "undefined" && Store.S.loaded && !!Store.Data.rules', null, { timeout: 15000 });
   await p.waitForSelector('#nickFirst');
   await p.fill('#nickFirst', 'Dana');
   await p.press('#nickFirst', 'Enter');

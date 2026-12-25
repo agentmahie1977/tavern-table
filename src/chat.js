@@ -103,6 +103,13 @@ const Chat = (() => {
     return h.replace(/\[([^\]\n<>]{1,120})\]\((page:|~)([^()\n<>]{1,300})\)/g, (m, l, k, v) => `<button type="button" class="${k === '~' ? 'btn btn-sm' : 'linkish'}" data-link="${k === '~' ? 'cmd' : 'page'}" data-v="${v.replace(/<[^>]*>/g, '').replace(/"/g, '&quot;')}">${l}</button>`);
   }
   const rich = (text) => raw(linkUp(md(text).__html));
+  // one formatter for all lines: making a new one for each takes longer than everything else in a line
+  const format = (o) => {
+    let f = null;
+    return (d) => (f || (f = new Intl.DateTimeFormat([], o))).format(d);
+  };
+  const clock = format({ hour: 'numeric', minute: '2-digit' });
+  const fullTime = format({ year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
   function avatar(e) {
     if (!ST.ava) return '';
     const ch = e.ch && S.chars.get(e.ch);
@@ -112,7 +119,7 @@ const Chat = (() => {
   function entryHtml(e) {
     const col = safeColor(e.col) || '#36594f';
     const time = new Date(e.ts || 0);
-    const when = !ST.time || isNaN(time) ? '' : time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const when = !ST.time || isNaN(time) ? '' : clock(time);
     const to = Array.isArray(e.to) ? (e.sec ? (e.by === S.me.pk && !S.dm ? 'secret, only the DM sees it' : 'secret roll') : e.by === S.me.pk ? 'whispered to ' + e.to.map(nameOf).join(', ') : 'whispers to ' + e.to.map(nameOf).join(', ')) : e.priv ? 'hidden from players' : e.mine ? 'only on your screen' : '';
     if (e.hid && !S.dm) return html`<div class="entry sys"><div><div class="lbl">A message was hidden.</div></div></div>`;
     const mayHide = e.id && !e.mine && (S.dm || e.by === S.me.pk) && !S.readOnly;
@@ -143,7 +150,10 @@ const Chat = (() => {
     });
     return wrap(html`<div class="lbl">${e.label || 'Roll'}</div><div class="res">${rolls}</div>`);
   }
-  const entries = () => S.log.filter((e) => canSee(e) && (e.ts || 0) > (LS.get('tt.logfrom.' + S.camp, 0) || 0)).concat(C.local).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  const entries = () => {
+    const from = LS.get('tt.logfrom.' + S.camp, 0) || 0;
+    return S.log.filter((e) => canSee(e) && (e.ts || 0) > from).concat(C.local).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  };
   const plain = (e) => {
     const t = String(e.text || e.label || e.title || '').replace(/\u0001(\d+)\u0002/g, (m, i) => ((listOf(e.rolls)[i] || {}).t));
     const r = e.kind === 'roll' || !e.kind ? ': ' + listOf(e.rolls).map((x) => x && `${x.l ? x.l + ' ' : ''}${x.t} (${x.e})`).join(', ') : '';
@@ -166,20 +176,43 @@ const Chat = (() => {
       <form class="expr-row" data-form="expr"><div class="sug-box"><div class="sug" id="chatSug" hidden></div><textarea id="diceExpr" rows="1" placeholder="Say or roll something…" autocomplete="off" aria-label="Dice or message">${C.expr}</textarea></div><button type="submit" class="btn btn-primary">Send</button></form></div>`;
   }
   function render() {
-    const list = entries();
     return html`<div class="panel-head"><h2>Dice and chat</h2><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="raise" title="Raise your hand" aria-label="Raise your hand">✋</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="help" title="What you can type" aria-label="What you can type">?</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="chat-set" aria-label="Chat settings">${icon('gear')}</button></div></div>
-      <div class="log-list" id="logList">${list.length ? list.map(entryHtml) : html`<div class="empty"><h3>No rolls yet</h3><p class="hint">Every roll and message at the table lands here, with each die shown.</p></div>`}</div>
+      <div class="log-list" id="logList" data-kept></div>
       <div class="chat-dock">${trayHtml()}</div>`;
   }
-  // new entries while someone is typing: only the list changes, the box keeps its text and cursor
-  function refreshList() {
-    const el = document.querySelector('#p-log #logList');
-    if (!el || !el.offsetParent) return;
+  // The list, line by line: a new message adds its line and the others stay as they are, also while someone is typing.
+  // Whoever has scrolled up to read stays there, until they say something themselves
+  const empty = html`<div class="empty"><h3>No rolls yet</h3><p class="hint">Every roll and message at the table lands here, with each die shown.</p></div>`;
+  function fill() {
     const p = K.panels.log.el;
-    const atEnd = p.scrollHeight - p.scrollTop - p.clientHeight < 160;
-    const list = entries();
-    el.innerHTML = list.map((e) => { const h = entryHtml(e); return h && h.__html != null ? h.__html : ''; }).join('');
-    K.panels.log.last = null;
+    const box = p.querySelector('#logList');
+    if (!box) return;
+    const was = box._lines || new Map();
+    const rows = entries().map((e, i) => [e.id || 'n' + i, (entryHtml(e) || '').__html || '', e.by === S.me.pk]);
+    if (!rows.length) rows.push(['', empty.__html, false]);
+    const now = new Map(rows.map(([id, h]) => [id, was.has(id) && was.get(id).h === h ? was.get(id) : { h, el: null, made: false }]));
+    const gone = [...was].filter(([id, l]) => now.get(id) !== l).map(([, l]) => l);
+    const fresh = rows.filter(([id]) => !now.get(id).made);
+    if (!gone.length && !fresh.length) return;
+    // measured before anything changes
+    const atEnd = !was.size || fresh.some(([id, , mine]) => mine && !was.has(id)) || p.scrollHeight - p.scrollTop - p.clientHeight < 160;
+    gone.forEach((l) => l.el && l.el.remove());
+    if (fresh.length) {
+      const mk = document.createElement('template');
+      mk.innerHTML = fresh.map(([, h]) => `<i>${h}</i>`).join('');
+      fresh.forEach(([id], i) => {
+        const l = now.get(id);
+        l.made = true;
+        l.el = mk.content.children[i].firstElementChild;
+      });
+    }
+    let next = box.firstElementChild;
+    now.forEach((l) => {
+      if (!l.el) return;
+      if (l.el === next) next = next.nextElementSibling;
+      else box.insertBefore(l.el, next);
+    });
+    box._lines = now;
     if (atEnd) scroll();
   }
   function scroll() {
@@ -489,7 +522,6 @@ const Chat = (() => {
     const doc = Object.assign({ who: sp.who, col: sp.col }, sp.ch ? { ch: sp.ch } : {}, sp.mon ? { mon: sp.mon } : {}, e, extra || {});
     if (C.self) {
       C.local.push(Object.assign({ id: Store.uid('x'), ts: Date.now(), by: S.me.pk, mine: 1 }, doc));
-      refreshList();
       K.schedule('log');
       return true;
     }
@@ -884,10 +916,10 @@ const Chat = (() => {
         const list = st.list.filter((e) => !q || plain(e).toLowerCase().includes(q));
         return html`<div class="btn-row"><input type="search" id="arQ" value="${st.q}" placeholder="Search" aria-label="Search the log" style="flex:1"><button type="button" class="btn btn-sm" data-act="save">Save as text</button></div>
           <p class="hint">${plural(list.length, 'entry', 'entries')}${list.length > st.n ? `, the newest ${st.n} shown` : ''}.</p>
-          <div class="log-list">${list.slice(-st.n).map((e) => html`<div>${html`<div class="small muted">${new Date(e.ts || 0).toLocaleString()}</div>`}${entryHtml(Object.assign({}, e, { id: null }))}</div>`)}</div>`;
+          <div class="log-list">${list.slice(-st.n).map((e) => html`<div>${html`<div class="small muted">${fullTime(new Date(e.ts || 0))}</div>`}${entryHtml(Object.assign({}, e, { id: null }))}</div>`)}</div>`;
       },
       act(a, b, e, draw) {
-        if (a === 'save') K.saveFile(`tavern-table-chat-${K.stamp()}.txt`, st.list.map((x) => `[${new Date(x.ts || 0).toLocaleString()}] ${plain(x)}`).join('\n'));
+        if (a === 'save') K.saveFile(`tavern-table-chat-${K.stamp()}.txt`, st.list.map((x) => `[${fullTime(new Date(x.ts || 0))}] ${plain(x)}`).join('\n'));
         void draw;
       },
       input(t, draw) {
@@ -983,10 +1015,9 @@ const Chat = (() => {
       if (window.Sound && e.kind !== 'sys') Sound.blip(e.kind === 'card' ? 'card' : 'msg');
       if (!viewing && e.kind !== 'sys') toast(plain(e).slice(0, 140), null, { color: safeColor(e.col) || undefined });
     });
-    refreshList();
     return note;
   }
 
-  return { ST, C, render, act, change, input, submit, scroll, refreshList, entryHtml, openDice, send, say, speaker, people, nameOf, macroList, macroNamed, renderBar, tokenActions, arrived, helpSheet, settingsSheet, rich, norm, canSee, plain, raiseHand, heroValue };
+  return { ST, C, render, act, change, input, submit, scroll, fill, entryHtml, openDice, send, say, speaker, people, nameOf, macroList, macroNamed, renderBar, tokenActions, arrived, helpSheet, settingsSheet, rich, norm, canSee, plain, raiseHand, heroValue };
 })();
 window.Chat = Chat;

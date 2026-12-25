@@ -15,7 +15,8 @@ ratings, initiative tracking, and a shared dice log.
     Without them it falls back to **solo mode**: localStorage plus BroadcastChannel, so tabs in
     one browser sync but other devices don't. All writes go through one queue per document.
     View-only viewers' writes are relayed through presence to an open writer's page.
-  - `map.js` — the board: pan/zoom/pinch, grid, tokens, templates, ruler, pings, HUD.
+  - `map.js` — the board: pan/zoom/pinch, grid, tokens, templates, ruler, pings, HUD. News from the store never draws by itself: it says what is due
+    (`need('tokens', 'hud')`) and `settle()` draws it once, with the next picture on the screen. What `Board` hands out catches up first (`now(fn)`).
   - `dice.js` (`Dice5`) — the full dice language and the text side of macros. No DOM. Plain rolls still use `Core.roll`.
   - `geo.js` (`Geo`) — square/hex/iso grids, walls and doors, light and sight, measuring, Universal VTT files. No DOM.
   - `layers.js` — everything on the map that isn't a token: drawings, text, pictures, areas, lights, walls, fog brush,
@@ -66,10 +67,16 @@ ratings, initiative tracking, and a shared dice log.
   storage (`makeHub`), guests join with `#join=<room>` links; both reuse `serverBackend`/`serverRoom`.
   `?broker=host:port/path&broker_secure=0` picks a different PeerJS broker (tests use a local one).
 - `docs/` — the GitHub Pages website, written by `tools/build.py` (full page + data + vendor). Commit it.
-- `index.html` — built output (page content only; claude.ai adds the doctype/head skeleton).
+- `index.html` — built output (page content only, program included; claude.ai adds the doctype/head skeleton).
+- `docs/app/tavern.js`, `dist-php/app/tavern.js` — the program of the hosted pages, a file of its own, so browsers keep it already read. The first
+  line names its version (`TT_V`); `app/head.html` starts it after the first picture and asks again when an older one came. server.js cuts the same
+  file out of `index.html`.
 - `tools/`
-  - `build.py` — concatenates `src/*` into `index.html`, and puts a hash of `data/` + `vendor/` into
+  - `build.py` — concatenates `src/*`, makes it small with esbuild (`ESBUILD=<path>`, else `npx esbuild`; without either it warns and leaves the code
+    readable; `TT_PLAIN=1` leaves it readable on purpose, for profiles) and writes `index.html`, and puts a hash of `data/` + `vendor/` into
     store.js's `BUILD_V` (the page asks for `data/x.json?v=<hash>`, which `.htaccess` caches as immutable).
+  - `bench.js` — how fast it is: opening, playing on a full campaign, the panels, both servers (`--only first,again,play,panels,node,php`,
+    `--json out.json`, `--compare before.json after.json`, `--profile`, `--root <another copy>`). Run it alone: anything else running spoils the numbers.
   - `test_core.js` — Node unit tests for `core.js` (run: `node tools/test_core.js`). `test_dice.js`, `test_geo.js`: the same for those files.
   - `test_rules.js` — book entries that come in whole (dice, options, full text, missing parts named) and what they do on a hero; made-up book only.
   - `view_tests.js` — what each person may see and change; called by test_server.js and test_php.js so both servers are held to the same list.
@@ -111,6 +118,18 @@ php -S 127.0.0.1:8000 -t dist-php php/router.php   # try the PHP version locally
 node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js, check_online.js, check_app.js, check_extras.js, check_music.js, check_campaigns.js, check_encounters.js)
 python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 ```
+
+## Speed
+
+- One picture, one drawing: never draw from a `Store.on` handler in the map, call `need(…)`. Panels go through `schedule(id)`.
+- Don't read sizes (`getBoundingClientRect`, `scrollHeight`, `offsetWidth`) after changing the page: the browser lays everything out again on the
+  spot. In the board, things that must measure go into `later`.
+- A token that didn't change is skipped (`el._doc`), its place and its look are apart (`el._at`, `el._sig`). Who moves a token's element by hand calls
+  `byHand(el)`.
+- On the map no blur, no `overflow: hidden` on tokens, no endless animation: each makes every step of a move or zoom dearer.
+- Lists that grow (the chat) are kept line by line (`fill` + `data-kept` in a panel). A hidden panel stays laid out (`content-visibility`).
+- `Intl` formatters are made once and only when first needed. `Geo.eye()` answers for single squares; what a token or light sees is kept until the
+  walls near it change (`Geo.sameWalls`).
 
 ## Conventions
 

@@ -257,25 +257,23 @@ const Layers = (() => {
   }
   // light on the floor, stopped by walls
   const glow = new Map();
-  let glowWalls = null;
   function glowSvg() {
     const mode = B.lightMode();
     const walls = B.walls();
-    if (glowWalls !== walls || glow.size > 200) {
-      glow.clear();
-      glowWalls = walls;
-    }
+    if (glow.size > 200) glow.clear();
     return B.lightSources().map((L, i) => {
       const k = JSON.stringify([L, B.grid.size]);
-      if (!glow.has(k)) {
-        const R = ((L.b + L.d) / 5) * B.grid.size + B.grid.size / 2;
-        const segs = Geo.seenFrom(walls.filter(Geo.stopsSight), L.x, L.y);
-        let p = Core.visibilityPolygon(L.x, L.y, R, Core.wallsNear(L.x, L.y, R, segs), 60);
+      const R = ((L.b + L.d) / 5) * B.grid.size + B.grid.size / 2;
+      const old = glow.get(k);
+      const near = old && old.walls === walls ? old.near : Geo.nearWalls(walls, L.x, L.y, R);
+      if (old && (old.walls === walls || Geo.sameWalls(old.near, near))) old.walls = walls;
+      else {
+        let p = Core.visibilityPolygon(L.x, L.y, R, near, 60);
         if (L.cone > 0 && L.cone < 360) {
           const an = (q) => ((((Math.atan2(q[1] - L.y, q[0] - L.x) * 180) / Math.PI - L.rot) % 360) + 540) % 360;
           p = [[L.x, L.y]].concat(p.filter(([x, y]) => Geo.inArc(x, y, L.x, L.y, L.rot, L.cone)).sort((a, b) => an(a) - an(b)));
         }
-        glow.set(k, { R, d: 'M' + p.map((q) => r1(q[0]) + ' ' + r1(q[1])).join('L') + 'Z', mid: L.b + L.d ? L.b / (L.b + L.d) : 0.5 });
+        glow.set(k, { walls, near, R, d: 'M' + p.map((q) => r1(q[0]) + ' ' + r1(q[1])).join('L') + 'Z', mid: L.b + L.d ? L.b / (L.b + L.d) : 0.5 });
       }
       const m = glow.get(k);
       const c = col(L.color, '#ffd9a0');
@@ -349,15 +347,7 @@ const Layers = (() => {
     put('fore', by.fore);
     put('gm', by.gm);
   }
-  let raf = 0;
-  function draw() {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      drawObjects();
-      B.renderFx();
-    });
-  }
+  const draw = () => B.need('objects', 'fx'); // with the next picture on the screen
 
   /* ------------------------------------------------- lines over it all */
   const WALL_LOOK = { w: ['#93bbff', ''], d: ['#f3cf78', ''], l: ['#e2654f', ''], s: ['#b98ee0', '10 6'], g: ['#8fe3ff', '4 6'], c: ['#e88fb8', '14 5'], x: ['#7cc576', ''] };
@@ -390,11 +380,21 @@ const Layers = (() => {
     });
     return out;
   }
-  function wallsSvg() {
+  // walls and doors: drawn again only when one of the things they depend on is different
+  let wallsFor = [];
+  let wallsWere = '';
+  H.walls = () => {
+    if (!B.scene) return '';
+    const editing = isDm() && B.dmEye() && (tool() === 'walls' || B.fogOn());
+    const now = [B.walls(), B.V.z, editing, B.dmEye(), wallSel, B.grid.size, !B.dmEye() && B.fogOn() ? B.fog : null, B.geo];
+    if (now.length === wallsFor.length && now.every((x, i) => x === wallsFor[i])) return wallsWere;
+    wallsFor = now;
+    return (wallsWere = wallsSvg(editing));
+  };
+  function wallsSvg(editing) {
     const w = Math.max(2, 3 / B.V.z);
     let out = '';
     const walls = B.walls();
-    const editing = isDm() && B.dmEye() && (tool() === 'walls' || B.fogOn());
     if (editing) {
       walls.forEach((q) => {
         const [c, dash] = WALL_LOOK[q.k];
@@ -456,7 +456,7 @@ const Layers = (() => {
   }
   H.fx = () => {
     if (!B.scene) return '';
-    let out = wallsSvg();
+    let out = '';
     if (trail) out += line(trail.pts, '#f3cf78');
     if (draft && draft.svg) out += draft.svg();
     out += ghostSvg();
@@ -471,13 +471,9 @@ const Layers = (() => {
     });
     return out + frameSvg();
   };
-  let zoomT = 0;
-  H.zoomed = () => {
-    // icons and handles keep their size on screen
-    clearTimeout(zoomT);
-    zoomT = setTimeout(draw, 120);
-    return !!(ruler || pick.size || poly || trail || B.walls().length);
-  };
+  // icons and handles keep their size on screen: the few that are in use at every step, the rest when the zoom is over
+  H.zoomed = () => !!(ruler || pick.size || poly || trail);
+  H.zoomEnd = () => drawObjects();
 
   /* ------------------------------------------------------- measuring */
   const LABELS = { circle: 'radius', cone: 'cone', square: 'square', line: '' };
@@ -829,8 +825,7 @@ const Layers = (() => {
           const el = i.t && B.tokEl(i.t.id);
           if (!el) return;
           const p = B.geo.box(i.t.c || 0, i.t.r || 0, Math.max(1, num(i.t.size, 1)));
-          el._sig = null;
-          el.style.transform = `translate(${p[0] + dx}px, ${p[1] + dy}px)`;
+          B.byHand(el).style.transform = `translate(${p[0] + dx}px, ${p[1] + dy}px)`;
         });
         draw();
       },
@@ -2073,15 +2068,7 @@ const Layers = (() => {
     el.classList.toggle('name-off', t.nmShow === 0);
     const d = el.firstChild;
     const u = picUrl(faceOf(t));
-    if (u && d.dataset.k !== 'u' + u) {
-      d.dataset.k = 'u' + u;
-      d.textContent = '';
-      const im = new Image();
-      im.alt = '';
-      im.draggable = false;
-      im.src = u;
-      d.appendChild(im);
-    }
+    if (u) B.setFace(d, 'u' + u, u, '');
     el.classList.toggle('no-ring', !!t.bare && !!u);
     d.style.transform = `${num(t.rot) ? `rotate(${num(t.rot) % 360}deg)` : ''}${t.flip ? ' scaleX(-1)' : ''}`;
     d.style.setProperty('--tint', Board.safeColor(t.tint) || 'transparent');
@@ -2142,7 +2129,7 @@ const Layers = (() => {
     dropRuler();
     Object.keys(shown).forEach((k) => (shown[k] = null));
   };
-  H.objects = () => draw();
+  H.objects = () => drawObjects();
   H.tool = () => {
     poly = null;
     draft = null;
@@ -2332,19 +2319,14 @@ const Layers = (() => {
     });
     Store.on('objs', () => {
       [...pick].forEach((k) => k[0] === 'o' && !S.objs.has(k.slice(2)) && pick.delete(k));
-      B.renderTokens(); // lights change what is seen
-      draw();
-      B.renderHud();
+      B.need('looks', 'objects', 'fx', 'hud'); // lights change what is seen
     });
     Store.on('tokens', () => {
       [...pick].forEach((k) => k[0] === 't' && !S.tokens.has(k.slice(2)) && pick.delete(k));
       watchTraps();
       draw();
     });
-    Store.on('maps', () => {
-      B.renderTokens();
-      draw();
-    });
+    Store.on('maps', draw);
     Store.on('scenes', draw);
     Store.on('peers', Fx.fromPeers);
   };

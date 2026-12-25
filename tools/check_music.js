@@ -648,7 +648,7 @@ async function twoPeople({ open, step, shot, file }) {
     await p.fill('#siPass', 'lanternlight');
     await p.fill('#siPass2', 'lanternlight');
     await p.click('#siGo');
-    await until(p, 'Store.S.loaded && Store.S.server && Store.S.accountsMode', null, 15000);
+    await until(p, 'typeof Store !== "undefined" && Store.S.loaded && Store.S.server && Store.S.accountsMode', null, 15000);
     await inPage(p);
     await musicTab(p);
   }
