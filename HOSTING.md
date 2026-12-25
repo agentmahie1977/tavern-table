@@ -83,8 +83,8 @@ provider's firewall if it has one.
   each device, so they need the internet. Your own files can be up to 40 MB each, 200 MB per
   campaign; they are kept in `table-data`. If the DM pastes the address of a web page, the
   server opens that page to look for sounds in it (never addresses inside your own network).
-- **Fonts:** the self-hosted page uses the device's own fonts, since Google Fonts
-  isn't reachable during filtering.
+- **Fonts:** the page brings its own letters (about 48 KB, kept by the browser), so nothing
+  comes from Google and it looks the same without the internet.
 - **The same files still work on claude.ai.** Inside a Claude artifact the page uses
   Claude's shared storage instead of this server.
 - Putting the table on a phone's home screen, and reading heroes without internet, need an

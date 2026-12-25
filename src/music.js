@@ -175,7 +175,7 @@ const Music = (() => {
     const on = l.some(isOn);
     const r = (S.game.pl || {})[keyOf(n)] || {};
     const time = l.reduce((a, m) => a + (Number(m.dur) || 0), 0);
-    return html`<div class="card mu-list"><div class="np-top">${btn(on ? 'mu-lstop' : 'mu-list', on ? 'stop' : 'play', on ? `Stop ${n}` : `Play ${n}`, { n, m: 'order', cls: 'btn-primary' })}<div class="main"><h3>${n}</h3><div class="small muted">${plural(l.length, 'track')}${time > 60 ? ` · ${Math.round(time / 60)} min` : ''}${on && r.mode === 'shuffle' ? ' · shuffled' : ''}</div></div>${btn('mu-list', 'shuffle', `Shuffle ${n}`, { n, m: 'shuffle' })}</div>
+    return html`<div class="card mu-list"><div class="np-top">${btn(on ? 'mu-lstop' : 'mu-list', on ? 'stop' : 'play', on ? `Stop ${n}` : `Play ${n}`, { n, m: 'order', cls: on ? 'btn-primary' : '' })}<div class="main"><h3>${n}</h3><div class="small muted">${plural(l.length, 'track')}${time > 60 ? ` · ${Math.round(time / 60)} min` : ''}${on && r.mode === 'shuffle' ? ' · shuffled' : ''}</div></div>${btn('mu-list', 'shuffle', `Shuffle ${n}`, { n, m: 'shuffle' })}</div>
       <details class="fold" data-fold="mu-${n}" ${q ? 'open' : ''}><summary>Tracks</summary><div class="fold-in"><div class="list">${l.map(row)}</div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="mu-list" data-n="${n}" data-m="all">All together</button><button type="button" class="btn btn-sm btn-ghost" data-act="mu-ldel" data-n="${n}">${icon('trash')} Delete the playlist</button></div></div></details></div>`;
   }
   function panel() {

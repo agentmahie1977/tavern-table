@@ -298,6 +298,7 @@ async function gesture(t, name, steps, step) {
 async function tap(t, name, fn, n, before) {
   const { p, cdp } = t;
   const l = [];
+  const parts = [];
   await profiled(t, name, async () => {
     for (let i = 0; i < (n || 5); i++) {
       if (before) await p.evaluate(before, i);
@@ -307,9 +308,11 @@ async function tap(t, name, fn, n, before) {
       await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r)))));
       const z = await perf(cdp);
       l.push((z.TaskDuration - a.TaskDuration) * 1000);
+      parts.push(['ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'].map((k) => (z[k] - a[k]) * 1000));
     }
   });
   note(name, median(l), 'ms');
+  if (has('split')) console.log('   ' + ['script', 'style', 'layout'].map((k, i) => `${k} ${median(parts.map((x) => x[i])).toFixed(1)}`).join('   '));
 }
 async function play() {
   const t = await table(DESK);

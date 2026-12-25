@@ -12,12 +12,27 @@ SCRIPTS = [n for n in SCRIPTS if os.path.exists(os.path.join(src, n))]
 DATA = ["rules", "spells", "monsters", "features", "gear", "compendium", "pictures", "scenery", "tunes"]
 
 head = """<title>Tavern Table</title>
-<meta name="claude:search" content="A virtual tabletop for fifth edition roleplaying with friends, in the spirit of Roll20. A map with tokens, fog, walls, light, drawings and spell areas fills the screen, in dark felt green with brass. People roll dice in a chat, build heroes with full sheets, run turn order and encounters, and share a journal, card decks, shops, music and homebrew.">
+<meta name="claude:search" content="A virtual tabletop for fifth edition roleplaying with friends, in the spirit of Roll20 and D&amp;D Beyond. A battle map with tokens, fog, walls, light and spell areas fills the screen, in a dark grey frame, with panels in light or dark paper and red as the one accent. People roll dice in a chat, fill in character sheets, run turn order and encounters, and share a journal, card decks, shops, music and homebrew.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="A live battle map for 5e with friends: upload maps, move tokens together, build heroes and encounters, and place spell areas.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IM+Fell+English+SC&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400..700&family=Grenze:wght@700&display=swap">
+<script>
+/* light or dark, before anything is drawn: what this person chose (People and settings), else what their device is set to */
+(function (d) {
+  var q = window.matchMedia && matchMedia('(prefers-color-scheme: light)');
+  window.TT_LOOK = function () {
+    var t = null;
+    try { t = JSON.parse(localStorage.getItem('tt.theme')); } catch (e) { /* nothing kept here */ }
+    if (t !== 'light' && t !== 'dark') t = d.getAttribute('data-theme') || (q && q.matches ? 'light' : 'dark');
+    d.classList.toggle('light', t === 'light');
+  };
+  window.TT_LOOK();
+  if (q && q.addEventListener) q.addEventListener('change', window.TT_LOOK);
+  if (window.MutationObserver) new MutationObserver(window.TT_LOOK).observe(d, { attributes: true, attributeFilter: ['data-theme'] });
+})(document.documentElement);
+</script>
 """
 
 
@@ -56,7 +71,7 @@ data_v = hv.hexdigest()[:12]
 js = small(js.replace("'__TT_BUILD_V__'", "'" + data_v + "'"), "js")
 if "</script" in js:
     raise SystemExit("script source contains </script")
-page = head + "<style>\n" + small(read("style.css"), "css") + "\n</style>\n" + read("body.html") + "\n"
+page = head + "<style>\n" + small(read("style.css"), "css") + "\n</style>\n" + read("icons.html") + read("body.html") + "\n"
 # server.js cuts the script out of this file again, and reads the data's version from the line in front of it
 with open(os.path.join(root, "index.html"), "w", encoding="utf-8") as f:
     f.write(page + "<script>\n/* data " + data_v + " */\n" + js + "\n</script>\n")
@@ -66,31 +81,38 @@ print("index.html", os.path.getsize(os.path.join(root, "index.html")), "bytes")
 site = os.path.join(root, "docs")
 os.makedirs(os.path.join(site, "data"), exist_ok=True)
 os.makedirs(os.path.join(site, "vendor"), exist_ok=True)
-page = page.replace(
-    '<link rel="stylesheet" href="https://fonts.googleapis.com',
-    # never block the first paint on Google Fonts (it can be slow or blocked)
-    '<link rel="stylesheet" media="print" onload="this.media=\'all\'" href="https://fonts.googleapis.com',
-)
+# the hosted pages bring their letters with them (app/font-*.woff2, named in app/head.html); only claude.ai takes them from Google.
+# Lines that are for claude.ai alone go too, and what belongs in a page's head (title, description, styles) goes there
+page = "\n".join(l for l in page.split("\n") if not re.search(r'fonts\.(googleapis|gstatic)\.com|name="claude:', l))
+page_top, page_body = page.split("</style>\n", 1)
+FONTS = sorted(n for n in os.listdir(os.path.join(root, "app")) if n.endswith(".woff2"))
+hv = hashlib.sha1()
+for n in FONTS:
+    with open(os.path.join(root, "app", n), "rb") as f:
+        hv.update(f.read())
+fonts_v = hv.hexdigest()[:12]
 # the program says which one it is, so the page (app/head.html) and app/sw.js notice when a host still hands out an older one
 script_v = hashlib.sha1(js.encode("utf-8")).hexdigest()[:12]
 program = 'var TT_V="' + script_v + '";\n' + js + "\n"
 # app/: what makes the page an app on a phone. The two stamps (this page, its data/ and vendor/ files) are what app/sw.js
 # goes by; tt-host says the page belongs to a table server, so it never opens an empty table of its own by itself
 with open(os.path.join(root, "app", "head.html"), encoding="utf-8") as f:
-    app_head = f.read().strip().replace("%SCRIPT%", script_v).replace("%DATA%", data_v)
+    app_head = f.read().strip().replace("%SCRIPT%", script_v).replace("%DATA%", data_v).replace("%FONTS%", fonts_v)
 page_v = hashlib.sha1((app_head + page).encode("utf-8")).hexdigest()[:12]
+# where the website lives: a link that somebody sends shows a picture, and most chats only take a whole address for it
+HOME = "https://agentmahie1977.github.io/tavern-table/"
 def document(host):
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name="tt-build" content="{page_v} {data_v}">' + (f'<meta name="tt-host" content="{host}">' if host else '') + '\n' + app_head +
-            '\n<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>'
-            '</head><body>' + page + '</body></html>')
+            f'<meta name="tt-build" content="{page_v} {data_v}">' + (f'<meta name="tt-host" content="{host}">' if host else '') + '\n' + app_head.replace("%HOME%", "" if host else HOME) +
+            '\n<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>\n' +
+            page_top + '</style></head><body>\n' + page_body + '</body></html>')
 def app_files(to):
     os.makedirs(os.path.join(to, "app"), exist_ok=True)
     for n in ["manifest.webmanifest", "sw.js"]:
         shutil.copyfile(os.path.join(root, "app", n), os.path.join(to, n))
     for n in sorted(os.listdir(os.path.join(root, "app"))):
-        if n.startswith("icon"):
+        if n.startswith(("icon", "font")):
             shutil.copyfile(os.path.join(root, "app", n), os.path.join(to, "app", n))
     with open(os.path.join(to, "app", "tavern.js"), "w", encoding="utf-8") as f:
         f.write(program)

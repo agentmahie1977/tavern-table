@@ -1,5 +1,5 @@
-/* Tavern Table's helper in the browser (a service worker). It keeps the page, its program, the rules and pictures that come
-   with it, and its fonts on this device, so the table opens at once and also without internet.
+/* Tavern Table's helper in the browser (a service worker). It keeps the page, its program, its letters, and the rules and
+   pictures that come with it on this device, so the table opens at once and also without internet.
    The table's own data (api/…) never passes through here: store.js keeps what this person may read offline, and
    removes it when they sign out.
    No version is written in this file: the page carries two stamps, its own and that of its data/ and vendor/ files. */
@@ -15,10 +15,10 @@ const isPage = (u) => here(u) === '' || here(u) === 'index.html';
 const hasV = (u) => /^[0-9a-f]{6,40}$/.test(u.searchParams.get('v') || '');
 const isData = (u) => /^(data|vendor)\/[\w.-]+\.(json|js)$/.test(here(u) || '') && hasV(u);
 const isProgram = (u) => here(u) === 'app/tavern.js' && hasV(u);
-const isFile = (u) => isData(u) || isProgram(u);
-const isFont = (u) => u.protocol === 'https:' && /^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);
+const isFont = (u) => /^app\/font-[a-z-]+\.woff2$/.test(here(u) || '') && hasV(u);
+const isFile = (u) => isData(u) || isProgram(u) || isFont(u);
 // a hotel's sign-in page answers "200, fine" to everything: only what says it is the right kind of file is kept
-const good = (r, u) => r.ok && (/\.json$/.test(u.pathname) ? /json/ : /javascript/).test(r.headers.get('content-type') || '');
+const good = (r, u) => r.ok && (/\.json$/.test(u.pathname) ? /json/ : isFont(u) ? /font|octet-stream/ : /javascript/).test(r.headers.get('content-type') || '');
 // the program names its own version: a host in the middle of an update may still hand out the one before
 const right = async (r, u) => good(r, u) && (!isProgram(u) || (await r.clone().text()).slice(0, 60).includes(u.searchParams.get('v')));
 
@@ -70,7 +70,7 @@ async function openPage(e) {
   return have || fetch(e.request);
 }
 
-/* ------------------------------ the program, data/, vendor/ and the fonts */
+/* ---------------------------- the program, the letters, data/ and vendor/ */
 async function openFile(e, u) {
   const c = await caches.open(FILES);
   const have = await c.match(u.href);
@@ -78,14 +78,6 @@ async function openFile(e, u) {
   const r = await fetch(e.request);
   const copy = r.clone();
   e.waitUntil(right(copy, u).then((ok) => ok && c.put(u.href, copy)).catch(() => {}));
-  return r;
-}
-async function openFont(e, u) {
-  const c = await caches.open(FILES);
-  const have = await c.match(u.href);
-  if (have) return have;
-  const r = await fetch(u.href, { mode: 'cors', credentials: 'omit' });
-  if (r.ok) e.waitUntil(c.put(u.href, r.clone()).catch(() => {}));
   return r;
 }
 // the same files, in the version a new page asks for
@@ -117,7 +109,8 @@ async function keep(files, v) {
   const used = new Set([v].concat(files.map((f) => new URL(f, BASE).searchParams.get('v')), String((await pageHere('x-tt-files')) || '').split(' ')));
   for (const q of await c.keys()) {
     const u = new URL(q.url);
-    if (isFile(u) && !used.has(u.searchParams.get('v'))) await c.delete(q);
+    // (earlier versions kept letters from Google here too)
+    if (!isFile(u) || !used.has(u.searchParams.get('v'))) await c.delete(q);
   }
 }
 
@@ -133,7 +126,6 @@ self.addEventListener('fetch', (e) => {
   if (q.mode === 'navigate') {
     if (isPage(u)) e.respondWith(openPage(e));
   } else if (isFile(u)) e.respondWith(openFile(e, u));
-  else if (isFont(u)) e.respondWith(openFont(e, u));
 });
 self.addEventListener('message', (e) => {
   const m = e.data || {};

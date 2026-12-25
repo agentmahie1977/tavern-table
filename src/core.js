@@ -508,7 +508,7 @@ const Core = (() => {
       }
       if (!back) return;
       out[r.key] = spent - back;
-      lines.push(`${r.n.replace(/\s*\(.*\)$/, '')} +${back}${how} → ${r.max - spent + back}/${r.max}`);
+      lines.push(`${r.n.replace(/\s*\(.*\)$/, '')}: ${back} back${how}, now ${r.max - spent + back} of ${r.max}`);
     });
     return { res: out, lines };
   }

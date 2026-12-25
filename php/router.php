@@ -51,6 +51,7 @@ if (preg_match('#^/(?:(?:data|vendor)/[A-Za-z0-9_.-]+|app/tavern)\.(json|js)$#',
   $versioned = isset($_GET['v']) && preg_match('/^[0-9a-f]+$/', (string) $_GET['v']);
   return tt_static($root . $path, $m[1] === 'json' ? 'application/json; charset=utf-8' : 'text/javascript; charset=utf-8', $versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
 }
+if (preg_match('#^/app/font-[a-z-]+\.woff2$#', $path) && is_file($root . $path)) return tt_static($root . $path, 'font/woff2', isset($_GET['v']) ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
 if ($path === '/sw.js') return tt_static($root . $path, 'text/javascript; charset=utf-8', 'no-cache');
 if ($path === '/manifest.webmanifest') return tt_static($root . $path, 'application/manifest+json', 'no-cache');
 return false; // any other file from the document root

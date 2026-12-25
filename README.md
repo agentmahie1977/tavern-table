@@ -94,9 +94,13 @@ https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is lic
 under the Creative Commons Attribution 4.0 International License
 (https://creativecommons.org/licenses/by/4.0/legalcode).
 
-The creature pictures are icons by Lorc, Delapouite and other artists from https://game-icons.net, recolored, under the
-Creative Commons Attribution 3.0 license (https://creativecommons.org/licenses/by/3.0/). The things for the map were
-drawn for this app (`tools/map_art.js`).
+The creature pictures and many of the signs on buttons and conditions are icons by Lorc, Delapouite and other artists from
+https://game-icons.net, recolored, under the Creative Commons Attribution 3.0 license
+(https://creativecommons.org/licenses/by/3.0/). The things for the map, the rest of the signs and the hanging sign of the
+app itself were drawn for it (`tools/map_art.js`, `tools/prep_icons.js`, `src/body.html`).
+
+The letters are Atkinson Hyperlegible Next by the Braille Institute (made to be easy to tell apart) and Grenze by Omnibus-Type,
+both under the SIL Open Font License (`app/fonts-LICENSE.txt`).
 
 The free music shelf points to music by Kevin MacLeod (https://incompetech.com), under the Creative Commons Attribution 4.0
 license, played from the Internet Archive (https://archive.org). The ambiences are by Tabletop Audio

@@ -25,11 +25,11 @@ DirectoryIndex index.html
   RewriteRule ^(tt-data|table-data)(/|$) - [F,L]
 </IfModule>
 
-# the page asks for its program (app/tavern.js), data/*.json and vendor/*.js with ?v=<build hash>:
+# the page asks for its program (app/tavern.js), its letters (app/font-*.woff2), data/*.json and vendor/*.js with ?v=<build hash>:
 # those answers never change, so browsers keep them; the page itself is checked each time
 <IfModule mod_rewrite.c>
   RewriteCond %{QUERY_STRING} (^|&)v=[0-9a-f]+(&|$)
-  RewriteRule ^((data|vendor)/[^/]+\.(json|js)|app/tavern\.js)$ - [E=TT_VERSIONED:1]
+  RewriteRule ^((data|vendor)/[^/]+\.(json|js)|app/(tavern\.js|font-[a-z-]+\.woff2))$ - [E=TT_VERSIONED:1]
 </IfModule>
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
@@ -38,7 +38,7 @@ DirectoryIndex index.html
   <FilesMatch "\.html$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
-  <FilesMatch "\.(json|js)$">
+  <FilesMatch "\.(json|js|woff2)$">
     Header set Cache-Control "public, max-age=3600"
     Header set Cache-Control "public, max-age=31536000, immutable" env=TT_VERSIONED
   </FilesMatch>
@@ -65,5 +65,6 @@ DirectoryIndex index.html
 
 AddType application/manifest+json .webmanifest
 AddType application/json .json
+AddType font/woff2 .woff2
 AddType text/javascript .js
 AddDefaultCharset utf-8

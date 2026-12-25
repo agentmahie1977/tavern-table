@@ -38,7 +38,7 @@ const Camps = (() => {
     const p = picOf(c);
     const im = safeImg(p);
     const photo = /^data:/.test(p);
-    return html`<span class="camp-pic ${cls || ''} ${photo ? 'photo' : ''}" style="--c:${safeColor(Pics.tint(p)) || '#3f6b5c'}" aria-hidden="true">${im ? html`<img alt="" src="${im}">` : ''}</span>`;
+    return html`<span class="camp-pic ${cls || ''} ${photo ? 'photo' : ''}" style="--c:${safeColor(Pics.tint(p)) || '#4b5157'}" aria-hidden="true">${im ? html`<img alt="" src="${im}">` : ''}</span>`;
   }
   // the photo someone chose, cut to the shape of the cover and small enough to be sent to everyone
   async function makeCover(file) {
@@ -57,7 +57,7 @@ const Camps = (() => {
         cv.width = w;
         cv.height = h;
         const g = cv.getContext('2d');
-        g.fillStyle = '#142723'; // behind see-through pictures
+        g.fillStyle = '#2c2e31'; // behind see-through pictures
         g.fillRect(0, 0, w, h);
         g.drawImage(img, (w - img.naturalWidth * k) / 2, (h - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
         const out = cv.toDataURL('image/jpeg', q);
@@ -317,14 +317,14 @@ const Camps = (() => {
       S.dm && ['maps', 'map', 'Maps', S.scenes.size, 'Scenes, walls, light'],
       ['journal', 'journal', 'Journal', pages, 'Handouts and notes with pictures'],
       ['log', 'scroll', 'Chat', null, 'Everything said and rolled'],
-      ['homebrew', 'sparkle', 'Homebrew', usedHere, 'Your own classes, items, monsters…'],
+      ['homebrew', 'stein', 'Homebrew', usedHere, 'Your own classes, items, monsters…'],
     ].filter(Boolean);
     return html`<section class="card o-links"><div class="card-title"><h3>In this campaign</h3></div><div class="list">${rows.map(([a, i, t, n, d]) => html`<button type="button" class="row tap" data-act="${a}">${icon(i)}<span class="main"><span class="title">${t}</span><span class="sub">${d}</span></span>${n ? html`<span class="badge">${n}</span>` : ''}</button>`)}</div></section>`;
   }
 
   /* ---------------------------------------------------- opening, closing */
   function shell() {
-    return html`<div class="camps-bar">${view === 'page' ? html`<button type="button" class="btn btn-ghost" data-act="list">${icon('back')} All campaigns</button>` : html`<span class="camps-mark">Tavern Table</span>`}<span class="top-spacer"></span>
+    return html`<div class="camps-bar">${view === 'page' ? html`<button type="button" class="btn btn-ghost" data-act="list">${icon('back')} All campaigns</button>` : html`<span class="camps-mark"><svg class="brand-mark" aria-hidden="true"><use href="#i-sign"/></svg>Tavern Table</span>`}<span class="top-spacer"></span>
       <button type="button" class="btn ${view === 'page' ? 'btn-ghost' : ''}" data-act="table-open">${view === 'page' ? icon('x') : ''} Back to the table</button></div>
       <div class="camps-body" id="campsBody"><div class="camps-in ${view}"></div></div>`;
   }

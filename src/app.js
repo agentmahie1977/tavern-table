@@ -70,6 +70,8 @@ const App = (() => {
       const files = (less ? FILES.slice(0, 4) : FILES).map((n) => `data/${n}.json?v=${FILES_V}`);
       const program = document.querySelector('script[src^="app/tavern.js?v="]');
       if (program) files.unshift(program.getAttribute('src'));
+      const letters = document.querySelector('link[rel="preload"][as="font"]');
+      if (letters) ['text', 'title'].forEach((n) => files.unshift(letters.getAttribute('href').replace('text', n)));
       if (S.p2p) files.push('vendor/peerjs.min.js?v=' + FILES_V);
       if (r.active) r.active.postMessage({ t: 'keep', v: FILES_V, files });
     });
@@ -114,7 +116,7 @@ const App = (() => {
       const q = ask;
       ask = null;
       q.prompt();
-      q.userChoice.then((r) => r && r.outcome === 'accepted' && toast('Done. Look for the golden die on your home screen.')).catch(() => {}).then(() => Store.emit('app'));
+      q.userChoice.then((r) => r && r.outcome === 'accepted' && toast('Done. Look for the red tavern sign on your home screen.')).catch(() => {}).then(() => Store.emit('app'));
     } else return false;
     return true;
   }

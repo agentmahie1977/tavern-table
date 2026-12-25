@@ -34,17 +34,21 @@ ratings, initiative tracking, and a shared dice log.
   - `camps.js` (`Camps`) — the Campaigns section, its own pages over the table: the list ("My campaigns") and the open campaign's page (what it's
     about, heroes, players and who's DM, next game, notes, invite link), starting, joining, putting away, deleting.
   - `encounter.js` (`Encounters`) — the Encounter tab: saved fights as cards and the builder. The math is in `core.js`.
-  - `pics.js` (`Pics`) — the ready-made pictures: ids, picture from a name, the shelves in the pickers.
+  - `pics.js` (`Pics`) — the ready-made pictures: ids, picture from a name, the shelves in the pickers; also the signs of conditions and classes
+    (`mark(key)`, `forClass()`; `pic:k-<key>`, list `mk` in `data/pictures.json`). A sign's drawing stands on the page once, everything else names it.
   - `app.js` (`App`) — the table as an app: service worker, new versions, "Put it on your phone", the note while the table can't be reached.
   - `main.js` — boot.
-  - `style.css`, `body.html` — styles and markup shell.
+  - `style.css`, `body.html` — styles (its first lines are the rules of the look) and markup shell. `#i-sign` in `body.html` is the app's logo.
+  - `icons.html` — the signs on buttons and tabs, written by `tools/prep_icons.js`; a page uses one with `icon('name')`.
 - `data/` — SRD 5.1 content compacted to JSON (`rules`, `spells`, `monsters`, `features`, `gear`: equipment with text, tools,
   starting kits; `compendium`: magic items and rules text for the search), fetched at runtime from `data/*.json`.
   Also `pictures` (creature icons from game-icons.net, CC BY 3.0), `scenery` (our own drawings of things for the map) and `tunes` (names and
   addresses of free music, no sounds).
   A new data file goes into `DATA` in build.py, `DATA_FILES` in server.js and `FILES` in app.js (not `tunes`: links are no use offline).
-- `app/` — `sw.js` (the service worker), `manifest.webmanifest`, `head.html` (head tags of the hosted pages) and the icons. build.py copies
-  them into `docs/` and `dist-php/`; server.js serves them. Not on claude.ai.
+- `app/` — `sw.js` (the service worker), `manifest.webmanifest`, `head.html` (head tags of the hosted pages), the icons, `icon-share.png` (the picture
+  under a link in a chat) and the letters (`font-*.woff2`; `%FONTS%` in `head.html` becomes their version). build.py copies them into `docs/` and
+  `dist-php/`; server.js serves them. Not on claude.ai: there the letters come from Google Fonts. Lines with `fonts.googleapis.com` or
+  `name="claude:` are for claude.ai only; build.py and server.js both leave them out.
 - `server.js` — self-hosted mode, plain Node.js with no dependencies: serves the page and `data/`,
   keeps the shared documents in `table-data/` (map pieces as files), pushes changes and presence over
   server-sent events. `store.js` detects it (`api/hello`) when not inside claude.ai, so one build runs
@@ -76,7 +80,8 @@ ratings, initiative tracking, and a shared dice log.
     readable; `TT_PLAIN=1` leaves it readable on purpose, for profiles) and writes `index.html`, and puts a hash of `data/` + `vendor/` into
     store.js's `BUILD_V` (the page asks for `data/x.json?v=<hash>`, which `.htaccess` caches as immutable).
   - `bench.js` — how fast it is: opening, playing on a full campaign, the panels, both servers (`--only first,again,play,panels,node,php`,
-    `--json out.json`, `--compare before.json after.json`, `--profile`, `--root <another copy>`). Run it alone: anything else running spoils the numbers.
+    `--json out.json`, `--compare before.json after.json`, `--profile`, `--split`, `--root <another copy>`). Run it alone: anything else running
+    spoils the numbers. Compare only numbers taken on the same day.
   - `test_core.js` — Node unit tests for `core.js` (run: `node tools/test_core.js`). `test_dice.js`, `test_geo.js`: the same for those files.
   - `test_rules.js` — book entries that come in whole (dice, options, full text, missing parts named) and what they do on a hero; made-up book only.
   - `view_tests.js` — what each person may see and change; called by test_server.js and test_php.js so both servers are held to the same list.
@@ -95,7 +100,8 @@ ratings, initiative tracking, and a shared dice log.
     server, and through "Play online". `check_encounters.js` — the encounter builder on a computer and a phone.
   - `camp_tests.js` — who may start, change and delete a campaign; called by test_server.js and test_php.js.
   - `sound_tests.js` — looking for sounds on a page (`api/sounds`): one list of cases for test_server.js and test_php.js, with a made-up internet.
-  - `test_loot.js`, `test_tunes.js` — unit tests for `loot.js` and `tunes.js`. `make_icons.js` draws the app icons.
+  - `test_loot.js`, `test_tunes.js` — unit tests for `loot.js` and `tunes.js`. `make_icons.js` draws the app icons from `#i-sign`.
+  - `prep_icons.js` — writes `src/icons.html`: `SVGO_PATH=… node tools/prep_icons.js <@iconify-json/game-icons>/icons.json`.
   - `prep_tunes.py` — writes `data/tunes.json` from two lists it names at the top.
   - `prep_pictures.js` — writes `data/pictures.json` and `data/scenery.json` from the @iconify-json/game-icons package and `map_art.js`
     (our drawings, 100 units to a square): `SVGO_PATH=… node tools/prep_pictures.js <icons.json>`.
@@ -130,6 +136,20 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 - Lists that grow (the chat) are kept line by line (`fill` + `data-kept` in a panel). A hidden panel stays laid out (`content-visibility`).
 - `Intl` formatters are made once and only when first needed. `Geo.eye()` answers for single squares; what a token or light sees is kept until the
   walls near it change (`Geo.sameWalls`).
+
+## Look
+
+- A dark grey frame (top bar, tool rail, tabs, turn order) that is the same by day and by night, and paper panels, light or dark. The default is what the
+  device is set to; People and settings changes it (`tt.theme`: `dark` / `light` / `auto`). `TT_LOOK()` in build.py puts it on the page before anything
+  is drawn. Try every change in both, on a computer and on a phone.
+- One accent, red (`--red`): the main button of a place (one each), what's open, whose turn it is, headings of stat blocks. Chosen = ink and paper turned
+  around. Danger = a normal button with red letters (`--red-ink`).
+- Sections: a heading with a line under it, and space. Lists: thin lines. A box only for what one taps as a whole or fills in like a field.
+- Letters: `--font-ui` for everything, nothing under 13 px (tab labels on a phone 12); `--font-title` only for names and titles from 21 px up.
+- Never: gradients to look at, glow, blur, glass, pills, stripes at a box's edge, emoji as icons, a sparkle, all capitals, everything in the middle,
+  buttons that float, movement that never ends, big empty words. They make a page look machine-made.
+- Signs are solid shapes in the color of the text (`icon()`, `condSign()`, `emblem()`), pictures come from `Pics`. No emoji in the interface.
+- Words on the screen: short, plain, what happens when one taps. Some players have dyslexia.
 
 ## Conventions
 

@@ -6,7 +6,7 @@ const Builder = (() => {
   'use strict';
   const S = Store.S;
   const D = Store.Data;
-  const { $, html, raw, icon, md, disc, toast, Sheet, confirmSheet, plural, ord, titleCase, fmtMod, safeImg, mk, postRoll, renderPanel, show, H, panels, makePortrait, loadSpells, toggleIn, openSpell, RESET_OPTS } = UI.kit;
+  const { $, html, raw, icon, md, disc, emblem, toast, Sheet, confirmSheet, plural, ord, titleCase, fmtMod, safeImg, mk, postRoll, renderPanel, show, H, panels, makePortrait, loadSpells, toggleIn, openSpell, RESET_OPTS } = UI.kit;
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d || 0);
   const own = (o, k) => (o && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const DRAFT_KEY = 'tt.draft';
@@ -33,7 +33,8 @@ const Builder = (() => {
     ['A quick-fingered thief', 'rogue', 'halfling'], ['A curious scholar', 'wizard', 'gnome'], ['A dragon-blooded knight', 'paladin', 'dragonborn'], ['A raging outlander', 'barbarian', 'half-orc'],
   ];
   const c0 = () => H.draft;
-  const wipe = () => Object.assign(H, { up: null, openRow: {}, q: {}, spellLvl: {}, step: 'start', browse: '' });
+  // been: steps that were open. Only those, and the ones before this step, say when something is missing
+  const wipe = () => Object.assign(H, { up: null, openRow: {}, q: {}, spellLvl: {}, step: 'start', browse: '', been: {} });
   const derive = (c) => Core.derive(c, D.rules, Store.featsFor(c));
   const pick1 = (list) => list[Core.rollDie(list.length) - 1];
 
@@ -256,7 +257,7 @@ const Builder = (() => {
       const no = featNeeds(f, d);
       const on = chosen.includes(f.id);
       return row({ id: 'ft|' + key + f.id, act, k: key, v: f.id, on, off: !on && (c.feats.includes(f.id) || (no && !c.anyReq)), name: f.name, sub: [f.req ? 'Requires ' + f.req : '', no ? 'not met yet' : '', c.feats.includes(f.id) && !on ? 'already taken' : '', f.srd ? 'SRD' : f.src || 'Homebrew'].filter(Boolean).join(' · '), text: () => Hero.featText(f) });
-    })}</div><p class="hint">Feats from books come in through Homebrew → From a book, with their whole explanation.</p>`;
+    })}</div><p class="hint">Feats from a book come in with their full text: open Homebrew and choose “From a book”.</p>`;
   }
   function improve(c, d, s) {
     const v = c.asiAt[s.key] || { k: 'asi', a: [] };
@@ -322,7 +323,7 @@ const Builder = (() => {
       const C = R.classes[k];
       const no = act === 'multi-add' ? [c.cls, k].map((x) => Core.multiclassNeeds(x, d.scores, R)).filter(Boolean).join(', ') : '';
       const f = C.hb && S.hb.get(k.slice(3));
-      return html`<button type="button" class="pick-card" data-act="${act}" data-v="${k}" aria-pressed="${c.cls === k}" ${no && !c.anyReq ? 'disabled' : ''}><b>${C.n}</b><span class="small">${CLASS_LINE[k] || (f ? String(f.desc || '').split(/(?<=\.)\s/)[0].slice(0, 140) : '')}</span><span class="small muted">d${C.hd} hit die · saves ${C.saves.map((a) => Core.ABIL_SHORT[a]).join(', ')}${C.cast ? ' · spells' : ''}${C.hb ? ' · ' + ((f && f.src) || 'homebrew') : ''}</span>${no ? html`<span class="small warn-text">Needs ${no}</span>` : ''}</button>`;
+      return html`<button type="button" class="pick-card" data-act="${act}" data-v="${k}" aria-pressed="${c.cls === k}" ${no && !c.anyReq ? 'disabled' : ''}>${emblem(Pics.forClass(k, C.n))}<b>${C.n}</b><span class="small">${CLASS_LINE[k] || (f ? String(f.desc || '').split(/(?<=\.)\s/)[0].slice(0, 140) : '')}</span><span class="small muted">d${C.hd} hit die · saves ${C.saves.map((a) => Core.ABIL_SHORT[a]).join(', ')}${C.cast ? ' · spells' : ''}${C.hb ? ' · ' + ((f && f.src) || 'homebrew') : ''}</span>${no ? html`<span class="small warn-text">Needs ${no}</span>` : ''}</button>`;
     })}</div>`;
   }
   function trainingHtml(p) {
@@ -428,7 +429,7 @@ const Builder = (() => {
     };
     const total = race ? Core.raceTotal(c, R) : 0;
     const spent = Core.ABILS.reduce((n, a) => n + d.racial[a], 0);
-    return html`<div class="pick-cards">${Object.keys(R.races).filter((k) => !c.noHb || !R.races[k].hb).map((k) => html`<button type="button" class="pick-card" data-act="race" data-v="${k}" aria-pressed="${c.race === k}"><b>${R.races[k].n}</b><span class="small muted">${[bonusText(R.races[k].bonus), R.races[k].choose ? `+1 to ${R.races[k].choose} others` : '', R.races[k].speed + ' ft'].filter(Boolean).join(' · ')}</span></button>`)}</div>
+    return html`<div class="pick-cards">${Object.keys(R.races).filter((k) => !c.noHb || !R.races[k].hb).map((k) => html`<button type="button" class="pick-card" data-act="race" data-v="${k}" aria-pressed="${c.race === k}">${emblem(Pics.forName(R.races[k].n))}<b>${R.races[k].n}</b><span class="small muted">${[bonusText(R.races[k].bonus), R.races[k].choose ? `+1 to ${R.races[k].choose} others` : '', R.races[k].speed + ' ft'].filter(Boolean).join(' · ')}</span></button>`)}</div>
       ${race ? html`<section class="card"><div class="card-title"><h3>${sub ? sub.n : race.n}</h3><span class="small muted">${race.size} · ${race.speed} ft</span></div>
         ${race.d ? html`<div class="prose md">${md(race.d)}</div>` : ''}
         ${race.subs.length ? html`<div class="field"><span>Kind</span><div class="chips">${race.subs.map((s) => html`<button type="button" class="chip" data-act="subrace" data-v="${s}" aria-pressed="${c.subrace === s}">${R.subraces[s].n}${bonusText(R.subraces[s].bonus) ? ' · ' + bonusText(R.subraces[s].bonus) : ''}</button>`)}<button type="button" class="chip" data-act="subrace" data-v="" aria-pressed="${!c.subrace}">None</button></div></div>` : ''}
@@ -459,9 +460,9 @@ const Builder = (() => {
       ${c.method === 'roll' ? html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="roll-scores">${icon('d20')} ${pool.length ? 'Roll again' : 'Roll six scores'}</button><span class="hint">4d6, drop the lowest, six times. Rolls go to the shared log.</span></div>` : ''}
       <div class="ab-table"><div class="ab-row head"><span></span><span>Base</span><span>Race</span><span>Other</span><span>Total</span></div>${Core.ABILS.map((a) => {
         const other = d.scores[a] - num(c.base[a], 10) - d.racial[a];
-        return html`<div class="ab-row"><b title="${Core.ABIL_NAME[a]}">${Core.ABIL_SHORT[a]}${best.includes(a) ? html`<span class="star" title="Matters most for this class">★</span>` : ''}</b>${cell(a)}<span class="rc">${d.racial[a] ? fmtMod(d.racial[a]) : '—'}</span><span class="rc">${other ? fmtMod(other) : '—'}</span><span><span class="tot" style="display:block">${d.scores[a]}</span><span class="md" style="display:block">${fmtMod(d.mods[a])}</span></span></div>`;
+        return html`<div class="ab-row"><b title="${Core.ABIL_NAME[a]}">${Core.ABIL_SHORT[a]}${best.includes(a) ? html`<span class="star" title="Matters most for this class">${icon('star')}</span>` : ''}</b>${cell(a)}<span class="rc">${d.racial[a] ? fmtMod(d.racial[a]) : '—'}</span><span class="rc">${other ? fmtMod(other) : '—'}</span><span><span class="tot" style="display:block">${d.scores[a]}</span><span class="md" style="display:block">${fmtMod(d.mods[a])}</span></span></div>`;
       })}</div>
-      ${best.length > 1 ? html`<p class="hint">★ matters most for this class. “Other” is improvements, feats and items.</p><button type="button" class="btn btn-ghost btn-sm" data-act="best">Arrange them for this class</button>` : ''}</section>`;
+      ${best.length > 1 ? html`<p class="hint"><span class="star">${icon('star')}</span> matters most for this class. “Other” is improvements, feats and items.</p><button type="button" class="btn btn-ghost btn-sm" data-act="best">Arrange them for this class</button>` : ''}</section>`;
   }
   const ABOUT = [['str', 'Hitting with heavy weapons, lifting, climbing'], ['dex', 'Armor class, bows, light blades, sneaking'], ['con', 'Hit points, keeping spells going'], ['int', 'Knowledge, wizard magic'], ['wis', 'Noticing things, cleric and druid magic'], ['cha', 'Persuading, bard, sorcerer, warlock and paladin magic']];
 
@@ -648,7 +649,7 @@ const Builder = (() => {
         <div class="field"><span>The new level goes to</span><div class="chips">${Core.classParts(H.up.base, R).map((x) => html`<button type="button" class="chip" data-act="up-cls" data-v="${x.key}" aria-pressed="${H.up.cls === x.key}">${x.C.n} ${x.level + 1}</button>`)}${first ? html`<button type="button" class="chip" aria-pressed="true">${p.C.n} 1</button>` : ''}<button type="button" class="chip" data-act="multi-open" aria-expanded="${H.browse === 'multi'}">${icon('plus')} Another class</button></div></div>
         ${H.browse === 'multi' ? classCards(H.up.base, 'multi-add', Core.classParts(H.up.base, R).map((x) => x.key)) : ''}
         ${c.hpMode === 'manual' ? html`<p class="hint">This hero’s hit points are typed in by hand: change them below.</p><label class="field"><span>Max hit points</span><input type="number" id="b-hp" data-bind="hpManual" min="1" max="999" value="${c.hpManual}" inputmode="numeric"></label>` : html`<div class="choice"><div class="choice-head"><b>Hit points</b><span class="small">d${p.C.hd} ${fmtMod(d.mods.con)}</span></div><div class="chips"><button type="button" class="chip" data-act="up-hp" data-v="avg" aria-pressed="${!roll}">Take the average (${avg})</button><button type="button" class="chip" data-act="up-hp" data-v="roll" aria-pressed="${!!roll}" ${roll ? 'disabled' : ''}>${roll ? 'Rolled ' + roll : 'Roll d' + p.C.hd}</button></div></div>`}
-        ${changes.length ? html`<div class="label">What changes</div><dl class="kv">${changes.map(([l, a, b]) => html`<dt>${l}</dt><dd>${a === 'new' ? html`<b>${b}</b> (new)` : html`${a} → <b>${b}</b>`}</dd>`)}</dl>` : ''}</section>
+        ${changes.length ? html`<div class="label">What changes</div><dl class="kv">${changes.map(([l, a, b]) => html`<dt>${l}</dt><dd>${a === 'new' ? html`<b>${b}</b> (new)` : html`${a}, now <b>${b}</b>`}</dd>`)}</dl>` : ''}</section>
       <section class="card"><div class="card-title"><h3>New at ${p.C.n} level ${p.level}</h3></div>
         ${first ? trainingHtml(p) : ''}
         ${p.C.subs.some((s) => s.start === p.level) || (!p.sub && p.C.subs.some((s) => p.level >= s.start)) || newSub ? subclassChoice(c, p) : ''}
@@ -679,7 +680,7 @@ const Builder = (() => {
     const step = STEPS[at] ? H.step : 'start';
     const body = { start: startStep, class: classStep, background: backgroundStep, race: raceStep, abilities: abilitiesStep, gear: gearStep, story: storyStep, finish: finishStep }[step](c, d, left);
     return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="build-cancel">${icon('back')} ${H.editId ? 'Back to sheet' : 'Heroes'}</button><h2>${c.name || (H.editId ? 'Edit hero' : 'New hero')}</h2></div>
-      <nav class="steps" aria-label="Steps">${STEPS.map(([k, l], i) => html`<button type="button" class="step" data-act="step" data-v="${k}" ${k === step ? raw('aria-current="step"') : ''}><span class="n">${left[k] && left[k].length ? html`<span class="mark">!</span>` : i + 1}</span>${l}</button>`)}</nav>
+      <nav class="steps" aria-label="Steps">${STEPS.map(([k, l], i) => html`<button type="button" class="step" data-act="step" data-v="${k}" ${k === step ? raw('aria-current="step"') : ''}><span class="n">${left[k] && left[k].length && k !== step && (H.editId || i < at || H.been[k]) ? html`<span class="mark">!</span>` : i + 1}</span>${l}</button>`)}</nav>
       <div class="build-body">${body}${step === 'abilities' ? html`<details class="fold" data-fold="about-ab"><summary>What each ability is for</summary><div class="fold-in"><dl class="kv">${ABOUT.map(([a, t]) => html`<dt>${Core.ABIL_NAME[a]}</dt><dd>${t}</dd>`)}</dl></div></details>` : ''}</div>
       <div class="save-bar">${at > 0 ? html`<button type="button" class="btn btn-ghost" data-act="step" data-v="${STEPS[at - 1][0]}">${STEPS[at - 1][1]}</button>` : html`<button type="button" class="btn btn-ghost" data-act="build-reset">${H.editId ? 'Undo changes' : 'Start over'}</button>`}
         ${step !== 'finish' ? html`<button type="button" class="btn ${H.editId ? '' : 'btn-primary'}" data-act="step" data-v="${STEPS[at + 1][0]}">Next: ${STEPS[at + 1][1]}</button>` : ''}${H.editId || step === 'finish' ? html`<button type="button" class="btn btn-primary" data-act="build-save">${icon('check')} ${H.editId ? 'Save changes' : 'Create hero'}</button>` : ''}</div>`;
@@ -857,7 +858,7 @@ const Builder = (() => {
     const st = { level: 1 };
     Sheet.open({
       title: 'Ready-made heroes',
-      render: () => html`<label class="field"><span>Level</span><input type="number" id="rd-lvl" min="1" max="20" value="${st.level}"></label><div class="pick-cards">${READY.map(([n, k, r], i) => html`<button type="button" class="pick-card" data-act="use" data-i="${i}"><b>${n}</b><span class="small muted">${R.races[r].n} ${R.classes[k].n}</span></button>`)}</div>`,
+      render: () => html`<label class="field"><span>Level</span><input type="number" id="rd-lvl" min="1" max="20" value="${st.level}"></label><div class="pick-cards">${READY.map(([n, k, r], i) => html`<button type="button" class="pick-card" data-act="use" data-i="${i}">${emblem(Pics.forClass(k))}<b>${n}</b><span class="small muted">${R.races[r].n} ${R.classes[k].n}</span></button>`)}</div>`,
       input: (t) => t.id === 'rd-lvl' && (st.level = Core.clamp(Math.floor(num(t.value, 1)), 1, 20)),
       act(a, b) {
         const [, k, r] = READY[Number(b.dataset.i)];
@@ -890,6 +891,7 @@ const Builder = (() => {
           redraw();
         });
       case 'step':
+        H.been[H.step] = 1;
         H.step = v;
         H.browse = '';
         redraw();

@@ -114,10 +114,10 @@ const Chat = (() => {
     if (!ST.ava) return '';
     const ch = e.ch && S.chars.get(e.ch);
     const img = (ch && ch.portrait) || (e.mon && (Store.monImg(e.mon) || Pics.auto(e.who))) || null;
-    return disc(e.who || '?', safeColor(e.col) || '#36594f', img, 'sm');
+    return disc(e.who || '?', safeColor(e.col) || '#85888c', img, 'sm');
   }
   function entryHtml(e) {
-    const col = safeColor(e.col) || '#36594f';
+    const col = safeColor(e.col) || '#85888c';
     const time = new Date(e.ts || 0);
     const when = !ST.time || isNaN(time) ? '' : clock(time);
     const to = Array.isArray(e.to) ? (e.sec ? (e.by === S.me.pk && !S.dm ? 'secret, only the DM sees it' : 'secret roll') : e.by === S.me.pk ? 'whispered to ' + e.to.map(nameOf).join(', ') : 'whispers to ' + e.to.map(nameOf).join(', ')) : e.priv ? 'hidden from players' : e.mine ? 'only on your screen' : '';
@@ -144,11 +144,14 @@ const Chat = (() => {
         return wrap(html`<div class="lbl">${e.label || 'Shares a page'}</div><button type="button" class="btn btn-sm" data-link="pageid" data-v="${e.page || ''}">${icon('journal')} ${e.title || 'Open it'}</button>`);
     }
     if (e.sec === 2 && e.by === S.me.pk && !S.dm) return '';
-    const rolls = e.sec && e.by === S.me.pk && !S.dm ? [] : listOf(e.rolls).filter((r) => r && typeof r === 'object').map((r) => {
+    const list = e.sec && e.by === S.me.pk && !S.dm ? [] : listOf(e.rolls).filter((r) => r && typeof r === 'object');
+    // one roll: its name stands in the box with it
+    const one = list.length === 1;
+    const rolls = list.map((r) => {
       const c = r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : '';
-      return html`<div><div class="small muted">${r.l || ''}${r.ty ? ` · ${String(r.ty).toLowerCase()}` : ''}${r.nat === 20 ? ' · natural 20' : r.nat === 1 ? ' · natural 1' : ''}</div>${totalTxt(r) !== '' ? html`<div class="tot ${c}">${totalTxt(r)}</div>` : ''}${wordsHtml(r)}<div class="det">${r.e}${listOf(r.p).length ? html` = ${partsHtml(r.p)}` : ''}</div></div>`;
+      return html`<div>${one && e.label && e.label !== r.e ? html`<div class="lbl">${e.label}</div>` : ''}<div class="small muted">${[r.l, r.ty && String(r.ty).toLowerCase(), r.nat === 20 ? 'natural 20' : r.nat === 1 ? 'natural 1' : ''].filter(Boolean).join(' · ')}</div>${totalTxt(r) !== '' ? html`<div class="tot ${c}">${totalTxt(r)}</div>` : ''}${wordsHtml(r)}<div class="det">${r.e}${listOf(r.p).length ? html` = ${partsHtml(r.p)}` : ''}</div></div>`;
     });
-    return wrap(html`<div class="lbl">${e.label || 'Roll'}</div><div class="res">${rolls}</div>`);
+    return wrap(html`${one ? '' : html`<div class="lbl">${e.label || 'Roll'}</div>`}<div class="res">${rolls}</div>`);
   }
   const entries = () => {
     const from = LS.get('tt.logfrom.' + S.camp, 0) || 0;
@@ -176,7 +179,7 @@ const Chat = (() => {
       <form class="expr-row" data-form="expr"><div class="sug-box"><div class="sug" id="chatSug" hidden></div><textarea id="diceExpr" rows="1" placeholder="Say or roll something…" autocomplete="off" aria-label="Dice or message">${C.expr}</textarea></div><button type="submit" class="btn btn-primary">Send</button></form></div>`;
   }
   function render() {
-    return html`<div class="panel-head"><h2>Dice and chat</h2><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="raise" title="Raise your hand" aria-label="Raise your hand">✋</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="help" title="What you can type" aria-label="What you can type">?</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="chat-set" aria-label="Chat settings">${icon('gear')}</button></div></div>
+    return html`<div class="panel-head"><h2>Dice and chat</h2><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="raise" title="Raise your hand" aria-label="Raise your hand">${icon('hand')}</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="help" title="What you can type" aria-label="What you can type">?</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-act="chat-set" aria-label="Chat settings">${icon('gear')}</button></div></div>
       <div class="log-list" id="logList" data-kept></div>
       <div class="chat-dock">${trayHtml()}</div>`;
   }
@@ -276,7 +279,7 @@ const Chat = (() => {
     });
   }
   function raiseHand() {
-    Store.Act.log({ kind: 'sys', who: meName(), label: `✋ ${speaker().who} raises a hand.`, hand: 1 });
+    Store.Act.log({ kind: 'sys', who: meName(), label: `${speaker().who} raises a hand.`, hand: 1 });
     toast('The table sees your raised hand.');
     if (window.Sound) Sound.blip('hand');
   }
@@ -984,7 +987,7 @@ const Chat = (() => {
     const hide = LS.get('tt.barOff', []);
     const list = ST.bar && !S.readOnly ? macroList().filter((m) => m.bar && !hide.includes(m.id)).slice(0, 30) : [];
     el.hidden = !list.length;
-    K.setHTML(el, list.map((m) => html`<button type="button" class="mbtn" data-m="${m.id}" style="--c:${safeColor(m.color) || '#d9a647'}">${m.name || 'Macro'}</button>`));
+    K.setHTML(el, list.map((m) => html`<button type="button" class="mbtn" data-m="${m.id}" style="--c:${safeColor(m.color) || '#e0a02f'}">${m.name || 'Macro'}</button>`));
     document.getElementById('board').classList.toggle('has-bar', !el.hidden);
   }
   // macros the person marked to show when a token is selected

@@ -46,7 +46,17 @@ const UI = (() => {
 
   function disc(name, color, img, cls) {
     const im = safeImg(img);
-    return html`<span class="disc ${cls || ''}" style="--c:${safeColor(color) || '#8fb0a5'}">${im ? raw(`<img alt="" src="${esc(im)}">`) : initials(name)}</span>`;
+    return html`<span class="disc ${cls || ''}" style="--c:${safeColor(color) || '#a3a6a9'}">${im ? raw(`<img alt="" src="${esc(im)}">`) : initials(name)}</span>`;
+  }
+  // a creature or class as a plain shape, large and faint behind the words
+  function emblem(id) {
+    const s = Pics.shape(id);
+    return s ? html`<span class="hero-emblem">${raw(s)}</span>` : '';
+  }
+  // the sign a condition has on the map, for the lists where people choose one
+  function condSign(k) {
+    const s = Pics.shape('pic:k-' + k);
+    return s ? html`<span class="sg">${raw(s)}</span>` : '';
   }
   function hpBar(hp, max) {
     if (!max) return '';
@@ -387,14 +397,14 @@ const UI = (() => {
 
   /* ---------------------------------------------------------- layout */
   const TABS = [
-    { id: 'table', label: 'Table', icon: 'grid' },
+    { id: 'table', label: 'Table', icon: 'gate' },
     { id: 'heroes', label: 'Heroes', icon: 'helm' },
-    { id: 'encounter', label: 'Encounter', icon: 'swords', dm: true },
-    { id: 'combat', label: 'Combat', icon: 'hourglass' },
-    { id: 'log', label: 'Chat', icon: 'scroll' },
+    { id: 'encounter', label: 'Encounter', icon: 'dragon', dm: true },
+    { id: 'combat', label: 'Combat', icon: 'swords' },
+    { id: 'log', label: 'Chat', icon: 'chat' },
     { id: 'journal', label: 'Journal', icon: 'journal' },
-    { id: 'tools', label: 'Tools', icon: 'cards' },
-    { id: 'homebrew', label: 'Homebrew', icon: 'sparkle' },
+    { id: 'tools', label: 'Tools', icon: 'tools' },
+    { id: 'homebrew', label: 'Homebrew', icon: 'stein' },
   ];
   let tab = 'table';
   let sideTab = 'heroes';
@@ -552,7 +562,8 @@ const UI = (() => {
     if (conn.title !== connTitle) conn.title = connTitle;
     const pill = $('#statusPill');
     let st = '';
-    if (S.mode === 'local') st = 'Solo · this device';
+    let more = ''; // only where there's room for it
+    if (S.mode === 'local') { st = 'Solo'; more = ' · this device'; }
     else if (S.p2p && S.p2p.role === 'host') st = { online: 'Hosting online', starting: 'Going online…', reconnecting: 'Reconnecting…' }[S.p2p.status] || 'Not online';
     else if (S.cold) st = App.coldPill();
     else if (S.offline) st = 'Reconnecting…';
@@ -560,7 +571,7 @@ const UI = (() => {
     else if (S.stale && !S.loaded) st = 'Can’t reach the table';
     else if (S.relay) st = 'Limited access';
     if (pill.hidden !== !st) pill.hidden = !st;
-    setText(pill, st);
+    setHTML(pill, [st, more ? html`<span class="more">${more}</span>` : '']);
     const peers = [];
     const seen = new Set();
     S.peers.forEach((p) => {
@@ -639,11 +650,11 @@ const UI = (() => {
         <span class="num small" style="text-align:right">${hp.hp != null ? `${hp.hp}/${hp.max}` : ''}<br><span class="muted">AC ${d ? d.ac : '—'}</span></span></button>
         ${ch.claim && !ch.owner && !S.readOnly ? html`<button type="button" class="btn btn-sm btn-primary" data-act="hero-take" data-id="${ch.id}">Take this hero</button>` : ''}</div>`;
     });
-    return html`<div class="panel-head"><h2>Heroes</h2>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} New hero</button>`}</div>
+    return html`<div class="panel-head"><h2>Heroes</h2>${S.readOnly || !every.length ? '' : html`<button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} New hero</button>`}</div>
       ${every.length > 3 || q ? html`<div class="btn-row"><input type="search" id="heroQ" value="${HL.q}" placeholder="Search heroes" aria-label="Search heroes" autocomplete="off" style="flex:1;min-width:140px"><select id="heroSort" aria-label="Sort heroes">${[['mine', 'Mine first'], ['name', 'By name'], ['level', 'By level'], ['new', 'Newest changes']].map(([k, l]) => html`<option value="${k}" ${HL.sort === k ? 'selected' : ''}>${l}</option>`)}</select></div>` : ''}
       ${all.length ? html`<div class="list">${rows}</div>` : every.length ? html`<p class="hint">No hero matches that.</p>` : html`<div class="empty"><h3>No heroes at this table yet</h3>
         <p class="hint">Build a 5e character from the SRD races and classes, or your own homebrew. Their token, hit points and spells come with them to the map.</p>
-        ${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} Create a hero</button>`}</div>`}
+        ${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="new-hero">${icon('plus')} New hero</button>`}</div>`}
       <div class="btn-row">${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hero-import">${icon('upload')} Open a hero file</button>`}<button type="button" class="btn btn-ghost btn-sm" data-act="hero-blank">Print a blank sheet</button></div>
       <p class="hint">Rolls from a hero’s sheet show up for everyone in the chat.</p>
       ${Hero.partyCard()}`;
@@ -963,7 +974,7 @@ const UI = (() => {
         const t = tokId && S.tokens.get(tokId);
         const who = t ? t.name : m.n;
         const ab = m.abil.map((v, i) => html`<button type="button" data-act="m-check" data-i="${i}"><span class="k">${Core.ABIL_SHORT[Core.ABILS[i]]}</span><span class="v">${v}</span> <span class="muted small">${fmtMod(Core.abMod(v))}</span></button>`);
-        const line = (k, v) => (v ? html`<div><b>${k}</b> ${v}</div>` : '');
+        const line = (k, v) => (v ? html`<div class="sb-line"><b>${k}</b> ${v}</div>` : '');
         const saves = m.saves ? Object.keys(m.saves).map((k) => `${Core.ABIL_SHORT[k] || k} ${fmtMod(m.saves[k])}`).join(', ') : '';
         const skills = m.skills ? Object.keys(m.skills).map((k) => `${k} ${fmtMod(m.skills[k])}`).join(', ') : '';
         const actItem = (a, sec, i) => html`<div class="sb-item"><b>${a.n}${a.use ? ` (${a.use})` : ''}.</b> ${a.d}
@@ -975,7 +986,7 @@ const UI = (() => {
           ${t ? html`<div class="card"><div class="card-title"><h3>${t.name}</h3><span class="badge ${t.hp <= 0 ? 'red' : ''}">${healthWord(t.hp, t.max)}</span></div>
             <div class="hp-box"><div class="hp-big">${t.hp}<small> / ${t.max}</small></div>${hpBar(t.hp, t.max)}</div>
             <div class="hp-ctrl"><input type="number" id="sbHp" inputmode="numeric" min="0" placeholder="0" aria-label="Amount"><button type="button" class="btn btn-danger btn-sm" data-act="m-hurt">Damage</button><button type="button" class="btn btn-heal btn-sm" data-act="m-heal">Heal</button></div></div>` : ''}
-          ${Store.monPic(m) ? html`<div class="btn-row">${disc(m.n, '#e2654f', Store.monPic(m), 'lg monster')}</div>` : ''}<div class="sb-sub">${monsterLine(m)}</div><hr class="sb-rule">
+          <div class="sb-top">${Store.monPic(m) ? disc(m.n, '#d9483a', Store.monPic(m), 'lg monster') : ''}<div class="sb-sub">${monsterLine(m)}</div></div><hr class="sb-rule">
           <div>${line('Armor Class', `${m.ac}${m.acn ? ` (${m.acn})` : ''}`)}${line('Hit Points', `${m.hp} (${m.hd})`)}${line('Speed', m.speed)}</div><hr class="sb-rule">
           <div class="sb-abil">${ab}</div><hr class="sb-rule">
           <div>${line('Saving Throws', saves)}${line('Skills', skills)}${line('Damage Vulnerabilities', m.vul)}${line('Damage Resistances', m.res)}${line('Damage Immunities', m.imm)}${line('Condition Immunities', m.cimm)}${line('Senses', m.senses)}${line('Languages', m.lang || '—')}${line('Challenge', `${Core.crLabel(m.cr)} (${m.xp.toLocaleString()} XP) · Proficiency ${fmtMod(m.pb)}`)}</div>
@@ -1002,7 +1013,7 @@ const UI = (() => {
         if (a === 'm-area' && act) {
           Sheet.close(true);
           const dm = act.dmg && act.dmg[0] ? act.dmg[0][0].replace(/\s+/g, '') : null;
-          Board.startAim({ shape: act.area.shape, size: act.area.size, width: act.area.width, color: '#e2654f', label: act.n, caster: act.area.self && t ? t.id : null,
+          Board.startAim({ shape: act.area.shape, size: act.area.size, width: act.area.width, color: '#d9483a', label: act.n, caster: act.area.self && t ? t.id : null,
             spell: { roll: dm, dc: act.dc ? act.dc[1] : null, save: act.dc ? act.dc[0] : null, half: act.dc ? act.dc[2] === 'half' : false } });
           show('table');
           return;
@@ -1124,7 +1135,7 @@ const UI = (() => {
         const tok = S.tokens.get(t.id);
         if (!tok) return html`<p class="hint">This token is gone.</p>`;
         const list = tok.kind === 'pc' ? ((S.chars.get(tok.char) || {}).conds || []) : tok.conds || [];
-        return html`<p class="hint">${Board.tokInfo(tok).name}</p><div class="chips">${Object.keys(R.conditions).map((c) => html`<button type="button" class="chip cond" data-act="c" data-c="${c}" aria-pressed="${list.includes(c)}">${R.conditions[c].n}</button>`)}</div>
+        return html`<p class="hint">${Board.tokInfo(tok).name}</p><div class="chips">${Object.keys(R.conditions).map((c) => html`<button type="button" class="chip cond" data-act="c" data-c="${c}" aria-pressed="${list.includes(c)}">${condSign(c)}${R.conditions[c].n}</button>`)}</div>
           ${list.length ? html`<div class="list">${list.map((c) => R.conditions[c] ? html`<details class="fold"><summary>${R.conditions[c].n}</summary><div class="fold-in prose">${R.conditions[c].d}</div></details>` : '')}</div>` : ''}`;
       },
       act(a, b) {
@@ -1401,7 +1412,7 @@ const UI = (() => {
 
   /* ================================================== COMBAT */
   // how the turn order is sorted: highest first (the rule), lowest first, by name, or by hand
-  const SORTS = [['hi', 'Highest first'], ['lo', 'Lowest first'], ['az', 'By name'], ['hand', 'By hand']];
+  const SORTS = [['hi', 'Highest'], ['lo', 'Lowest'], ['az', 'Name'], ['hand', 'By hand']];
   function initOrder(visibleOnly) {
     let list = [...S.init.values()];
     if (visibleOnly && !S.dm) list = list.filter((e) => !e.hidden && !(e.tok && S.tokens.get(e.tok) && S.tokens.get(e.tok).hidden));
@@ -1417,9 +1428,9 @@ const UI = (() => {
     const t = e.tok && S.tokens.get(e.tok);
     if (e.kind === 'pc' || (t && t.kind === 'pc')) {
       const ch = S.chars.get(e.char || (t && t.char));
-      return { name: ch ? ch.name : e.name, color: (ch && safeColor(ch.color)) || '#8fb0a5', img: ch && ch.portrait, monster: false, hp: ch ? Store.heroHp(ch) : null };
+      return { name: ch ? ch.name : e.name, color: (ch && safeColor(ch.color)) || '#a3a6a9', img: ch && ch.portrait, monster: false, hp: ch ? Store.heroHp(ch) : null };
     }
-    return { name: (t && t.name) || e.name, color: (t && safeColor(t.color)) || '#e2654f', img: e.kind === 'note' ? null : t ? Board.tokInfo(t).img : Pics.auto(e.name), monster: e.kind === 'monster', hp: t && t.max ? { hp: t.hp, max: t.max } : null, hidden: e.hidden || (t && t.hidden) };
+    return { name: (t && t.name) || e.name, color: (t && safeColor(t.color)) || '#d9483a', img: e.kind === 'note' ? null : t ? Board.tokInfo(t).img : Pics.auto(e.name), monster: e.kind === 'monster', hp: t && t.max ? { hp: t.hp, max: t.max } : null, hidden: e.hidden || (t && t.hidden) };
   }
   function startCombat() {
     const list = initOrder(false);
@@ -1482,8 +1493,8 @@ const UI = (() => {
       return html`<div class="row init-row ${now ? 'now' : ''}" ${hand ? raw('draggable="true"') : ''} data-ini="${e.id}">
         <span class="init-val">${CI.edit === e.id ? html`<input type="number" id="initEdit" value="${e.val}" inputmode="numeric" aria-label="Initiative">` : html`<button type="button" class="btn btn-ghost btn-sm" data-act="edit-init" data-id="${e.id}" style="min-width:52px;font-size:17px;font-weight:700" ${S.dm || myEntry(e) ? '' : 'disabled'}>${note && e.val == null ? '·' : e.val}</button>`}</span>
         ${note ? html`<span class="disc sm" style="--c:#b98ee0">${icon('hourglass')}</span>` : v.img ? disc(v.name, v.color, v.img, 'sm' + (v.monster ? ' monster' : '')) : html`<span class="disc sm ${v.monster ? 'monster' : ''}" style="--c:${v.color}">${initials(v.name)}</span>`}
-        <button type="button" class="main bare" data-act="${note ? 'note-init' : 'focus'}" data-id="${e.id}"><span class="title">${v.name}${v.hidden ? ' · hidden' : ''}</span><span class="sub">${[now ? 'Taking their turn' : '', hpTxt, count].filter(Boolean).join(' · ')}</span></button>
-        ${hand ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="ini-up" data-id="${e.id}" aria-label="Move ${v.name} up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="ini-down" data-id="${e.id}" aria-label="Move ${v.name} down" ${i < list.length - 1 ? '' : 'disabled'}>↓</button>` : ''}
+        <button type="button" class="main bare" data-act="${note ? 'note-init' : 'focus'}" data-id="${e.id}"><span class="title">${v.name}${v.hidden ? ' · hidden' : ''}</span><span class="sub">${[hpTxt, now ? 'Taking their turn' : '', count].filter(Boolean).join(' · ')}</span></button>
+        ${hand ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="ini-up" data-id="${e.id}" aria-label="Move ${v.name} up" ${i ? '' : 'disabled'}>${icon('rise')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="ini-down" data-id="${e.id}" aria-label="Move ${v.name} down" ${i < list.length - 1 ? '' : 'disabled'}>${icon('down')}</button>` : ''}
         ${S.dm ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="ini-hide" data-id="${e.id}" title="${e.hidden ? 'Show to players' : 'Hide from players'}" aria-label="${e.hidden ? 'Show' : 'Hide'} ${v.name}">${icon(e.hidden ? 'eye-off' : 'eye')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="rm-init" data-id="${e.id}" aria-label="Remove">${icon('x')}</button>` : ''}</div>`;
     });
     return html`<div class="panel-head"><h2>Combat</h2>${active ? html`<span class="badge brass">Round ${S.game.round || 1}</span>` : ''}</div>
@@ -2028,7 +2039,7 @@ const UI = (() => {
           const q = (HB.spq || '').toLowerCase();
           const pool = (D.spells || []).filter((sp) => !chosen.includes(sp.i) && q && sp.n.toLowerCase().includes(q)).slice(0, 24);
           return html`${fSel(p('mode'), 'How', [['choose', 'The player chooses'], ['fixed', 'These exact spells, always prepared']])}
-            <div class="field"><span>Spells (${chosen.length})</span><div class="chips">${chosen.map((id) => html`<button type="button" class="chip" data-act="hb-chip" data-path="${p('list')}" data-v="${id}" aria-pressed="true">${(D.spellsById && D.spellsById.get(id) || { n: id }).n} ✕</button>`)}</div></div>
+            <div class="field"><span>Spells (${chosen.length})</span><div class="chips">${chosen.map((id) => html`<button type="button" class="chip" data-act="hb-chip" data-path="${p('list')}" data-v="${id}" aria-pressed="true">${(D.spellsById && D.spellsById.get(id) || { n: id }).n} ${icon('x')}</button>`)}</div></div>
             <input type="search" id="hb-spq" value="${HB.spq || ''}" placeholder="Search spells to add" aria-label="Search spells to add">
             ${pool.length ? html`<div class="chips">${pool.map((sp) => html`<button type="button" class="chip" data-act="hb-chip" data-path="${p('list')}" data-v="${sp.i}" aria-pressed="false">+ ${sp.n} <span class="muted">${sp.lvl ? ord(sp.lvl) : 'cantrip'}</span></button>`)}</div>` : ''}${common}`;
         }
@@ -2111,7 +2122,7 @@ const UI = (() => {
           <p class="hint">Write MOD for the caster’s spellcasting modifier. Leave a box empty if the spell doesn’t do that.</p>
           ${fArea('higher', 'At higher levels (text)', 'Optional', 2000)}</div>`;
       case 'monster':
-        return html`${head}<div class="card"><div class="field"><span>Picture</span><div class="btn-row">${f.img || Pics.auto(f.name) ? disc(f.name, '#e2654f', f.img || Pics.auto(f.name), 'lg') : ''}<button type="button" class="btn btn-sm" data-act="hb-pic">${icon('image')} Choose a picture</button><label class="btn btn-sm">${icon('upload')} Add your own<input type="file" id="hb-img-file" accept="image/*" class="sr"></label>${f.img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-tog" data-path="img">Remove</button>` : ''}</div></div></div>
+        return html`${head}<div class="card"><div class="field"><span>Picture</span><div class="btn-row">${f.img || Pics.auto(f.name) ? disc(f.name, '#d9483a', f.img || Pics.auto(f.name), 'lg') : ''}<button type="button" class="btn btn-sm" data-act="hb-pic">${icon('image')} Choose a picture</button><label class="btn btn-sm">${icon('upload')} Add your own<input type="file" id="hb-img-file" accept="image/*" class="sr"></label>${f.img ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-tog" data-path="img">Remove</button>` : ''}</div></div></div>
           <div class="card"><div class="grid3">${fSel('size', 'Size', Core.SIZES.map((x) => [x, x]))}${fText('type', 'Type', 'beast, undead, fey…', 40)}${fText('align', 'Alignment', 'unaligned', 40)}</div>
           <div class="grid3">${fNum('ac', 'Armor class')}${fText('acn', 'Armor note', 'natural armor', 60)}${fSel('cr', 'Challenge', Core.CR_LIST.map((c) => [String(c), Core.crLabel(c) + ' (' + Core.CR_XP[Core.CR_LIST.indexOf(c)].toLocaleString() + ' XP)']))}</div>
           <div class="grid3">${fNum('hp', 'Hit points')}${fText('hd', 'Hit dice', '4d8+4', 20)}${fText('speed', 'Speed', '30 ft., fly 60 ft.', 80)}</div>
@@ -2284,7 +2295,7 @@ const UI = (() => {
     const skipped = Object.keys(BOOK.skipped);
     const official = BOOK.origin === 'official';
     return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-back">${icon('back')} Homebrew</button><h2>Import from a book</h2></div>
-      <p class="hint">The app reads a file in one set format and puts each entry in the right section: classes, subclasses, races, backgrounds, feats, items, spells and monsters. An entry comes in whole: its explanation, its dice or points, and every option to choose from. The app itself sends your book nowhere. You can write the file yourself from the sample, or copy the instructions below into an AI chat of your choice to make it for you. You check everything before it’s added.</p>
+      <p class="hint">Bring in classes, races, backgrounds, feats, items, spells and monsters from one file. Write the file yourself from the sample, or give the instructions below to an AI chat that writes it for you. You check everything before it’s added. The app itself sends your book nowhere.</p>
       <div class="card"><div class="card-title"><h3>1. Make the file</h3></div>
         <div class="grid2"><label class="field"><span>Book title</span><input type="text" id="bk-title" value="${BOOK.title}" maxlength="80" placeholder="The book’s name" autocomplete="off"></label>
         <div class="field"><span>This book is</span><div class="chips"><button type="button" class="chip" data-act="bk-origin" data-v="homebrew" aria-pressed="${!official}">Homebrew</button><button type="button" class="chip" data-act="bk-origin" data-v="official" aria-pressed="${official}">An official book I own</button></div></div></div>
@@ -2425,7 +2436,7 @@ const UI = (() => {
     const admin = libAdmin();
     const solo = S.mode === 'local' && !S.p2p;
     return html`<div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-back">${icon('back')} Homebrew</button><h2>Homebrew library</h2></div>
-      <p class="hint">Homebrew that people here chose to share, free for anyone to use. Add one entry or a whole set to a campaign: you get your own copy, which stays even if the person who shared it takes it off the library later. Official book content is never shared here.${solo ? ' You’re playing on this device only, so the library is only on this device too.' : ''}</p>
+      <p class="hint">Homebrew that people here share with everyone. What you add is your own copy: you keep it even if it’s taken off here later. Official book content is never shared.${solo ? ' You’re playing on this device only, so the library is only on this device too.' : ''}</p>
       <div class="grid2"><label class="field"><span>Add to</span><select id="lib-camp">${camps.map((c) => html`<option value="${c.id}" ${c.id === camp ? 'selected' : ''}>${c.name}${c.id === S.camp ? ' (open now)' : ''}</option>`)}</select></label>
         <label class="field"><span>Search</span><input type="search" id="lib-q" value="${LIB.q}" placeholder="Book, person or entry" autocomplete="off"></label></div>
       ${sets.length ? sets.map((st, i) => {
@@ -2444,7 +2455,7 @@ const UI = (() => {
           })}</div></div></details></div>`;
       }) : html`<div class="empty"><h3>${LIB.q ? 'Nothing matches that search' : 'Nothing shared yet'}</h3><p class="hint">${LIB.q ? 'Try another word.' : 'When someone shares their homebrew, it shows up here.'}</p></div>`}
       ${mine.length ? html`<div class="card"><div class="card-title"><h3>Share your homebrew</h3></div>
-        <p class="hint" style="margin-top:0">Your own homebrew, by book. Official book content and copies you took from the library aren’t listed, because they aren’t yours to share. You can also share single entries from the Homebrew list.</p>
+        <p class="hint" style="margin-top:0">Your own homebrew, by book. For a single entry, use Share in the Homebrew list.</p>
         <div class="list">${mine.map((g, i) => html`<div class="row"><span class="main"><span class="title" style="display:block">${g.title || 'Not from a book'}</span><span class="sub" style="display:block">${countKinds(g.list)}${g.shared ? ` · ${g.shared} shared` : ''}</span></span>
           ${g.shared < g.list.length ? html`<button type="button" class="btn btn-sm" data-act="lib-share-set" data-i="${i}">${g.shared ? 'Share the rest' : 'Share this set'}</button>` : html`<span class="badge">All shared</span>`}</div>`)}</div></div>` : ''}`;
   }
@@ -2501,7 +2512,7 @@ const UI = (() => {
     if (elsewhere.length || here.some((f) => Array.isArray(f.camps))) libCamps();
     const where = { feat: 'Heroes take feats in the hero builder.', item: 'Items are in the list when you add something to an inventory, with their whole explanation.', spell: 'Spells appear in the hero builder for the classes you tag, and on spell cards.', monster: 'Monsters appear in the Encounter tab’s bestiary.', subclass: 'Subclasses appear in the hero builder.', class: 'Classes appear in the hero builder.', race: 'Races appear in the hero builder.', background: 'Backgrounds appear in the hero builder.' }[kind];
     return html`<div class="panel-head"><h2>Homebrew</h2>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} New ${kindName(kind)}</button>`}</div>
-      <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button><button type="button" class="btn btn-sm" data-act="hb-book">${icon('upload')} Import from a book</button>`}<button type="button" class="btn btn-sm" data-act="hb-lib">${icon('sparkle')} Homebrew library${S.lib.size ? ` · ${S.lib.size}` : ''}</button></div>
+      <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="hb-export" ${S.hb.size ? '' : 'disabled'}>Export homebrew</button>${S.readOnly ? '' : html`<button type="button" class="btn btn-ghost btn-sm" data-act="hb-import">Import homebrew</button><button type="button" class="btn btn-sm" data-act="hb-book">${icon('upload')} Import from a book</button>`}<button type="button" class="btn btn-sm" data-act="hb-lib">${icon('shelf')} Homebrew library${S.lib.size ? ` · ${S.lib.size}` : ''}</button></div>
       <div class="chips">${HB_KINDS.map(([k, label]) => html`<button type="button" class="chip" data-act="hb-kind" data-k="${k}" aria-pressed="${k === kind}">${label}${count(k) ? ` · ${count(k)}` : ''}</button>`)}</div>
       ${list.length ? html`<div class="list">${list.map(hbRow)}</div>`
         : html`<div class="empty"><h3>No homebrew ${kindName(kind)}s yet</h3><p class="hint">Write your table’s own and pick what they do from menus, so the app can apply them.</p>${S.readOnly ? '' : html`<button type="button" class="btn btn-primary" data-act="hb-new">${icon('plus')} Make a ${kindName(kind)}</button>`}</div>`}
@@ -2951,7 +2962,7 @@ const UI = (() => {
           <div class="field"><span>Your color</span><div class="swatches">${Store.PALETTE.map((col) => html`<button type="button" class="swatch" style="--c:${col}" data-act="pcol" data-c="${col}" aria-pressed="${S.me.color === col}" aria-label="Color ${col}"></button>`)}</div></div>
           ${S.accountsMode || Store.visiting() ? html`<div class="field"><span>Role</span><p class="prose" style="margin:0">${S.dm ? 'Dungeon Master' : 'Player'} <span class="small muted">· in this campaign${S.dm ? '' : '. Its DM can make you a DM too, on the campaign’s page'}</span></p></div>` : html`<div class="field"><span>Role on this device</span><div class="seg"><button type="button" data-act="role" data-r="player" aria-pressed="${!S.dm}">Player</button><button type="button" data-act="role" data-r="dm" aria-pressed="${S.dm}">Dungeon Master</button></div></div>`}
           ${mine.length ? html`<label class="field"><span>Playing as</span><select id="pChar"><option value="">Nobody yet</option>${mine.map((c) => html`<option value="${c.id}" ${S.myChar === c.id ? 'selected' : ''}>${c.name}</option>`)}</select></label>` : ''}
-          <button type="button" class="chip" data-act="names" aria-pressed="${!!showNames}">${showNames ? 'Token names always shown' : 'Token names on hover'}</button></div>
+          <div class="field"><span>Token names</span><div class="seg">${[[0, 'On hover'], [1, 'Always']].map(([k, l]) => html`<button type="button" data-act="names" data-v="${k}" aria-pressed="${!!showNames === !!k}">${l}</button>`)}</div></div></div>
           <div class="card"><div class="card-title"><h3>This device</h3></div><div class="field"><span>Look</span><div class="seg">${[['dark', 'Dark'], ['light', 'Light'], ['auto', 'As my device']].map(([k, l]) => html`<button type="button" data-act="theme" data-v="${k}" aria-pressed="${theme() === k}">${l}</button>`)}</div></div>
             <div class="btn-row"><button type="button" class="btn btn-sm" data-act="chatset">${icon('gear')} Chat, dice and sound</button><button type="button" class="btn btn-sm" data-act="keys">Keyboard shortcuts</button>${inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="watch">Open a screen that only watches</button>`}</div>
             <p class="hint">The watching screen shows the map as players see it, with no buttons: for a TV at the table or a stream.</p></div>
@@ -2964,7 +2975,8 @@ const UI = (() => {
           ${inviteCard()}
           ${S.dm ? html`<div class="card"><div class="card-title"><h3>DM tools</h3></div><div class="chips"><button type="button" class="chip" data-act="opt-draw" aria-pressed="${!(S.game.opts && S.game.opts.draw === 0)}">Players may draw and add pictures</button><button type="button" class="chip" data-act="opt-ac" aria-pressed="${!!(S.game.opts && S.game.opts.acBadge)}">Show me AC on tokens</button><button type="button" class="chip" data-act="opt-pics" aria-pressed="${Pics.on()}">Tokens get a picture from their name</button><button type="button" class="chip" data-act="opt-pause" aria-pressed="${!!S.game.pause}">Players can’t move now</button></div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes and maps</button><button type="button" class="btn btn-danger btn-sm" data-act="clear-log">Clear dice log</button></div></div>` : ''}
           <div class="card"><div class="card-title"><h3>About the rules</h3></div><p class="hint">This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at <a href="https://dnd.wizards.com/resources/systems-reference-document" target="_blank" rel="noopener">dnd.wizards.com</a>. The SRD 5.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Encounter difficulty uses the XP thresholds and multipliers from the 5e encounter-building rules.</p>
-            <p class="hint">The ready-made creature pictures are icons by Lorc, Delapouite and other artists from <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, used and recolored under the <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">Creative Commons Attribution 3.0 license</a>. The things for the map were drawn for this app.</p></div>`;
+            <p class="hint">The ready-made creature pictures, most of the icons on the buttons and the signs on tokens are by Lorc, Delapouite and other artists from <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, used and recolored under the <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">Creative Commons Attribution 3.0 license</a>. The things for the map were drawn for this app.</p>
+            <p class="hint">The letters are Atkinson Hyperlegible Next by the Braille Institute, made to be easy to read, and Grenze by Omnibus-Type, both under the <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL Open Font License</a>.</p></div>`;
       },
       act(a, b) {
         if (App.act(a) || inviteAct(a)) return;
@@ -2981,7 +2993,7 @@ const UI = (() => {
           return now.length ? confirmSheet('Be a DM here too?', `${now.join(' and ')} ${now.length > 1 ? 'are' : 'is'} the DM now. A DM sees everything that’s hidden and controls the music, the maps and the monsters.`, 'Be a DM', take, false) : take();
         }
         if (a === 'names') {
-          showNames = !showNames;
+          showNames = b.dataset.v === '1';
           Store.LS.set('tt.names', showNames);
           document.getElementById('board').classList.toggle('show-names', showNames);
           return Sheet.cur && Sheet.cur.draw();
@@ -3052,19 +3064,15 @@ const UI = (() => {
     });
   }
   let showNames = Store.LS.get('tt.names', false);
-  // dark, light, or whatever the device uses
-  const darkMq = window.matchMedia('(prefers-color-scheme: light)');
+  // dark, light, or whatever the device uses. TT_LOOK() is in the head of the page (tools/build.py): it puts the choice on
+  // the page before anything is drawn, and again when the device changes
   function theme(v) {
-    if (v) Store.LS.set('tt.theme', v);
-    const t = v || Store.LS.get('tt.theme', 'dark');
-    document.documentElement.classList.toggle('light', t === 'light' || (t === 'auto' && darkMq.matches));
-    // the bar around an installed app gets the color of our own top bar
-    const bar = document.querySelector('meta[name="theme-color"]');
-    if (bar) bar.content = getComputedStyle(document.documentElement).getPropertyValue('--felt-deep').trim() || bar.content;
-    return t;
+    if (v) {
+      Store.LS.set('tt.theme', v);
+      window.TT_LOOK();
+    }
+    return Store.LS.get('tt.theme', 'auto');
   }
-  if (darkMq.addEventListener) darkMq.addEventListener('change', () => theme());
-  theme();
   // accounts mode: the table owner's list of accounts (passwords and DM rights live on the server)
   function accountsAdminHtml() {
     if (!S.accounts.size) return '';
@@ -3236,7 +3244,7 @@ const UI = (() => {
       renderTop();
       if (S.game.combat && S.game.turn && S.game.turn !== lastTurn) {
         lastTurn = S.game.turn;
-        if (myTurn()) toast('It’s your turn.', null, { color: '#f3cf78', ms: 5000 });
+        if (myTurn()) toast('It’s your turn.', null, { color: '#ffd23e', ms: 5000 });
       }
       if (!S.game.combat) lastTurn = null;
     });
@@ -3290,7 +3298,7 @@ const UI = (() => {
 
   // what the other parts of the app build their screens with
   const kit = {
-    $, html, raw, esc, val, icon, md, setHTML, Sheet, toast, confirmSheet, plural, ord, titleCase, fmtMod, disc, hpBar, healthWord, initials, safeColor, safeImg, isWide, listOf,
+    $, html, raw, esc, val, icon, md, setHTML, Sheet, toast, confirmSheet, plural, ord, titleCase, fmtMod, disc, emblem, condSign, hpBar, healthWord, initials, safeColor, safeImg, isWide, listOf,
     panels, panel, renderPanel, schedule, show, currentPanel, renderTabs, H, mk, postRoll, rollD20, rollAttack, rollExpr, rollExprFor, takeMode, useResource, damageHero, healHero, canEditChar, myChars, myHero, tokenForChar, addHeroInit,
     openSpell, openText, openFeat, openStatBlock, spellDamageAt, spellHealAt, fxLines, hbSummary, makePortrait, loadSpells, pickFile, saveFile, inClaude, stamp, applyHp, rollTokenInit, openTokenMore, openConditions, advance, myTurn, initOrder,
     toggleIn, refreshPick, PRIVATE_TEXT, RESET_OPTS, rollToast, folds, rollTo, deployMonsters, makeSampleDungeon, openPeople, monsterLine, heroLine, inviteCard, inviteAct, onBack, POP,

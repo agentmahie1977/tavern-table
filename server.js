@@ -48,24 +48,26 @@ const MAX_PRESENCE = 6 * 1024;
 const MAX_PEERS = 40;
 
 /* --------------------------------------------------------------- page */
-// The built index.html is the page content with the program in it; wrap it in a document, drop the Google Fonts
-// links (unreachable during filtering; system fonts are used) and give the program its own address, so browsers
-// keep it between visits (tools/build.py does the same for the two websites).
+// The built index.html is the page content with the program in it; wrap it in a document, drop what is for claude.ai only
+// (the Google Fonts links too: app/head.html brings the letters along) and give the program its own address, so browsers keep it between
+// visits (tools/build.py does the same for the two websites).
 const sha12 = (t) => crypto.createHash('sha1').update(t).digest('hex').slice(0, 12);
 let PROGRAM = '';
+const FONTS = fs.readdirSync(path.join(ROOT, 'app')).filter((n) => n.endsWith('.woff2')).sort();
+const FONTS_V = sha12(Buffer.concat(FONTS.map((n) => fs.readFileSync(path.join(ROOT, 'app', n)))));
 function buildPage() {
   const all = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const [, before, dataV, js] = /^([\s\S]*)\n<script>\n\/\* data ([0-9a-f]{6,40}) \*\/\n([\s\S]*)\n<\/script>\s*$/.exec(all) || [];
   if (!js) throw new Error('index.html isn’t what tools/build.py writes. Run: python3 tools/build.py');
-  const body = before.split('\n').filter((l) => !/fonts\.(googleapis|gstatic)\.com/.test(l)).join('\n');
+  const [top, body] = before.split('\n').filter((l) => !/fonts\.(googleapis|gstatic)\.com|name="claude:/.test(l)).join('\n').split(/<\/style>\n([\s\S]*)/);
   const jsV = sha12(js);
   PROGRAM = `var TT_V="${jsV}";\n${js}\n`;
   // the same head as tools/build.py writes: the stamps the service worker goes by, and what makes it an app on a phone
-  const appHead = fs.readFileSync(path.join(ROOT, 'app', 'head.html'), 'utf8').trim().replace(/%SCRIPT%/g, jsV).replace(/%DATA%/g, dataV);
-  const stamp = sha12(appHead + body) + ' ' + dataV;
+  const appHead = fs.readFileSync(path.join(ROOT, 'app', 'head.html'), 'utf8').trim().replace(/%SCRIPT%/g, jsV).replace(/%DATA%/g, dataV).replace(/%FONTS%/g, FONTS_V).replace(/%HOME%/g, '');
+  const stamp = sha12(appHead + top + body) + ' ' + dataV;
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
     '<meta name="tt-build" content="' + stamp + '"><meta name="tt-host" content="node">\n' + appHead +
-    '\n<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>' +
+    '\n<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>\n' + top + '</style></head><body>\n' +
     body + '</body></html>';
 }
 const PAGE = buildPage();
@@ -78,6 +80,7 @@ const dataGz = new Map();
 // the table as an app: its manifest, icons and service worker (browsers use them over https, or on this computer itself)
 const APP_FILES = new Map([['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', 'text/javascript; charset=utf-8']]);
 fs.readdirSync(path.join(ROOT, 'app')).filter((n) => /^icon[\w-]*\.(png|svg)$/.test(n)).forEach((n) => APP_FILES.set('/app/' + n, n.endsWith('.svg') ? 'image/svg+xml' : 'image/png'));
+FONTS.forEach((n) => APP_FILES.set('/app/' + n, 'font/woff2'));
 const wantsGzip = (req) => /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
 const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features', 'gear', 'compendium', 'pictures', 'scenery', 'tunes']);
 
@@ -824,7 +827,8 @@ const server = http.createServer(async (req, res) => {
       return fs.createReadStream(path.join(ROOT, 'data', dm[1] + '.json')).pipe(res);
     }
     if (req.method === 'GET' && APP_FILES.has(route)) {
-      res.writeHead(200, { 'content-type': APP_FILES.get(route), 'cache-control': route.startsWith('/app/') ? 'public, max-age=86400' : 'no-cache' });
+      const kept = route.endsWith('.woff2') && url.searchParams.get('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400';
+      res.writeHead(200, { 'content-type': APP_FILES.get(route), 'cache-control': route.startsWith('/app/') ? kept : 'no-cache' });
       return fs.createReadStream(path.join(ROOT, 'app', path.basename(route))).pipe(res);
     }
     if (route === '/api/hello') {

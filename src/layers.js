@@ -13,17 +13,17 @@ const Layers = (() => {
   const K = () => UI.kit;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
-  const col = (c, d) => Board.safeColor(c) || d || '#d9a647';
+  const col = (c, d) => Board.safeColor(c) || d || '#e0a02f';
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d || 0);
   const clamp = Core.clamp;
   const r1 = (v) => Math.round(v * 10) / 10;
   const isDm = () => S.dm && !S.readOnly;
 
   const LAYERS = [['tok', 'Tokens', 'Tokens and things beside them'], ['map', 'Map', 'Part of the map, under the grid'], ['fore', 'Roofs', 'Over the tokens; turns see-through when someone is under it'], ['gm', 'DM only', 'Players never see it']];
-  const COLORS = ['#ffffff', '#1b1a17', '#e2654f', '#e0a43a', '#f3cf78', '#7cc576', '#62c7b5', '#5fb2d9', '#8c9de8', '#b98ee0', '#e88fb8', '#8a6b4a'];
+  const COLORS = ['#ffffff', '#1b1a17', '#d9483a', '#e0a43a', '#ffd23e', '#7cc576', '#62c7b5', '#5fb2d9', '#8c9de8', '#b98ee0', '#e88fb8', '#8a6b4a'];
   // areas you can lay over the map: color, then the little mark repeated across it (drawn for this app)
   const PATTERNS = {
-    plain: ['Plain', '#d9a647', ''],
+    plain: ['Plain', '#e0a02f', ''],
     acid: ['Acid', '#9ccf3a', 'M6 16a4 4 0 1 1 8 0a4 4 0 1 1-8 0M18 6a2 2 0 1 1 4 0a2 2 0 1 1-4 0'],
     bludgeoning: ['Bludgeoning', '#b7a38c', 'M5 5h8v6H5zM9 11v11'],
     cold: ['Cold', '#8fd3ff', 'M14 4v20M5 9l18 10M23 9L5 19'],
@@ -53,13 +53,17 @@ const Layers = (() => {
     ['Creatures', '🐺🐻🐉🕷️🦇🐀🐍🦂🐗🦅👻💀🧟🧙'],
     ['Signs', '❗❓⚠️☠️⭐❤️🎯🔒🔓⬆️➡️⬇️⬅️🚩'],
   ];
-  const MARKS = '🎯🔥❄️⚡☠️🩸💤💫👁️🛡️⚔️🏹🎵✨⭐❤️🟥🟧🟨🟩🟦🟪⬛⬜🚩🔒👑🐾🌿🕸️💧🌀☀️🌙❗❓💬🪶🧪🔗';
-  const COND_MARK = { blinded: '🕶️', charmed: '💗', deafened: '🔇', exhaustion: '🥵', frightened: '😱', grappled: '✊', incapacitated: '💫', invisible: '👻', paralyzed: '⚡', petrified: '🗿', poisoned: '🤢', prone: '🔻', restrained: '⛓️', stunned: '💥', unconscious: '💤' };
+  // markers besides the drawn signs (Pics.marks()): plain colors, and two letters. Older tables also hold emoji
+  const MARK_COL = ['#d63b31', '#e8862e', '#e6c229', '#4fa653', '#3b82d6', '#8a5bd0', '#17181a', '#ffffff'];
+  const markHtml = (m) => {
+    const u = /^[a-z0-9]{2,20}$/.test(m) ? Pics.mark(m) : null;
+    return u ? `<img alt="" src="${esc(u)}">` : /^#[0-9a-f]{6}$/.test(m) ? '' : esc(/^[a-z0-9]{2,20}$/.test(m) ? m[0].toUpperCase() : m);
+  };
   const glyphs = (s) => (typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter().segment(s)].map((x) => x.segment) : [...s]);
 
   /* ---------------------------------------------------- settings */
   const O = Object.assign({
-    ly: 'tok', draw: 'free', stroke: '#e2654f', fill: '', sw: 5, op: 1, wall: 'w', wallHow: 'line', wallSnap: 1,
+    ly: 'tok', draw: 'free', stroke: '#d9483a', fill: '', sw: 5, op: 1, wall: 'w', wallHow: 'line', wallSnap: 1,
     b: 20, d: 20, lc: '#ffd9a0', cone: 0, fogMode: 'reveal', fogHow: 'brush', fogSize: 3, ms: 'line', msSnap: 'cell', msStick: 0, msShare: 1,
     fx: 'explode', fxc: 'fire', area: 'circle', pat: 'fire', text: 48, keys: 1, trail: 1, scale: 1,
   }, Store.LS.get('tt.layers', {}));
@@ -218,7 +222,7 @@ const Layers = (() => {
   function textSvg(o) {
     const lines = String(o.text || '').slice(0, 400).split('\n').slice(0, 12);
     const fs = clamp(num(o.fs, 40), 6, 600);
-    return `<rect width="${box(o).w}" height="${box(o).h}" fill="transparent" pointer-events="all"/><text font-size="${fs}" font-weight="700" fill="${col(o.stroke, '#ffffff')}" stroke="#0a1512" stroke-width="${fs * 0.12}" paint-order="stroke" stroke-linejoin="round"${o.font === 'fancy' ? ' style="font-family:var(--font-display);font-weight:400"' : ''}>${lines.map((l, i) => `<tspan x="0" y="${r1(fs * (0.95 + i * 1.2))}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
+    return `<rect width="${box(o).w}" height="${box(o).h}" fill="transparent" pointer-events="all"/><text font-size="${fs}" font-weight="700" fill="${col(o.stroke, '#ffffff')}" stroke="#17181a" stroke-width="${fs * 0.12}" paint-order="stroke" stroke-linejoin="round"${o.font === 'fancy' ? ' style="font-family:var(--font-title)"' : ''}>${lines.map((l, i) => `<tspan x="0" y="${r1(fs * (0.95 + i * 1.2))}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
   }
   function objSvg(o) {
     const b = box(o);
@@ -232,25 +236,26 @@ const Layers = (() => {
       case 'img': {
         if (o.em) return wrap(o, `<rect width="${b.w}" height="${b.h}" fill="transparent" pointer-events="all"/><text x="${b.w / 2}" y="${b.h * 0.82}" text-anchor="middle" font-size="${b.h * 0.8}">${esc(glyphs(String(o.em))[0] || '')}</text>`);
         const u = picUrl(o);
-        return wrap(o, u ? `<image href="${esc(u)}" width="${b.w}" height="${b.h}" preserveAspectRatio="none"/>` : `<rect width="${b.w}" height="${b.h}" fill="#849990" fill-opacity="0.25" stroke="#849990" stroke-dasharray="6 6" pointer-events="all"/>`);
+        return wrap(o, u ? `<image href="${esc(u)}" width="${b.w}" height="${b.h}" preserveAspectRatio="none"/>` : `<rect width="${b.w}" height="${b.h}" fill="#9a9da1" fill-opacity="0.25" stroke="#9a9da1" stroke-dasharray="6 6" pointer-events="all"/>`);
       }
       case 'trap': {
-        const c = o.armed === 0 ? '#849990' : '#ff9d5c';
-        return wrap(o, `<rect width="${b.w}" height="${b.h}" fill="${c}" fill-opacity="0.14" stroke="${c}" stroke-width="${Math.max(2, 2.5 / B.V.z)}" stroke-dasharray="10 7" pointer-events="all"/><text x="${b.w / 2}" y="${b.h / 2}" dy="0.35em" text-anchor="middle" font-size="${Math.min(b.w, b.h, B.grid.size) * 0.5}">🪤</text>`);
+        const c = o.armed === 0 ? '#9a9da1' : '#ff9d5c';
+        const m = Math.min(b.w, b.h, B.grid.size) * 0.6;
+        return wrap(o, `<rect width="${b.w}" height="${b.h}" fill="${c}" fill-opacity="0.14" stroke="${c}" stroke-width="${Math.max(2, 2.5 / B.V.z)}" stroke-dasharray="10 7" pointer-events="all"/><use href="#i-trap" x="${r1((b.w - m) / 2)}" y="${r1((b.h - m) / 2)}" width="${r1(m)}" height="${r1(m)}" fill="#fff" stroke="#17181a" stroke-width="14" paint-order="stroke"/>`);
       }
       case 'light': {
         const s = Math.max(B.grid.size * 0.36, 16 / B.V.z);
         const c = col(o.color, '#ffd9a0');
         const arm = num(o.cone) ? `<path d="M0 ${-s * 0.6}V${-s * 1.3}" stroke="${c}" stroke-width="${s * 0.14}" transform="rotate(${num(o.rot)})"/>` : '';
-        return `<g data-obj="${esc(o.id)}" class="ob" transform="translate(${r1(num(o.x))} ${r1(num(o.y))})">${arm}<circle r="${s * 0.55}" fill="#0a1512" fill-opacity="0.75" stroke="${c}" stroke-width="${s * 0.1}"/><text text-anchor="middle" dy="0.36em" font-size="${s * 0.7}" opacity="${o.on === 0 ? 0.3 : 1}">💡</text></g>`;
+        return `<g data-obj="${esc(o.id)}" class="ob" transform="translate(${r1(num(o.x))} ${r1(num(o.y))})">${arm}<circle r="${s * 0.55}" fill="#17181a" fill-opacity="0.75" stroke="${c}" stroke-width="${s * 0.1}"/><use href="#i-lamp" x="${-s * 0.4}" y="${-s * 0.4}" width="${s * 0.8}" height="${s * 0.8}" fill="#fff" opacity="${o.on === 0 ? 0.35 : 1}"/></g>`;
       }
       case 'pin': {
         const s = Math.max(B.grid.size * 0.5 * clamp(num(o.sz, 1), 0.5, 3), 13 / B.V.z);
-        const c = col(o.color, '#e2654f');
+        const c = col(o.color, '#d9483a');
         const body = o.sh === 'square' ? `M${-s * 0.6} ${-s * 1.75}H${s * 0.6}V${-s * 0.55}H${s * 0.22}L0 0L${-s * 0.22} ${-s * 0.55}H${-s * 0.6}Z` : o.sh === 'diamond' ? `M0 ${-s * 1.95}L${s * 0.72} ${-s * 1.15}L0 0L${-s * 0.72} ${-s * 1.15}Z` : `M0 0C${-s * 0.18} ${-s * 0.6} ${-s * 0.65} ${-s * 0.72} ${-s * 0.65} ${-s * 1.2}A${s * 0.65} ${s * 0.65} 0 1 1 ${s * 0.65} ${-s * 1.2}C${s * 0.65} ${-s * 0.72} ${s * 0.18} ${-s * 0.6} 0 0Z`;
         const u = picUrl(o);
-        const face = u ? `<image href="${esc(u)}" x="${-s * 0.45}" y="${-s * 1.65}" width="${s * 0.9}" height="${s * 0.9}" preserveAspectRatio="xMidYMid slice"/>` : `<text text-anchor="middle" y="${-s * 0.95}" font-size="${String(o.label || '').length > 2 ? s * 0.5 : s * 0.72}" font-weight="700" fill="#fff" stroke="#0a1512" stroke-width="${s * 0.08}" paint-order="stroke">${esc(String(o.label || '•').slice(0, 3))}</text>`;
-        return `<g data-obj="${esc(o.id)}" class="ob pin${o.hid || o.ly === 'gm' ? ' is-hid' : ''}" transform="translate(${r1(num(o.x))} ${r1(num(o.y))})"><path d="${body}" fill="${c}" stroke="#0a1512" stroke-width="${s * 0.08}"/>${face}${o.tip ? `<title>${esc(String(o.tip).slice(0, 200))}</title>` : ''}</g>`;
+        const face = u ? `<image href="${esc(u)}" x="${-s * 0.45}" y="${-s * 1.65}" width="${s * 0.9}" height="${s * 0.9}" preserveAspectRatio="xMidYMid slice"/>` : `<text text-anchor="middle" y="${-s * 0.95}" font-size="${String(o.label || '').length > 2 ? s * 0.5 : s * 0.72}" font-weight="700" fill="#fff" stroke="#17181a" stroke-width="${s * 0.08}" paint-order="stroke">${esc(String(o.label || '•').slice(0, 3))}</text>`;
+        return `<g data-obj="${esc(o.id)}" class="ob pin${o.hid || o.ly === 'gm' ? ' is-hid' : ''}" transform="translate(${r1(num(o.x))} ${r1(num(o.y))})"><path d="${body}" fill="${c}" stroke="#17181a" stroke-width="${s * 0.08}"/>${face}${o.tip ? `<title>${esc(String(o.tip).slice(0, 200))}</title>` : ''}</g>`;
       }
     }
     return '';
@@ -350,7 +355,7 @@ const Layers = (() => {
   const draw = () => B.need('objects', 'fx'); // with the next picture on the screen
 
   /* ------------------------------------------------- lines over it all */
-  const WALL_LOOK = { w: ['#93bbff', ''], d: ['#f3cf78', ''], l: ['#e2654f', ''], s: ['#b98ee0', '10 6'], g: ['#8fe3ff', '4 6'], c: ['#e88fb8', '14 5'], x: ['#7cc576', ''] };
+  const WALL_LOOK = { w: ['#93bbff', ''], d: ['#ffd23e', ''], l: ['#d9483a', ''], s: ['#b98ee0', '10 6'], g: ['#8fe3ff', '4 6'], c: ['#e88fb8', '14 5'], x: ['#7cc576', ''] };
   function frameSvg() {
     let out = '';
     const w = Math.max(1.5, 2 / B.V.z);
@@ -361,20 +366,20 @@ const Layers = (() => {
       if (o.k === 'light') {
         const R = ((num(d.b) + num(d.d)) / 5) * B.grid.size + B.grid.size / 2;
         const R1 = (num(d.b) / 5) * B.grid.size + B.grid.size / 2;
-        out += `<circle cx="${num(d.x)}" cy="${num(d.y)}" r="${R}" fill="none" stroke="#f3cf78" stroke-width="${w}" stroke-dasharray="${w * 4} ${w * 3}"/><circle cx="${num(d.x)}" cy="${num(d.y)}" r="${R1}" fill="none" stroke="#f3cf78" stroke-width="${w}"/>`;
+        out += `<circle cx="${num(d.x)}" cy="${num(d.y)}" r="${R}" fill="none" stroke="#ffd23e" stroke-width="${w}" stroke-dasharray="${w * 4} ${w * 3}"/><circle cx="${num(d.x)}" cy="${num(d.y)}" r="${R1}" fill="none" stroke="#ffd23e" stroke-width="${w}"/>`;
         return;
       }
       if (o.k === 'pin') {
-        out += `<circle cx="${num(d.x)}" cy="${num(d.y)}" r="${12 / B.V.z}" fill="none" stroke="#f3cf78" stroke-width="${w}"/>`;
+        out += `<circle cx="${num(d.x)}" cy="${num(d.y)}" r="${12 / B.V.z}" fill="none" stroke="#ffd23e" stroke-width="${w}"/>`;
         return;
       }
       const b = box(d);
       const hs = 8 / B.V.z;
       const rot = `rotate(${num(d.rot) % 360} ${b.x + b.w / 2} ${b.y + b.h / 2})`;
-      out += `<g transform="${rot}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="#0a1512" stroke-width="${w * 2.4}"/><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="#f3cf78" stroke-width="${w}" stroke-dasharray="${w * 4} ${w * 3}"/>`;
+      out += `<g transform="${rot}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="#17181a" stroke-width="${w * 2.4}"/><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="#ffd23e" stroke-width="${w}" stroke-dasharray="${w * 4} ${w * 3}"/>`;
       if (list.length === 1 && !o.lock && mine(o)) {
-        out += [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => `<circle data-h="${i}${j}" cx="${b.x + b.w * i}" cy="${b.y + b.h * j}" r="${hs}" fill="#f3cf78" stroke="#0a1512" stroke-width="${w}"/>`).join('');
-        out += `<line x1="${b.x + b.w / 2}" y1="${b.y}" x2="${b.x + b.w / 2}" y2="${b.y - 26 / B.V.z}" stroke="#f3cf78" stroke-width="${w}"/><circle data-h="rot" cx="${b.x + b.w / 2}" cy="${b.y - 30 / B.V.z}" r="${hs}" fill="#93bbff" stroke="#0a1512" stroke-width="${w}"/>`;
+        out += [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => `<circle data-h="${i}${j}" cx="${b.x + b.w * i}" cy="${b.y + b.h * j}" r="${hs}" fill="#ffd23e" stroke="#17181a" stroke-width="${w}"/>`).join('');
+        out += `<line x1="${b.x + b.w / 2}" y1="${b.y}" x2="${b.x + b.w / 2}" y2="${b.y - 26 / B.V.z}" stroke="#ffd23e" stroke-width="${w}"/><circle data-h="rot" cx="${b.x + b.w / 2}" cy="${b.y - 30 / B.V.z}" r="${hs}" fill="#93bbff" stroke="#17181a" stroke-width="${w}"/>`;
       }
       out += '</g>';
     });
@@ -424,18 +429,18 @@ const Layers = (() => {
       const s = clamp(B.grid.size * 0.2, 8 / B.V.z, 40);
       const c = WALL_LOOK[q.k][0];
       if (!editing) out += `<line x1="${q[0]}" y1="${q[1]}" x2="${q[2]}" y2="${q[3]}" stroke="${c}" stroke-width="${w * 1.4}" stroke-linecap="round" opacity="${q.open ? 0.35 : 0.9}"/>`;
-      out += `<g data-door="${esc(q.key)}" class="door" transform="translate(${mx} ${my})"><rect x="${-s}" y="${-s}" width="${s * 2}" height="${s * 2}" rx="${s * 0.35}" fill="#0a1512" fill-opacity="0.85" stroke="${c}" stroke-width="${s * 0.12}"/>${q.open ? `<path d="M${-s * 0.45} ${-s * 0.6}V${s * 0.6}M${-s * 0.45} ${-s * 0.6}L${s * 0.35} ${-s * 0.3}V${s * 0.75}L${-s * 0.45} ${s * 0.6}" fill="none" stroke="${c}" stroke-width="${s * 0.14}"/>` : `<rect x="${-s * 0.45}" y="${-s * 0.65}" width="${s * 0.9}" height="${s * 1.3}" fill="${q.k === 'l' ? c : 'none'}" fill-opacity="0.35" stroke="${c}" stroke-width="${s * 0.14}"/><circle cx="${s * 0.22}" cy="${s * 0.05}" r="${s * 0.1}" fill="${c}"/>`}</g>`;
+      out += `<g data-door="${esc(q.key)}" class="door" transform="translate(${mx} ${my})"><rect x="${-s}" y="${-s}" width="${s * 2}" height="${s * 2}" rx="${s * 0.35}" fill="#17181a" fill-opacity="0.85" stroke="${c}" stroke-width="${s * 0.12}"/>${q.open ? `<path d="M${-s * 0.45} ${-s * 0.6}V${s * 0.6}M${-s * 0.45} ${-s * 0.6}L${s * 0.35} ${-s * 0.3}V${s * 0.75}L${-s * 0.45} ${s * 0.6}" fill="none" stroke="${c}" stroke-width="${s * 0.14}"/>` : `<rect x="${-s * 0.45}" y="${-s * 0.65}" width="${s * 0.9}" height="${s * 1.3}" fill="${q.k === 'l' ? c : 'none'}" fill-opacity="0.35" stroke="${c}" stroke-width="${s * 0.14}"/><circle cx="${s * 0.22}" cy="${s * 0.05}" r="${s * 0.1}" fill="${c}"/>`}</g>`;
     });
     return out;
   }
   const line = (p, c) => {
     const w = Math.max(2, 3 / B.V.z);
     const d = 'M' + p.map((q) => r1(q[0]) + ' ' + r1(q[1])).join('L');
-    return `<path d="${d}" fill="none" stroke="#0a1512" stroke-width="${w * 2.2}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${w * 3} ${w * 2}"/>`;
+    return `<path d="${d}" fill="none" stroke="#17181a" stroke-width="${w * 2.2}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${w * 3} ${w * 2}"/>`;
   };
   const tag = (x, y, text) => {
     const fs = 15 / B.V.z;
-    return `<text x="${r1(x)}" y="${r1(y)}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff" stroke="#0a1512" stroke-width="${fs * 0.25}" paint-order="stroke">${esc(text)}</text>`;
+    return `<text x="${r1(x)}" y="${r1(y)}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff" stroke="#17181a" stroke-width="${fs * 0.25}" paint-order="stroke">${esc(text)}</text>`;
   };
   function rulerSvg(ru, c) {
     const pts = (Array.isArray(ru.pts) ? ru.pts : []).slice(0, 30).filter((p) => Array.isArray(p)).map((p) => [num(p[0]), num(p[1])]);
@@ -457,12 +462,12 @@ const Layers = (() => {
   H.fx = () => {
     if (!B.scene) return '';
     let out = '';
-    if (trail) out += line(trail.pts, '#f3cf78');
+    if (trail) out += line(trail.pts, '#ffd23e');
     if (draft && draft.svg) out += draft.svg();
     out += ghostSvg();
     if (poly) {
       const w = Math.max(2, 3 / B.V.z);
-      out += (poly.pts.length > 1 ? line(poly.pts, '#f3cf78') : '') + `<circle cx="${poly.pts[0][0]}" cy="${poly.pts[0][1]}" r="${w * 3}" fill="#f3cf78" stroke="#0a1512" stroke-width="${w}"/>`;
+      out += (poly.pts.length > 1 ? line(poly.pts, '#ffd23e') : '') + `<circle cx="${poly.pts[0][0]}" cy="${poly.pts[0][1]}" r="${w * 3}" fill="#ffd23e" stroke="#17181a" stroke-width="${w}"/>`;
     }
     if (ruler) out += rulerSvg(ruler, col(S.me.color));
     S.peers.forEach((p) => {
@@ -736,7 +741,7 @@ const Layers = (() => {
       for (let i = -Math.floor(k); i <= Math.ceil(k); i++) for (let j = -Math.floor(k); j <= Math.ceil(k); j++) if (!O.fogRound || Math.hypot(i, j) <= k + 0.3) cells.add(c + i + ',' + (r + j));
     };
     const paint = () => {
-      const c = O.fogMode === 'reveal' ? '#8fe3ff' : O.fogMode === 'hide' ? '#e2654f' : '#7cc576';
+      const c = O.fogMode === 'reveal' ? '#8fe3ff' : O.fogMode === 'hide' ? '#d9483a' : '#7cc576';
       let d = '';
       cells.forEach((k) => {
         const [a, b] = k.split(',').map(Number);
@@ -1016,7 +1021,7 @@ const Layers = (() => {
           setTimeout(() => openTrap(id), 60);
         })) : null;
       case 'align':
-        return isDm() ? boxDown(wx, wy, (b) => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#f3cf78" fill-opacity="0.2" stroke="#f3cf78" stroke-width="${2 / B.V.z}"/>`, (b) => alignSheet(b), false) : null;
+        return isDm() ? boxDown(wx, wy, (b) => `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#ffd23e" fill-opacity="0.2" stroke="#ffd23e" stroke-width="${2 / B.V.z}"/>`, (b) => alignSheet(b), false) : null;
       case 'light':
         return isDm() ? tap(() => add({ k: 'light', x: r1(wx), y: r1(wy), b: O.b, d: O.d, color: O.lc, cone: O.cone, rot: 0, on: 1, ly: 'gm' }).then((id) => setTimeout(() => setPick(['o:' + id]), 60))) : null;
       case 'pin':
@@ -1211,7 +1216,7 @@ const Layers = (() => {
   /* ------------------------------------------------------- the toolbox */
   // [id, icon, label, DM only]
   const TOOLS = [
-    ['area', 'marquee', 'Pick several', 0], ['draw', 'edit', 'Draw', 0], ['text', 'text', 'Write', 0], ['pics', 'image', 'Pictures', 0], ['patch', 'patch', 'Colored area', 0], ['fx', 'sparkle', 'Magic effect', 0],
+    ['area', 'marquee', 'Pick several', 0], ['draw', 'edit', 'Draw', 0], ['text', 'text', 'Write', 0], ['pics', 'image', 'Pictures', 0], ['patch', 'patch', 'Colored area', 0], ['fx', 'burst', 'Magic effect', 0],
     ['walls', 'wall', 'Walls and doors', 1], ['light', 'lamp', 'Lights', 1], ['fog', 'eye-off', 'Fog brush', 1], ['pin', 'pin', 'Pins', 1], ['trap', 'trap', 'Traps', 1], ['align', 'grid', 'Line up grid', 1],
   ];
   H.toolboxOpen = () => boxOpen || TOOLS.some((t) => t[0] === tool());
@@ -1760,7 +1765,7 @@ const Layers = (() => {
   function pinSheet(id, x, y) {
     const { html, Sheet, icon: ic } = K();
     const o = id ? S.objs.get(id) : {};
-    const st = Object.assign({ label: '', title: '', text: '', tip: '', color: '#e2654f', sh: 'round', sz: 1, page: '', scene2: '', hid: 1 }, o);
+    const st = Object.assign({ label: '', title: '', text: '', tip: '', color: '#d9483a', sh: 'round', sz: 1, page: '', scene2: '', hid: 1 }, o);
     const scenes = [...S.scenes.values()].filter((s) => s.id !== sid());
     const pages = [...S.journal.values()].sort((a, b) => String(a.title).localeCompare(String(b.title)));
     Sheet.open({
@@ -2052,7 +2057,9 @@ const Layers = (() => {
 
   /* ---------------------------------------------------- token extras */
   const concOf = (t, info) => t.conc || (info.ch && info.ch.conc && info.ch.conc.n);
-  H.tokenSig = (t, info) => [pick.has('t:' + t.id), t.rot, t.tint, t.top, t.flip, t.elev, t.lock, t.tip, t.nmShow, info.secret, JSON.stringify([t.marks, t.bars, t.ref, t.side, t.bare]), info.conds.join(), picUrl(faceOf(t)) || '', info.ac, B.dmEye(), t.fov, concOf(t, info), (S.game.opts || {}).acBadge].join('|');
+  // which of a token's signs are drawn already: the others get drawn when they are
+  const signsHere = (t, info) => (info.conds.length || t.marks || concOf(t, info) ? info.conds.concat((Array.isArray(t.marks) ? t.marks : []).map((m) => String((m && m[0]) || '')), concOf(t, info) ? ['conc'] : []).map((k) => (Pics.mark(k) ? 1 : 0)).join('') : '');
+  H.tokenSig = (t, info) => [pick.has('t:' + t.id), t.rot, t.tint, t.top, t.flip, t.elev, t.lock, t.tip, t.nmShow, info.secret, JSON.stringify([t.marks, t.bars, t.ref, t.side, t.bare]), info.conds.join(), signsHere(t, info), picUrl(faceOf(t)) || '', info.ac, B.dmEye(), t.fov, concOf(t, info), (S.game.opts || {}).acBadge].join('|');
   // the picture a token shows: one of its sides, its own picture, or none
   function faceOf(t) {
     if (Array.isArray(t.sides) && t.sides.length) return t.sides[clamp(Math.floor(num(t.side)), 0, t.sides.length - 1)];
@@ -2074,11 +2081,11 @@ const Layers = (() => {
     d.style.setProperty('--tint', Board.safeColor(t.tint) || 'transparent');
     d.classList.toggle('tinted', !!Board.safeColor(t.tint));
     const names = (Store.Data.rules && Store.Data.rules.conditions) || {};
-    const marks = info.conds.map((c) => [COND_MARK[c] || '❗', '', (names[c] && names[c].n) || c]).concat((Array.isArray(t.marks) ? t.marks : []).slice(0, 12).map((m) => [String((m && m[0]) || ''), String((m && m[1]) || '').slice(0, 3), '']));
+    const marks = info.conds.map((c) => [c, '', (names[c] && names[c].n) || c]).concat((Array.isArray(t.marks) ? t.marks : []).slice(0, 12).map((m) => [String((m && m[0]) || ''), String((m && m[1]) || '').slice(0, 3), Pics.markName(String((m && m[0]) || ''))]));
     const conc = concOf(t, info);
-    if (conc) marks.push(['🌀', '', 'Concentrating' + (typeof conc === 'string' ? ' on ' + conc : '')]);
+    if (conc) marks.push(['conc', '', 'Concentrating' + (typeof conc === 'string' ? ' on ' + conc : '')]);
     const bars = (Array.isArray(t.bars) ? t.bars : []).slice(0, 3).filter((b) => b && num(b.m) > 0 && (see || b.see));
-    const h = (marks.length ? `<div class="tok-marks">${marks.slice(0, 6).map((m) => `<span title="${esc(m[2])}">${esc(m[0])}${m[1] ? `<b>${esc(m[1])}</b>` : ''}</span>`).join('')}${marks.length > 6 ? `<span>+${marks.length - 6}</span>` : ''}</div>` : '') +
+    const h = (marks.length ? `<div class="tok-marks">${marks.slice(0, 6).map((m) => `<span title="${esc(m[2])}"${/^#[0-9a-f]{6}$/.test(m[0]) ? ` style="background:${m[0]}"` : ''}>${markHtml(m[0])}${m[1] ? `<b>${esc(m[1])}</b>` : ''}</span>`).join('')}${marks.length > 6 ? `<span class="more">+${marks.length - 6}</span>` : ''}</div>` : '') +
       (bars.length ? `<div class="tok-bars">${bars.map((b) => `<i style="--p:${Math.round(clamp(num(b.v) / num(b.m), 0, 1) * 100)}%;--bc:${col(b.c, '#93bbff')}" title="${esc(b.n || '')}"></i>`).join('')}</div>` : '') +
       (num(t.elev) ? `<div class="tok-elev">${num(t.elev) > 0 ? '▲' : '▼'}${Math.abs(num(t.elev))}</div>` : '') +
       (B.dmEye() && info.ac != null && (S.game.opts || {}).acBadge ? `<div class="tok-ac">${esc(info.ac)}</div>` : '') +
@@ -2331,5 +2338,5 @@ const Layers = (() => {
     Store.on('peers', Fx.fromPeers);
   };
 
-  return { change, undo, redo, setPick, picked, openPin, pinSheet, picUrl, faceOf, noteField, saveNote, keysSheet, openPictures, picDoc, toggleDoor, spring, glyphs, swatch, colorRow, opts: O, saveOpts: saveO, MARKS, LAMPS, COLORS, PATTERNS, COND_MARK, fogReset, draw };
+  return { change, undo, redo, setPick, picked, openPin, pinSheet, picUrl, faceOf, noteField, saveNote, keysSheet, openPictures, picDoc, toggleDoor, spring, glyphs, swatch, colorRow, opts: O, saveOpts: saveO, MARK_COL, LAMPS, COLORS, PATTERNS, fogReset, draw };
 })();

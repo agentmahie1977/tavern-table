@@ -7,7 +7,7 @@ const Hero = (() => {
   'use strict';
   const S = Store.S;
   const D = Store.Data;
-  const { $, html, raw, esc, icon, val, md, disc, hpBar, toast, Sheet, confirmSheet, openText, plural, ord, titleCase, fmtMod, safeColor, safeImg, mk, postRoll, rollD20, rollAttack, rollExpr, saveFile, inClaude, pickFile, renderPanel, show, canEditChar, tokenForChar, healHero, takeMode, rollExprFor, PRIVATE_TEXT, H, stamp } = UI.kit;
+  const { $, html, raw, esc, icon, val, md, disc, emblem, condSign, hpBar, toast, Sheet, confirmSheet, openText, plural, ord, titleCase, fmtMod, safeColor, safeImg, mk, postRoll, rollD20, rollAttack, rollExpr, saveFile, inClaude, pickFile, renderPanel, show, canEditChar, tokenForChar, healHero, takeMode, rollExprFor, PRIVATE_TEXT, H, stamp } = UI.kit;
   const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d || 0);
   const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const patch = (ch, p) => Store.Act.patchChar(ch.id, p);
@@ -245,7 +245,7 @@ const Hero = (() => {
       <input type="text" id="${scope}Note" maxlength="120" placeholder="Note" autocomplete="off" aria-label="Note">
       <button type="button" class="btn" data-act="${scope}-add">${icon('plus')} Add</button>
       <button type="button" class="btn btn-ghost" data-act="${scope}-browse">${icon('book')} Browse all items</button>
-      <p class="hint inv-hint">Suggestions are optional: type anything. Items the app knows come with their weight, numbers and full explanation.</p></div>`;
+      <p class="hint inv-hint">Type anything. Items the app knows bring their weight, numbers and rules with them.</p></div>`;
   }
   function invListHtml(inv, edit) {
     const att = inv.filter((x) => x.at).length;
@@ -428,7 +428,7 @@ const Hero = (() => {
         const cur = rows.slice(0, st.n);
         return html`<input type="search" id="biQ" value="${st.q}" placeholder="Search every item" aria-label="Search items">
           <div class="chips">${KINDS.map(([k, l]) => html`<button type="button" class="chip" data-act="k" data-v="${k}" aria-pressed="${st.k === k}">${l}</button>`)}</div>
-          ${st.k === 'own' ? html`<div class="card"><label class="field"><span>Name</span><input type="text" id="biName" maxlength="60" value="${st.name}"></label><div class="grid2"><label class="field"><span>Weight (lb)</span><input type="number" id="biWt" min="0" step="0.1" value="${st.wt}"></label><label class="field"><span>Note</span><input type="text" id="biNote" maxlength="300" value="${st.note}"></label></div><button type="button" class="btn btn-primary" data-act="own">${icon('plus')} Add it</button><p class="hint">For an item with its own rules, bonuses or charges, make it in Homebrew → Magic items.</p></div>`
+          ${st.k === 'own' ? html`<div class="card"><label class="field"><span>Name</span><input type="text" id="biName" maxlength="60" value="${st.name}"></label><div class="grid2"><label class="field"><span>Weight (lb)</span><input type="number" id="biWt" min="0" step="0.1" value="${st.wt}"></label><label class="field"><span>Note</span><input type="text" id="biNote" maxlength="300" value="${st.note}"></label></div><button type="button" class="btn btn-primary" data-act="own">${icon('plus')} Add it</button><p class="hint">For an item with its own rules, bonuses or charges, make it under Homebrew, Magic items.</p></div>`
             : html`<div class="list">${cur.map((r) => {
               const it = newItem(r.src);
               const o = itemInfo(it);
@@ -540,7 +540,7 @@ const Hero = (() => {
       render() {
         const c = S.chars.get(ch.id) || ch;
         const cur = c.enc || 'simple';
-        return html`${[['simple', 'Simple', 'A hero can carry 15 pounds for each point of Strength.'], ['variant', 'Step by step', 'Slower from 5 pounds for each point of Strength, much slower from 10.'], ['none', 'Off', 'Weight doesn’t matter.']].map(([v, l, h]) => html`<button type="button" class="pick" data-act="enc" data-v="${v}" aria-pressed="${cur === v}"><span class="box">${cur === v ? '✓' : ''}</span><span class="nm">${l}<span class="sub" style="display:block;white-space:normal">${h}</span></span></button>`)}
+        return html`${[['simple', 'Simple', 'A hero can carry 15 pounds for each point of Strength.'], ['variant', 'Step by step', 'Slower from 5 pounds for each point of Strength, much slower from 10.'], ['none', 'Off', 'Weight doesn’t matter.']].map(([v, l, h]) => html`<button type="button" class="pick" data-act="enc" data-v="${v}" aria-pressed="${cur === v}"><span class="box">${cur === v ? icon('check') : ''}</span><span class="nm">${l}<span class="sub" style="display:block;white-space:normal">${h}</span></span></button>`)}
           <button type="button" class="chip" data-act="coin" aria-pressed="${!!c.coinWt}">Coins weigh something (50 to a pound)</button>`;
       },
       act(a, b) {
@@ -571,7 +571,7 @@ const Hero = (() => {
     if (!it) return true;
     const take = (x) => {
       const hero = UI.kit.myHero();
-      if (!hero || !canEditChar(hero)) return toast('Make or pick your hero first (People and settings → Playing as).', 'warn');
+      if (!hero || !canEditChar(hero)) return toast('Make or pick your hero first (People and settings, “Playing as”).', 'warn');
       const n = Object.assign({}, x, { id: Store.uid('v'), q: cleanQty(x.q) || 1, note: x.note || '', hb: x.hb || null });
       ['by', 'ts', 'eq', 'at'].forEach((k) => delete n[k]);
       addToHero(hero.id, [n]);
@@ -887,10 +887,10 @@ const Hero = (() => {
     if (kind === 'short' && d.cast) {
       if (d.cast.pact && Object.values(slots).some((v) => v > 0)) {
         p.slots = zero(slots);
-        lines.push('Pact Magic slots → all back');
+        lines.push('Pact Magic slots: all back');
       } else if (d.cast.pactSlots && slots.p) {
         p.slots = { p: 0 };
-        lines.push('Pact Magic slots → all back');
+        lines.push('Pact Magic slots: all back');
       }
     }
     if (kind === 'long') {
@@ -898,7 +898,7 @@ const Hero = (() => {
       p.res = Object.assign({}, p.res, Object.fromEntries(free.map((k) => [k, 0])));
       if (!Object.keys(p.res).length) delete p.res;
       Object.assign(p, { hp: null, tmp: 0, slots: zero(slots), death: { s: 0, f: 0 } });
-      lines.unshift('Hit points → full' + (Object.values(slots).some((v) => v > 0) ? ', spell slots → all back' : ''));
+      lines.unshift('Hit points: full' + (Object.values(slots).some((v) => v > 0) ? ', spell slots: all back' : ''));
       // half of all hit dice come back, the largest first
       let back = Math.max(1, Math.floor(d.level / 2));
       const hdu = Object.assign({}, ch.hdu || {});
@@ -987,6 +987,16 @@ const Hero = (() => {
   function spellsOf(ch, d) {
     return [...new Set([...(ch.spells || []), ...d.granted.map((g) => g.id)])].map((i) => D.spellsById && D.spellsById.get(i)).filter(Boolean);
   }
+  // a spell in the list: what one needs to know at a glance, like on a printed card
+  function spellRow(ch, d, sp, g) {
+    const c = castFor(ch, d, sp);
+    const { spellDamageAt, spellHealAt } = UI.kit;
+    const at = sp.lvl || 1;
+    const roll = c && c.mod != null ? spellDamageAt(sp, at, d.level, c.mod) || spellHealAt(sp, at, c.mod) : null;
+    const hit = !c ? '' : sp.dc ? `DC ${c.dc} ${Core.ABIL_SHORT[sp.dc.ability]}` : sp.atk ? fmtMod(c.atk) + ' to hit' : '';
+    const how = [String(sp.time).replace(/^1 (action|bonus action|reaction)/, '$1'), String(sp.range).replace(/ feet$/, ' ft').replace(/^(Self|Touch|Sight)$/, (x) => x.toLowerCase()), sp.area ? `${sp.area.size}-ft ${sp.area.kind || sp.area.shape}` : ''].filter(Boolean).join(', ');
+    return html`<button type="button" class="spell-row" data-act="spell" data-i="${sp.i}" title="${g ? 'From ' + g.src : ''}"><span class="nm">${sp.n}${sp.conc ? html`<span class="tg" title="Concentration">C</span>` : ''}${sp.ritual ? html`<span class="tg" title="Ritual">R</span>` : ''}${g ? html`<span class="from">${g.always ? 'always ready' : 'from ' + g.src}</span>` : ''}</span><span class="dm">${roll || ''}</span><span class="sub">${how}</span><span class="hit">${hit}</span></button>`;
+  }
   function spellCard(ch, d, edit) {
     if (!d.cast && !d.granted.length) return '';
     const by = new Map(d.granted.map((g) => [g.id, g]));
@@ -1005,10 +1015,7 @@ const Hero = (() => {
       const total = l ? slots[l - 1] || 0 : 0;
       if (!lv[l] && !total) continue;
       rows.push(html`<div class="spell-lvl"><div class="spell-lvl-head"><h4>${l === 0 ? 'Cantrips' : ord(l) + ' level'}${total ? ` · ${total - (used[l] || 0)} of ${total} slots` : ''}</h4>${total ? html`<div class="slot-pips">${pips(l, total, ord(l) + ' level slot')}</div>` : ''}</div>
-        ${lv[l] ? html`<div class="chips">${lv[l].sort((a, b) => a.n.localeCompare(b.n)).map((sp) => {
-          const g = by.get(sp.i);
-          return html`<button type="button" class="chip" data-act="spell" data-i="${sp.i}" title="${g ? 'From ' + g.src : ''}">${sp.n}${sp.conc ? ' ©' : ''}${sp.area ? html` ${icon('area')}` : ''}${g ? html` <span class="muted">${g.always ? '★' : '✦'}</span>` : ''}</button>`;
-        })}</div>` : html`<p class="hint">No ${l ? ord(l) + '-level spells' : 'cantrips'} chosen.</p>`}</div>`);
+        ${lv[l] ? html`<div>${lv[l].sort((a, b) => a.n.localeCompare(b.n)).map((sp) => spellRow(ch, d, sp, by.get(sp.i)))}</div>` : html`<p class="hint">No ${l ? ord(l) + '-level spells' : 'cantrips'} chosen.</p>`}</div>`);
     }
     const ps = d.cast && d.cast.pactSlots;
     return html`<div class="card" id="sec-spell"><div class="card-title"><h3>Spellcasting</h3><span class="small muted">${lists.map((c) => Core.ABIL_NAME[c.ab]).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</span></div>
@@ -1021,7 +1028,7 @@ const Hero = (() => {
       })()}
       ${!known.length ? html`<p class="hint">No spells chosen yet.</p>` : ''}
       ${edit && d.cast ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="spells-edit">${icon('edit')} Change spells</button>` : ''}
-      <p class="hint">© marks concentration${d.granted.length ? ', ★ always prepared (from a feature), ✦ chosen through a feature or feat' : ''}. Tap a spell to read it, cast it, roll it, or place its area on the map.</p></div>`;
+      <p class="hint">C needs concentration, R can be cast as a ritual. Tap a spell to read it, cast it, roll it, or place its area on the map.</p></div>`;
   }
   // which choices belong to a feature, and what was chosen, with the whole text of each
   function choiceBits(d, ch, featureId) {
@@ -1125,14 +1132,14 @@ const Hero = (() => {
     const xpLvl = levelForXp(ch.xp);
     const byXp = ch.xpMode === 'xp';
     const abil = Core.ABILS.map((ab) => html`<div class="abil"><button type="button" class="stat" data-act="roll-check" data-ab="${ab}" ${dis}>
-        <span class="k">${Core.ABIL_SHORT[ab]}</span><span class="v">${fmtMod(d.mods[ab])}</span><span class="score">${d.scores[ab]}</span></button>
-        <button type="button" class="save-btn ${d.saves[ab].prof ? 'prof' : ''}" data-act="roll-save" data-ab="${ab}" ${dis}>Save ${fmtMod(d.saves[ab].bonus)}${marks(d, KEYS.save(ab))}</button></div>`);
+        <span class="k">${Core.ABIL_SHORT[ab]}</span><span class="v">${fmtMod(d.mods[ab])}</span><span class="score">${d.scores[ab]}</span></button></div>`);
+    const saves = Core.ABILS.map((ab) => html`<button type="button" class="skill" data-act="roll-save" data-ab="${ab}" title="${Core.ABIL_NAME[ab]} save" ${dis}><span class="pip ${d.saves[ab].prof ? 'on' : ''}"></span><span class="nm">${Core.ABIL_SHORT[ab]}${marks(d, KEYS.save(ab))}</span><span class="bn">${fmtMod(d.saves[ab].bonus)}</span></button>`);
     const skills = Object.keys(R.skills).map((sk) => {
       const s = d.skills[sk];
       return html`<button type="button" class="skill" data-act="roll-skill" data-sk="${sk}" ${dis}><span class="pip ${s.exp ? 'exp' : s.prof ? 'on' : ''}"></span><span class="nm">${R.skills[sk].n}${marks(d, ['skill:' + sk])}</span><span class="ab">${Core.ABIL_SHORT[s.ab]}</span><span class="bn">${fmtMod(s.bonus)}</span></button>`;
     });
     const attacks = d.attacks.map((a, i) => html`<div class="atk-row"><div style="min-width:0"><div class="title" style="font-weight:700">${a.n}${a.prof ? '' : html` <span class="badge red">not proficient</span>`}</div>
-        <div class="sub small muted">${a.dmg} ${a.ty.toLowerCase()}${(a.extra || []).map((x) => ` + ${x[0]} ${x[1]}`).join('')}${a.vers ? ` · two hands ${a.vers}` : ''} · ${a.range}${a.note ? ' · ' + a.note : ''}${a.using && a.using.length ? html` · <span style="color:var(--brass-hi)">${a.using.join(', ')}</span>` : ''}</div></div>
+        <div class="sub small muted">${a.dmg} ${a.ty.toLowerCase()}${(a.extra || []).map((x) => ` + ${x[0]} ${x[1]}`).join('')}${a.vers ? ` · two hands ${a.vers}` : ''} · ${a.range}${a.note ? ' · ' + a.note : ''}${a.using && a.using.length ? html` · <b>${a.using.join(', ')}</b>` : ''}</div></div>
         <span class="bonus">${fmtMod(a.hit)}</span>
         <button type="button" class="btn btn-sm" data-act="roll-atk" data-i="${i}" ${dis}>Attack</button>${a.own && edit ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="atk-edit" data-i="${a.id}" aria-label="Edit ${a.n}">${icon('edit')}</button>` : ''}</div>`);
     if (d.breath) {
@@ -1151,18 +1158,18 @@ const Hero = (() => {
     const cond = (d.advs || []).filter((a) => a.when);
     const hdLeft = d.hdPools ? d.hdPools.map((h) => `${h.n - Math.min(h.n, num((ch.hdu || {})[h.d]))}/${h.n}d${h.d}`).join(' ') : d.hitDice;
     const jumps = [['act', 'Actions'], ['skill', 'Skills'], d.cast || d.granted.length ? ['spell', 'Spells'] : null, ['gear', 'Gear'], ['feat', 'Features'], ['story', 'Story'], ['notes', 'Notes']].filter(Boolean);
-    return html`<div class="hero-sheet" style="--hero:${safeColor(ch.color) || 'var(--brass)'}">
+    return html`<div class="hero-sheet" style="--hero:${safeColor(ch.color) || 'var(--line-2)'}">
       <div class="panel-head"><button type="button" class="btn btn-ghost btn-sm" data-act="hero-back">${icon('back')} Heroes</button>
         <div class="btn-row">${edit ? html`<button type="button" class="btn btn-sm" data-act="place-token">${icon('target')} ${tok ? 'Find token' : 'Place token'}</button><button type="button" class="btn btn-sm" data-act="edit-hero">${icon('edit')} Edit</button>` : ''}<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="hero-more" aria-label="More">${icon('more')}</button></div></div>
-      <div class="hero-head">${disc(ch.name, ch.color, ch.portrait, 'lg')}<div class="main"><div class="hero-name">${ch.name || 'Unnamed hero'}</div>
+      <div class="hero-head">${d.noClass ? '' : emblem(Pics.forClass(ch.cls, d.cls.n))}${disc(ch.name, ch.color, ch.portrait, 'lg')}<div class="main"><div class="hero-name">${ch.name || 'Unnamed hero'}</div>
         <div class="hero-sub">Level ${d.level} ${d.raceName || ''} ${clsText}${d.bgName ? ` · ${d.bgName}` : ''}</div>
         ${byXp ? html`<div class="small muted num">${num(ch.xp).toLocaleString('en-US')} XP${d.level < 20 ? ` · level ${d.level + 1} at ${LEVEL_XP[d.level].toLocaleString('en-US')}` : ''}</div>` : ''}
         ${edit ? html`<div class="btn-row" style="margin-top:6px">${S.myChar !== ch.id && ch.owner === S.me.pk ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="play-as">Play as this hero</button>` : ''}${d.level < 20 ? html`<button type="button" class="btn btn-sm ${byXp && xpLvl > d.level ? 'btn-primary' : 'btn-ghost'}" data-act="level-up">${icon('plus')} Level up</button>` : ''}${byXp ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="xp-add">Add XP</button>` : ''}</div>` : ''}
         ${ch.owner !== S.me.pk && !S.dm ? html`<div class="small muted">Read only: another player’s hero.</div>` : ''}</div></div>
       ${snapNote}
-      ${open && edit ? html`<button type="button" class="notice" data-act="choices">${icon('sparkle')} ${plural(open, 'choice')} still to make: ${d.choices.filter((c) => c.n > ((ch.picks || {})[c.key] || []).length).map((c) => c.label).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</button>` : ''}
+      ${open && edit ? html`<button type="button" class="notice" data-act="choices">${icon('up')} <span>${plural(open, 'choice')} still to make: ${d.choices.filter((c) => c.n > ((ch.picks || {})[c.key] || []).length).map((c) => c.label).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</span></button>` : ''}
       <nav class="jumps" aria-label="Parts of the sheet">${jumps.map(([k, l]) => html`<button type="button" data-act="jump" data-v="${k}">${l}</button>`)}</nav>
-      <div class="card"><div class="hp-box"><div><div class="label">Hit points</div><div class="hp-big">${hp.hp}<small> / ${hp.max}${hp.tmp ? ` · +${hp.tmp} temp` : ''}</small></div></div>
+      <div class="card hp-card"><div class="hp-box"><div><div class="label">Hit points</div><div class="hp-big">${hp.hp}<small> / ${hp.max}${hp.tmp ? ` · +${hp.tmp} temp` : ''}</small></div></div>
         <div>${hpBar(hp.hp, hp.max)}</div></div>
         ${edit ? html`<div class="hp-ctrl"><input type="number" id="hpAmt" inputmode="numeric" min="0" placeholder="0" aria-label="Amount">
           <button type="button" class="btn btn-danger btn-sm" data-act="hp-dmg">Damage</button><button type="button" class="btn btn-heal btn-sm" data-act="hp-heal">Heal</button><button type="button" class="btn btn-sm" data-act="hp-temp">Temp HP</button></div>
@@ -1170,13 +1177,14 @@ const Hero = (() => {
       ${deathHtml}
       ${ch.conc && ch.conc.n ? html`<div class="notice"><span>Concentrating on <b>${ch.conc.n}</b></span>${ch.concDc ? html` · DC ${ch.concDc} save` : ''}${edit ? html`<span class="btn-row"><button type="button" class="btn btn-sm" data-act="conc-save">Roll to keep it</button><button type="button" class="btn btn-ghost btn-sm" data-act="conc-end">End it</button></span>` : ''}</div>` : ''}
       <div class="statline">
-        <div class="stat"><span class="k">Armor class</span><span class="v">${d.ac}</span></div>
+        <div class="stat ac" title="Armor class"><span class="k">AC</span><span class="v">${d.ac}</span></div>
         <button type="button" class="stat" data-act="roll-init" ${dis}><span class="k">Initiative${marks(d, KEYS.init())}</span><span class="v">${fmtMod(d.init)}</span></button>
         <div class="stat"><span class="k">Speed</span><span class="v">${walk}<small class="muted"> ft</small></span></div>
         <div class="stat"><span class="k">Proficiency</span><span class="v">${fmtMod(d.pb)}</span></div>
-        <button type="button" class="stat" data-act="insp" aria-pressed="${!!ch.insp}" ${dis}><span class="k">Inspiration</span><span class="v">${ch.insp ? '★' : '☆'}</span></button></div>
+        <button type="button" class="stat" data-act="insp" aria-pressed="${!!ch.insp}" ${dis}><span class="k">Inspiration</span><span class="v">${icon('star')}</span></button></div>
       ${edit ? html`<div class="btn-row"><span class="small muted">Next roll:</span><div class="seg">${['normal', 'adv', 'dis'].map((m) => html`<button type="button" data-act="mode" data-m="${m}" aria-pressed="${mode === m}">${m === 'normal' ? 'Normal' : m === 'adv' ? 'Advantage' : 'Disadvantage'}</button>`)}</div></div>` : ''}
-      <div class="card"><div class="card-title"><h3>Abilities</h3><span class="small muted">Tap to roll a check or save</span></div><div class="abil-grid">${abil}</div></div>
+      <div class="card"><div class="card-title"><h3>Abilities</h3><span class="small muted">Tap to roll a check</span></div><div class="abil-grid">${abil}</div></div>
+      <div class="card"><div class="card-title"><h3>Saving throws</h3></div><div class="save-list">${saves}</div></div>
       <div class="card" id="sec-skill"><div class="card-title"><h3>Skills</h3></div><div class="skill-list">${skills}</div></div>
       <div class="card"><div class="card-title"><h3>Senses and defenses</h3>${edit ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="tune">${icon('edit')} Adjust</button>` : ''}</div>
         <dl class="kv"><dt>Passive</dt><dd>Perception ${d.passive}${d.passives ? `, Investigation ${d.passives.investigation}, Insight ${d.passives.insight}` : ''}</dd>
@@ -1188,7 +1196,7 @@ const Hero = (() => {
       ${d.classSpecific.length ? html`<div class="chips">${d.classSpecific.map(([k, v]) => html`<span class="chip locked">${k} <b>${v}</b></span>`)}</div>` : ''}
       ${spellCard(ch, d, edit)}
       ${invCardHtml(ch, d, edit)}
-      <div class="card"><div class="card-title"><h3>Conditions</h3></div><div class="chips">${Object.keys(R.conditions).filter((k) => k !== 'exhaustion').map((k) => html`<button type="button" class="chip" data-act="cond" data-c="${k}" aria-pressed="${conds.includes(k)}" ${dis}>${R.conditions[k].n}</button>`)}</div>
+      <div class="card"><div class="card-title"><h3>Conditions</h3></div><div class="chips">${Object.keys(R.conditions).filter((k) => k !== 'exhaustion').map((k) => html`<button type="button" class="chip cond" data-act="cond" data-c="${k}" aria-pressed="${conds.includes(k)}" ${dis}>${condSign(k)}${R.conditions[k].n}</button>`)}</div>
         ${conds.filter((k) => R.conditions[k]).map((k) => html`<div class="prose md small"><b>${R.conditions[k].n}.</b> ${md(R.conditions[k].d)}</div>`)}
         <div class="row"><span class="main"><span class="title" style="display:block">Exhaustion</span><span class="sub" style="display:block;white-space:normal">${num(ch.exh) ? EXH.slice(1, num(ch.exh) + 1).join(' ') : 'None'}</span></span><div class="stepper"><button type="button" data-act="exh" data-d="-1" ${edit && num(ch.exh) > 0 ? '' : 'disabled'} aria-label="Less exhaustion">−</button><span class="val num">${num(ch.exh)}</span><button type="button" data-act="exh" data-d="1" ${edit && num(ch.exh) < 6 ? '' : 'disabled'} aria-label="More exhaustion">+</button></div></div></div>
       ${featuresCard(ch, d)}
@@ -1400,7 +1408,18 @@ const Hero = (() => {
   /* ---- a page made for paper */
   // a printed page never needs to run anything, whatever its hero says
   const NO_SCRIPT = '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'; object-src \'none\'">';
-  function printHero(ch) {
+  // the letters of the page itself, where it brings them along (app/head.html); a page saved as a file has the device's own
+  const letters = () => [...document.styleSheets].flatMap((s) => {
+    try {
+      return [...s.cssRules];
+    } catch (e) {
+      return []; // from another site
+    }
+  }).filter((r) => r.type === 5).map((r) => r.cssText).join('');
+  const PRINT = 'body{font:11.5px/1.42 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",Verdana,sans-serif;color:#111;margin:0;max-width:190mm}h1{font:700 32px/1.05 Grenze,Georgia,serif;margin:0}h2{font-size:14px;border-bottom:1.5px solid #111;margin:15px 0 6px;break-after:avoid}.r{display:flex;gap:7px;flex-wrap:wrap}.b{border:1.2px solid #111;border-radius:2px;text-align:center;flex:1}table{border-collapse:collapse;width:100%}';
+  // it waits for the rules text: without it features would have no names and the spells would be missing
+  async function printHero(ch) {
+    await Promise.all(['features', 'spells', 'gear'].map((n) => Store.loadData(n).catch(() => {})));
     const d = Store.derived(ch);
     const R = D.rules;
     const F = (id) => (D.features && D.features[id]) || { n: id, d: '' };
@@ -1411,8 +1430,8 @@ const Hero = (() => {
     const feats = d.feats.filter((f) => (f.kind || 'feat') === 'feat');
     const opts = d.choices.filter((c) => c.kind === 'options').flatMap((c) => ((ch.picks || {})[c.key] || []).map((id) => c.options.find((o) => o.id === id)).filter(Boolean).map((o) => [c.label, optName(o), optText(o)]));
     const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8">${NO_SCRIPT}<title>${esc(ch.name || 'Hero')}</title><style>
-      @page{margin:14mm}body{font:11px/1.4 Georgia,serif;color:#111;margin:0;max-width:190mm}h1{font-size:24px;margin:0}h2{font-size:14px;border-bottom:1.5px solid #111;margin:14px 0 6px;break-after:avoid}h3{font-size:12px;margin:8px 0 2px;break-after:avoid}.r{display:flex;gap:6px;flex-wrap:wrap}.b{border:1.2px solid #111;border-radius:6px;padding:4px 8px;text-align:center;min-width:56px}.b b{display:block;font-size:17px}.b span{font-size:9px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #bbb;padding:2px 4px;text-align:left;vertical-align:top}.c{columns:2;column-gap:18px}.c>*{break-inside:avoid}p{margin:3px 0}.m{color:#555}</style></head><body>
-      <h1>${esc(ch.name || 'Unnamed hero')}</h1><p>Level ${esc(d.level)} ${esc(d.raceName)} ${esc(d.classes.map((c) => c.n + ' ' + c.level + (c.sub ? ' (' + c.sub + ')' : '')).join(' / '))} · ${esc(d.bgName)} · ${esc(ch.align || '')}</p>
+      ${letters()}@page{margin:14mm}${PRINT}h3{font-size:12px;margin:8px 0 2px;break-after:avoid}.b{padding:4px 6px 5px;min-width:64px}.b b{display:block;font-size:18px;line-height:1.25}.b span{font-size:10px}td,th{border-bottom:1px solid #bbb;padding:2px 4px;text-align:left;vertical-align:top}.c{columns:2;column-gap:18px}.c>*{break-inside:avoid}p{margin:3px 0}.m{color:#555}</style></head><body>
+      <h1>${esc(ch.name || 'Unnamed hero')}</h1><p style="font-size:13px;margin:4px 0 12px">${[`Level ${d.level} ${d.raceName || ''} ${d.classes.map((c) => c.n + (d.classes.length > 1 ? ' ' + c.level : '') + (c.sub ? ' (' + c.sub + ')' : '')).join(' / ')}`, d.bgName, ch.align].filter(Boolean).map(esc).join(' · ')}</p>
       <div class="r">${box('Armor class', d.ac)}${box('Hit points', hp.max)}${box('Speed', d.speed + ' ft')}${box('Initiative', fmtMod(d.init))}${box('Proficiency', fmtMod(d.pb))}${box('Passive Perception', d.passive)}${box('Hit dice', d.hitDice)}</div>
       <div class="r" style="margin-top:6px">${Core.ABILS.map((a) => box(Core.ABIL_SHORT[a] + ' ' + d.scores[a] + ' · save ' + fmtMod(d.saves[a].bonus), fmtMod(d.mods[a]))).join('')}</div>
       <h2>Skills</h2><div style="columns:3">${Object.keys(R.skills).map((k) => `<div>${d.skills[k].exp ? '◆' : d.skills[k].prof ? '●' : '○'} ${esc(R.skills[k].n)} <b>${fmtMod(d.skills[k].bonus)}</b></div>`).join('')}</div>
@@ -1435,8 +1454,9 @@ const Hero = (() => {
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
     fr.srcdoc = doc;
-    fr.onload = () => {
+    fr.onload = async () => {
       try {
+        await Promise.race([fr.contentDocument.fonts.ready, new Promise((r) => setTimeout(r, 2000))]);
         fr.contentWindow.focus();
         fr.contentWindow.print();
       } catch (e) {
@@ -1454,7 +1474,7 @@ const Hero = (() => {
     const lines = (n) => '<div class="ln"></div>'.repeat(n);
     const sk = Object.values(R.skills);
     const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8">${NO_SCRIPT}<title>Hero sheet</title><style>
-      @page{margin:12mm}body{font:11px/1.35 Georgia,serif;color:#111;margin:0;max-width:190mm}h2{font-size:13px;margin:12px 0 5px;border-bottom:1.5px solid #111;break-after:avoid}.r{display:flex;gap:7px;flex-wrap:wrap}.f i{display:block;border-bottom:1px solid #111;height:20px}.f span{font-size:9px}.b{border:1.2px solid #111;border-radius:7px;text-align:center;flex:1;padding:3px;min-width:60px}.b i{display:block;height:28px}.b span{font-size:9px}.two{display:grid;grid-template-columns:1fr 1.5fr;gap:14px}.ln{border-bottom:1px solid #aaa;height:18px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #777;height:20px;font-weight:400;text-align:left;padding:1px 4px;font-size:10px}.pg{break-before:page}</style></head><body>
+      ${letters()}@page{margin:12mm}${PRINT}h2{font-size:13px;margin:12px 0 5px}.f i{display:block;border-bottom:1px solid #111;height:20px}.f span{font-size:10px}.b{padding:3px;min-width:60px}.b i{display:block;height:28px}.b span{font-size:10px}.two{display:grid;grid-template-columns:1fr 1.5fr;gap:14px}.ln{border-bottom:1px solid #aaa;height:18px}td,th{border:1px solid #777;height:20px;font-weight:400;text-align:left;padding:1px 4px;font-size:10px}.pg{break-before:page}</style></head><body>
       <div class="r">${line('Name', '46%')}${line('Class and level', '30%')}${line('Player', '20%')}${line('Race', '30%')}${line('Background', '30%')}${line('Alignment', '20%')}${line('XP', '14%')}</div>
       <div class="r" style="margin-top:10px">${['Armor class', 'Initiative', 'Speed', 'Hit point maximum', 'Current hit points', 'Temporary', 'Hit dice', 'Proficiency', 'Inspiration'].map((x) => `<div class="b"><i></i><span>${x}</span></div>`).join('')}</div>
       <div class="r" style="margin-top:7px">${Core.ABILS.map((x) => `<div class="b"><i></i><i style="height:20px;border-top:1px dotted #777"></i><span>${Core.ABIL_NAME[x]}</span><br><span>○ save ____</span></div>`).join('')}</div>

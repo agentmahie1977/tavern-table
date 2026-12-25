@@ -182,7 +182,7 @@ const Table = (() => {
         if (a === 'pin') {
           Store.Act.ensureScene().then((scene) => {
             const [x, y] = Board.x.cellCenter(...Board.viewCenterCell());
-            A.addObj({ scene, k: 'pin', x: Math.round(x), y: Math.round(y), label: '', title: j.title || '', text: '', page: id, ly: 'fore', color: '#d9a647', hid: j.see === 'all' ? 0 : 1 });
+            A.addObj({ scene, k: 'pin', x: Math.round(x), y: Math.round(y), label: '', title: j.title || '', text: '', page: id, ly: 'fore', color: '#e0a02f', hid: j.see === 'all' ? 0 : 1 });
             Sheet.close(true);
             K.show('table');
             toast(j.see === 'all' ? 'Pinned in the middle of your view.' : 'Pinned in the middle of your view. Players see it once you reveal the pin.');
@@ -302,7 +302,7 @@ const Table = (() => {
 
   /* ============================================================ tools */
   const T = Object.assign({ tab: 'rules', q: '', kind: 'all', lvl: '', cls: '', sch: '', cr: '', n: 40, mq: '', fq: '' }, LS.get('tt.tools', {}), { q: '', n: 40 });
-  const TOOL_TABS = [['rules', 'Rules', 'book'], ['macros', 'Macros', 'sparkle'], ['cards', 'Cards', 'cards'], ['tables', 'Tables', 'd20'], ['shops', 'Shops', 'chest'], ['music', 'Music', 'music'], ['files', 'Art', 'image', 1], ['move', 'Move', 'copy', 1]];
+  const TOOL_TABS = [['rules', 'Rules', 'book'], ['macros', 'Macros', 'gear'], ['cards', 'Cards', 'cards'], ['tables', 'Tables', 'dice'], ['shops', 'Shops', 'shop'], ['music', 'Music', 'music'], ['files', 'Art', 'image', 1], ['move', 'Move', 'box', 1]];
   function setTab(t) {
     T.tab = t;
     LS.set('tt.tools', { tab: t });
@@ -422,14 +422,14 @@ const Table = (() => {
     const list = Chat.macroList();
     const off = LS.get('tt.barOff', []);
     return html`<div class="btn-row">${S.readOnly ? '' : html`<button type="button" class="btn btn-primary btn-sm" data-act="mc-new">${icon('plus')} New macro</button>`}<button type="button" class="btn btn-ghost btn-sm" data-act="mc-help">What macros can do</button></div>
-      ${list.length ? html`<div class="list">${list.map((m, i) => html`<div class="row"><span class="disc sm" style="--c:${safeColor(m.color) || '#d9a647'}">${icon('sparkle')}</span><button type="button" class="main bare" data-act="mc-edit" data-id="${m.id}"><span class="title">${m.name || 'Macro'}</span><span class="sub">${m.by !== S.me.pk ? 'From ' + Chat.nameOf(m.by) + ' · ' : m.vis === 'all' ? 'Shared · ' : ''}${cut(m.text, 90)}</span></button>
-        ${m.by === S.me.pk ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="mc-up" data-id="${m.id}" aria-label="Move ${m.name} up" ${i ? '' : 'disabled'}>↑</button>` : html`<button type="button" class="chip" data-act="mc-bar" data-id="${m.id}" aria-pressed="${m.bar && !off.includes(m.id)}">In bar</button>`}
+      ${list.length ? html`<div class="list">${list.map((m, i) => html`<div class="row"><span class="disc sm" style="--c:${safeColor(m.color) || '#e0a02f'}">${icon('gear')}</span><button type="button" class="main bare" data-act="mc-edit" data-id="${m.id}"><span class="title">${m.name || 'Macro'}</span><span class="sub">${m.by !== S.me.pk ? 'From ' + Chat.nameOf(m.by) + ' · ' : m.vis === 'all' ? 'Shared · ' : ''}${cut(m.text, 90)}</span></button>
+        ${m.by === S.me.pk ? html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="mc-up" data-id="${m.id}" aria-label="Move ${m.name} up" ${i ? '' : 'disabled'}>${icon('rise')}</button>` : html`<button type="button" class="chip" data-act="mc-bar" data-id="${m.id}" aria-pressed="${m.bar && !off.includes(m.id)}">In bar</button>`}
         <button type="button" class="btn btn-sm" data-act="mc-run" data-id="${m.id}">Run</button></div>`)}</div>`
         : html`<div class="empty"><h3>No macros yet</h3><p class="hint">A macro saves something you often roll or say, like an attack with its damage, and puts it one tap away on the map.</p></div>`}`;
   }
   function editMacro(id) {
     const m = id ? S.macros.get(id) : null;
-    const st = Object.assign({ name: '', text: '', bar: 1, tok: 0, vis: 'me', color: '#d9a647' }, m || {});
+    const st = Object.assign({ name: '', text: '', bar: 1, tok: 0, vis: 'me', color: '#e0a02f' }, m || {});
     const own = !m || m.by === S.me.pk;
     const read = () => {
       const n = $('#mcName');
@@ -443,7 +443,7 @@ const Table = (() => {
       render: () => html`<label class="field"><span>Name</span><input type="text" id="mcName" maxlength="40" value="${st.name}" placeholder="Longsword" ${own ? '' : 'readonly'}></label>
         <label class="field"><span>What it does, one command a line</span><textarea id="mcText" rows="6" maxlength="6000" placeholder="/em swings a longsword&#10;1d20+@{str_mod}+@{pb} to hit&#10;1d8+@{str_mod} slashing" ${own ? '' : 'readonly'}>${st.text}</textarea></label>
         ${own ? html`<div class="chips"><button type="button" class="chip" data-act="t" data-k="bar" aria-pressed="${!!st.bar}">Show in the macro bar</button><button type="button" class="chip" data-act="t" data-k="tok" aria-pressed="${!!st.tok}">Show on selected tokens</button><button type="button" class="chip" data-act="v" aria-pressed="${st.vis === 'all'}">Everyone can use it</button></div>
-        <div class="field"><span>Color</span><div class="swatches">${['#d9a647'].concat(Store.PALETTE).map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="c" data-c="${c}" aria-pressed="${st.color === c}" aria-label="Color ${c}"></button>`)}</div></div>` : ''}
+        <div class="field"><span>Color</span><div class="swatches">${['#e0a02f'].concat(Store.PALETTE).map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="c" data-c="${c}" aria-pressed="${st.color === c}" aria-label="Color ${c}"></button>`)}</div></div>` : ''}
         <div class="btn-row"><button type="button" class="btn" data-act="try">Try it (only you see it)</button><button type="button" class="btn btn-ghost" data-act="help">Help</button>${m && own ? html`<button type="button" class="btn btn-danger" data-act="del">${icon('trash')} Delete</button>` : ''}${m && !own ? html`<button type="button" class="btn" data-act="copy">Make my own copy</button>` : ''}${own ? html`<button type="button" class="btn btn-primary" data-act="save">${icon('check')} Save</button>` : ''}</div>`,
       act(a, b, e, draw) {
         read();
@@ -470,7 +470,7 @@ const Table = (() => {
         if (a === 'save') {
           if (!st.name.trim()) return toast('Give the macro a name first.', 'warn');
           if (!st.text.trim()) return toast('Type what the macro does first.', 'warn');
-          const doc = { name: cut(st.name.trim(), 40), text: cut(st.text, 6000), bar: st.bar ? 1 : 0, tok: st.tok ? 1 : 0, vis: st.vis === 'all' ? 'all' : 'me', color: safeColor(st.color) || '#d9a647', ord: m ? m.ord || 0 : Date.now() };
+          const doc = { name: cut(st.name.trim(), 40), text: cut(st.text, 6000), bar: st.bar ? 1 : 0, tok: st.tok ? 1 : 0, vis: st.vis === 'all' ? 'all' : 'me', color: safeColor(st.color) || '#e0a02f', ord: m ? m.ord || 0 : Date.now() };
           if (m) A.patch('macros', m.id, doc);
           else A.put('macros', null, doc);
           Sheet.close(true);
@@ -593,10 +593,10 @@ const Table = (() => {
     g.arcTo(0, 0, W, 0, r);
     g.closePath();
     g.clip();
-    g.fillStyle = c ? '#f6f0df' : '#5b2333';
+    g.fillStyle = c ? '#fdfdfb' : '#a3201a';
     g.fillRect(0, 0, W, H);
-    g.lineWidth = 8;
-    g.strokeStyle = c ? '#b99b5b' : '#d9a647';
+    g.lineWidth = c ? 5 : 22;
+    g.strokeStyle = c ? '#3a3c40' : '#fdfdfb';
     g.stroke();
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -643,11 +643,11 @@ const Table = (() => {
         });
         return out.slice(0, max);
       };
-      wrap(c.n, '700 22px Georgia, serif', 2).forEach((l) => {
+      wrap(c.n, '700 25px Grenze, Georgia, serif', 2).forEach((l) => {
         g.fillText(l, W / 2, y);
         y += 26;
       });
-      if (!c.ref) wrap(c.t, '16px Georgia, serif', 9).forEach((l) => {
+      if (!c.ref) wrap(c.t, '17px "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", Verdana, sans-serif', 9).forEach((l) => {
         g.fillText(l, W / 2, (y += 20));
       });
     }
@@ -930,7 +930,7 @@ const Table = (() => {
   const rateFor = (it, rate) => (it.worth && rate ? 100 : rate);
   function shops() {
     const list = [...S.shops.values()].filter((x) => S.dm || vis(x)).sort(byName('name'));
-    return html`${S.dm ? html`<div class="btn-row"><button type="button" class="btn btn-primary btn-sm" data-act="sh-rnd" data-v="chest">${icon('d20')} Random treasure</button><button type="button" class="btn btn-primary btn-sm" data-act="sh-rnd" data-v="shop">${icon('d20')} Random shop</button><button type="button" class="btn btn-sm" data-act="sh-new" data-v="shop">${icon('plus')} Empty shop</button><button type="button" class="btn btn-sm" data-act="sh-new" data-v="chest">${icon('chest')} Empty treasure</button></div>` : ''}
+    return html`${S.dm ? html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="sh-rnd" data-v="chest">${icon('chest')} Random treasure</button><button type="button" class="btn btn-sm" data-act="sh-rnd" data-v="shop">${icon('shop')} Random shop</button></div><div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" data-act="sh-new" data-v="chest">Empty treasure</button><button type="button" class="btn btn-ghost btn-sm" data-act="sh-new" data-v="shop">Empty shop</button></div>` : ''}
       ${list.length ? html`<div class="list">${list.map((x) => html`<div class="row"><button type="button" class="main bare" data-act="sh-open" data-id="${x.id}"><span class="title">${x.name || 'Shop'}</span><span class="sub">${x.chest ? 'Treasure' : 'Shop'} · ${plural(listOf(x.items).length, 'item')}${x.open ? '' : ' · closed'}</span></button>${S.dm ? visChip('shops', x) : ''}</div>`)}</div>`
         : html`<div class="empty"><h3>No shops yet</h3><p class="hint">${S.dm ? 'Tap Random treasure for a filled chest, or Random shop for a stocked store. Or start empty and add things yourself.' : 'When the DM opens a shop, you can buy from it here.'}</p></div>`}`;
   }
@@ -1072,7 +1072,7 @@ const Table = (() => {
         if (a === 'rm') return save(items.filter((_, k) => k !== i));
         if (a === 'open') return A.patch('shops', id, { open: x.open ? 0 : 1 });
         if (a === 'vis') return A.patch('shops', id, { vis: vis(x) ? 'dm' : 'all' });
-        if (a === 'chat') return say(x.chest ? `Treasure! Look at “${x.name}” under Tools → Shops.` : `${x.name} is open. Find it under Tools → Shops.`);
+        if (a === 'chat') return say(x.chest ? `Treasure! Look at “${x.name}” under Tools, Shops.` : `${x.name} is open. Find it under Tools, Shops.`);
         if (a === 'del') return confirmSheet(`Delete “${x.name}”?`, 'What’s still inside goes too. What heroes took stays theirs.', 'Delete', () => A.remove('shops', id));
       },
       change(t) {

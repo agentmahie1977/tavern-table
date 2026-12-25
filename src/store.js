@@ -649,8 +649,8 @@ const Store = (() => {
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-labelledby', titleId);
-    box.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;background:var(--felt,#16130f);color:var(--ink,#eee)';
-    box.innerHTML = inner;
+    box.className = 'cover';
+    box.innerHTML = '<svg class="cover-sign" aria-hidden="true"><use href="#i-sign"/></svg>' + inner;
     document.body.appendChild(box);
     return box;
   }
@@ -671,8 +671,8 @@ const Store = (() => {
       const draw = (r, busy) => {
         const setup = r && r.j.error;
         if (!box) {
-          box = cover('waiting', 'waTitle', `<div class="card" style="width:100%;max-width:400px;margin:auto"><div class="card-title"><h3 id="waTitle"></h3></div>
-            <p class="prose" id="waText" role="status" style="margin-top:0"></p>
+          box = cover('waiting', 'waTitle', `<div class="card"><div class="card-title"><h3 id="waTitle"></h3></div>
+            <p class="prose" id="waText" role="status"></p>
             <div class="btn-row end"><button type="button" class="btn btn-ghost" data-w="solo">Play alone on this device</button><button type="button" class="btn btn-primary" data-w="again"></button></div></div>`);
           box.addEventListener('click', (e) => {
             const b = e.target.closest('[data-w]');
@@ -709,10 +709,10 @@ const Store = (() => {
       const inv = inviteInUrl();
       let mode = hello.fresh || inv ? 'create' : 'signin';
       let busy = false;
-      const box = cover('signin', 'siTitle', `<form class="card" id="siForm" style="width:100%;max-width:380px;margin:auto" novalidate>
+      const box = cover('signin', 'siTitle', `<form class="card" id="siForm" novalidate>
         <div class="card-title"><h3 id="siTitle">Tavern Table</h3></div>
-        <div class="seg full" style="margin-bottom:12px"><button type="button" data-m="signin">Sign in</button><button type="button" data-m="create">Create account</button></div>
-        <p class="hint" id="siHint" style="margin-top:0"></p>
+        <div class="seg full"><button type="button" data-m="signin">Sign in</button><button type="button" data-m="create">Create account</button></div>
+        <p class="hint" id="siHint"></p>
         <label class="field"><span>Name</span><input type="text" id="siName" maxlength="40" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
         <label class="field"><span>Password</span><input type="password" id="siPass" autocomplete="current-password" required></label>
         <label class="field" id="siPass2Row"><span>Password again</span><input type="password" id="siPass2" autocomplete="new-password"></label>

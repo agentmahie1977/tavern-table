@@ -25,15 +25,20 @@ const Tokens = (() => {
   // a monster under another name: its picture would give it away, so it is only offered to the DM
   const hint = (t, info) => (!t.ref && info.mon && Pics.on() && !Store.monImg(t.mon) && Pics.forName(info.mon.n) !== Pics.forName(t.name) ? Pics.forName(info.mon.n) : null);
 
+  // the signs to choose from, and any older ones (emoji) this token still has
+  const markers = (t) => {
+    const l = Pics.marks().concat(Layers.MARK_COL, ['!', '?']);
+    return l.concat(listOf(t.marks).map((m) => String((m && m[0]) || '')).filter((m) => m && !l.includes(m)));
+  };
+
   function sheet(t0) {
     const id = t0.id;
-    const st = { mark: '🎯' };
     const cur = () => S.tokens.get(id);
     const set = (p) => A.patchToken(id, p);
     Sheet.open({
       title: 'Token options',
       wide: true,
-      live: ['tokens', 'art', 'maps', 'files', 'dmdocs'],
+      live: ['tokens', 'art', 'maps', 'files', 'dmdocs', 'pics'],
       render() {
         const t = cur();
         if (!t) return html`<p class="hint">This token is gone.</p>`;
@@ -54,7 +59,7 @@ const Tokens = (() => {
             <div class="field"><span>Size</span><div class="seg wrap">${SIZES.map(([s, l]) => html`<button type="button" data-act="size" data-s="${s}" aria-pressed="${num(t.size, 1) === s}">${l}</button>`)}</div></div>
             <div class="grid2"><label class="field"><span>Turned (degrees)</span><input type="range" id="tkRot" min="0" max="345" step="15" value="${num(t.rot) % 360}"></label>${n('elev', 'Height above ground (ft)', t.elev || '', 'step="5" min="-9999" max="9999"')}</div>
             <div class="chips">${chip('flip', t.flip, 'Mirrored')}${S.dm ? chip('top', t.top, 'Always on top') : ''}${S.dm ? chip('lock', t.lock, 'Locked in place') : ''}${t.ref || sides.length ? chip('bare', t.bare, 'No round frame') : ''}</div>
-            ${pc ? '' : html`<div class="field"><span>Color</span><div class="swatches">${['#e2654f', '#c9b48a', ...Store.PALETTE].map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="color" data-c="${c}" aria-pressed="${t.color === c}" aria-label="Color ${c}"></button>`)}</div></div>`}
+            ${pc ? '' : html`<div class="field"><span>Color</span><div class="swatches">${['#d9483a', '#c9b48a', ...Store.PALETTE].map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="color" data-c="${c}" aria-pressed="${t.color === c}" aria-label="Color ${c}"></button>`)}</div></div>`}
             <div class="field"><span>Tint over the picture</span><div class="swatches"><button type="button" class="chip" data-act="tint" data-c="" aria-pressed="${!t.tint}">None</button>${['#ff3b30', '#34c759', '#3b82f6', '#a855f7', '#111111', '#ffffff'].map((c) => html`<button type="button" class="swatch" style="--c:${c}" data-act="tint" data-c="${c}" aria-pressed="${t.tint === c}" aria-label="Tint ${c}"></button>`)}</div></div>
             <div class="field"><span>Picture of this token</span><div class="btn-row">${t.ref ? html`<span class="mini-pic">${Table.picImg(t.ref)}</span>` : ''}${S.dm ? html`<button type="button" class="btn btn-sm" data-act="pic">${icon('image')} ${t.ref ? 'Change' : 'Choose'}</button>${t.ref ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="pic-x">Remove</button>` : ''}${hint(t, info) ? html`<button type="button" class="btn btn-sm" data-act="pic-as">Show it as ${info.mon.n}</button>` : ''}${!t.ref && (t.letters || Pics.auto(t.name)) ? chip('letters', t.letters, 'Letters, no picture') : ''}` : html`<span class="small muted">The DM sets token pictures.</span>`}</div></div>
             ${S.dm ? html`<div class="field"><span>Several faces (a disguise, a shapechanger, a door open and shut)</span><div class="btn-row">${sides.map((s, i) => html`<button type="button" class="mini-pic ${num(t.side) === i ? 'on' : ''}" data-act="side" data-i="${i}" aria-label="Face ${i + 1}">${Table.picImg(s)}</button>`)}<button type="button" class="btn btn-sm" data-act="side-add">${icon('plus')} Add a face</button>${sides.length > 1 ? html`<button type="button" class="btn btn-sm" data-act="side-rnd">Random</button>` : ''}${sides.length ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="side-x">Remove this face</button>` : ''}</div></div>` : ''}
@@ -64,14 +69,15 @@ const Tokens = (() => {
             ${pc ? '' : html`<div class="grid2">${n('max', 'Max HP', t.max || '', 'min="0" max="99999"')}${n('ac', 'AC', t.ac || '', 'min="0" max="40"')}</div>`}
             ${bars.map((b, i) => html`<div class="bar-row"><input type="text" data-b="${i}.n" id="tb${i}n" maxlength="20" value="${b.n || ''}" placeholder="Name" aria-label="Bar name"><input type="number" data-b="${i}.v" id="tb${i}v" value="${b.v}" aria-label="Now"><span>/</span><input type="number" data-b="${i}.m" id="tb${i}m" value="${b.m}" aria-label="Most"><input type="color" data-b="${i}.c" id="tb${i}c" value="${/^#[0-9a-f]{6}$/i.test(b.c) ? b.c : BAR_COL[i]}" aria-label="Color"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="bar-see" data-i="${i}" title="${b.see ? 'Everyone sees this bar' : 'Only its owner and the DM see it'}" aria-label="${b.see ? 'Everyone sees it' : 'Hidden from others'}">${icon(b.see ? 'eye' : 'eye-off')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="bar-x" data-i="${i}" aria-label="Remove this bar">${icon('x')}</button></div>`)}
             ${bars.length < 3 ? html`<button type="button" class="btn btn-sm" data-act="bar-add">${icon('plus')} Add a bar</button><p class="hint">Hit points already have their own bar. Use these for shields, poison build-up, loyalty…</p>` : ''}
-            <div class="field"><span>Markers (tap to add, tap again to count up)</span><div class="stk-row">${Layers.glyphs(Layers.MARKS).map((m) => {
+            <div class="field"><span>Markers (tap to add, tap again to count up)</span><div class="stk-row">${markers(t).map((m) => {
               const has = listOf(t.marks).find((x) => x && x[0] === m);
-              return html`<button type="button" class="stk ${has ? 'on' : ''}" data-act="mark" data-m="${m}" aria-pressed="${!!has}">${m}${has && has[1] ? html`<b>${has[1]}</b>` : ''}</button>`;
+              const nm = Pics.markName(m);
+              return html`<button type="button" class="stk ${has ? 'on' : ''}" data-act="mark" data-m="${m}" aria-pressed="${!!has}" ${nm ? raw(`title="${nm}" aria-label="${nm}"`) : ''}>${nm ? raw(Pics.svg('pic:k-' + m).replace(' fill="#fff"', '')) : m[0] === '#' ? html`<i class="mk-col" style="background:${m}"></i>` : m}${has && has[1] ? html`<b>${has[1]}</b>` : ''}</button>`;
             })}</div>${listOf(t.marks).length ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="mark-x">Clear markers</button>` : ''}</div>
             <label class="field"><span>Words shown when someone points at it</span><input type="text" id="tkTip" maxlength="200" value="${t.tip || ''}"></label>
           </div></details>
           <details class="fold" data-fold="tk-aura"><summary>Auras${auras.length ? html` <span class="small muted">${auras.length}</span>` : ''}</summary><div class="fold-in">
-            ${auras.map((a, i) => html`<div class="bar-row"><input type="number" data-a="${i}.r" id="ta${i}r" min="0" max="500" step="5" value="${a.r}" aria-label="Reach in feet"><span>ft</span><input type="color" data-a="${i}.c" id="ta${i}c" value="${/^#[0-9a-f]{6}$/i.test(a.c) ? a.c : '#d9a647'}" aria-label="Color"><select data-a="${i}.sh" id="ta${i}s" aria-label="Shape"><option value="">Circle</option><option value="sq" ${a.sh === 'sq' ? 'selected' : ''}>Square</option><option value="hex" ${a.sh === 'hex' ? 'selected' : ''}>Hexagon</option></select><button type="button" class="chip" data-act="aura-line" data-i="${i}" aria-pressed="${!!a.line}">Outline</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="aura-see" data-i="${i}" aria-label="${a.see === 0 ? 'Hidden from others' : 'Everyone sees it'}">${icon(a.see === 0 ? 'eye-off' : 'eye')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="aura-x" data-i="${i}" aria-label="Remove this aura">${icon('x')}</button></div>`)}
+            ${auras.map((a, i) => html`<div class="bar-row"><input type="number" data-a="${i}.r" id="ta${i}r" min="0" max="500" step="5" value="${a.r}" aria-label="Reach in feet"><span>ft</span><input type="color" data-a="${i}.c" id="ta${i}c" value="${/^#[0-9a-f]{6}$/i.test(a.c) ? a.c : '#e0a02f'}" aria-label="Color"><select data-a="${i}.sh" id="ta${i}s" aria-label="Shape"><option value="">Circle</option><option value="sq" ${a.sh === 'sq' ? 'selected' : ''}>Square</option><option value="hex" ${a.sh === 'hex' ? 'selected' : ''}>Hexagon</option></select><button type="button" class="chip" data-act="aura-line" data-i="${i}" aria-pressed="${!!a.line}">Outline</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="aura-see" data-i="${i}" aria-label="${a.see === 0 ? 'Hidden from others' : 'Everyone sees it'}">${icon(a.see === 0 ? 'eye-off' : 'eye')}</button><button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="aura-x" data-i="${i}" aria-label="Remove this aura">${icon('x')}</button></div>`)}
             ${auras.length < 2 ? html`<button type="button" class="btn btn-sm" data-act="aura-add">${icon('plus')} Add an aura</button>` : ''}</div></details>
           <details class="fold" data-fold="tk-sight"><summary>Light and sight</summary><div class="fold-in">
             <div class="field"><span>Carries a light</span><div class="chips"><button type="button" class="chip" data-act="lamp" data-i="" aria-pressed="${!num(L.b) && !num(L.d)}">None</button>${Layers.LAMPS.map((l, i) => html`<button type="button" class="chip" data-act="lamp" data-i="${i}" aria-pressed="${L.b === l[1] && L.d === l[2] && L.color === l[3]}">${l[0]}</button>`)}</div></div>
@@ -140,7 +146,7 @@ const Tokens = (() => {
             return set({ marks: l.slice(0, 12) });
           }
           case 'mark-x': return set({ marks: [] });
-          case 'aura-add': return set({ aura: arr('aura').concat([{ r: 10, c: listOf(t.aura).length ? '#93bbff' : '#d9a647' }]) });
+          case 'aura-add': return set({ aura: arr('aura').concat([{ r: 10, c: listOf(t.aura).length ? '#93bbff' : '#e0a02f' }]) });
           case 'aura-x': return set({ aura: arr('aura').filter((_, k) => k !== i) });
           case 'aura-line': case 'aura-see': {
             const l = arr('aura');

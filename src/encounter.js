@@ -160,7 +160,7 @@ const Encounters = (() => {
   }
 
   /* -------------------------------------------------------- the pages */
-  const face = (m, cls) => disc(m ? m.n : '?', '#e2654f', m && Store.monPic(m), 'monster ' + (cls || 'sm'));
+  const face = (m, cls) => disc(m ? m.n : '?', '#d9483a', m && Store.monPic(m), 'monster ' + (cls || 'sm'));
   const faces = (grp) => html`<span class="enc-faces">${grp.slice(0, 5).map((g) => face(g.m))}${grp.length > 5 ? html`<small>+${grp.length - 5}</small>` : ''}</span>`;
   const stepper = (i, n, name) => html`<div class="stepper"><button type="button" data-act="cnt" data-i="${i}" data-d="-1" aria-label="${n > 1 ? 'One fewer' : 'Take it out'}: ${name}">−</button><span class="val num">${n}</span><button type="button" data-act="cnt" data-i="${i}" data-d="1" aria-label="One more: ${name}">+</button></div>`;
   const partyRow = (p) => html`<p class="hint enc-party">${partyLine(p)} <button type="button" class="linkish" data-act="party">Change</button></p>`;
@@ -226,7 +226,7 @@ const Encounters = (() => {
     const ev = rate(p, grp);
     const [word, means] = say(p, ev);
     const n = many(grp);
-    return html`<div class="enc-head">${S.encs.size > 0 || dirty() ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="list">${icon('back')} All encounters</button>` : html`<h2>New encounter</h2>`}<button type="button" class="btn btn-sm" data-act="fill">${icon('sparkle')} Fill it for me</button></div>
+    return html`<div class="enc-head">${S.encs.size > 0 || dirty() ? html`<button type="button" class="btn btn-ghost btn-sm" data-act="list">${icon('back')} All encounters</button>` : html`<h2>New encounter</h2>`}<button type="button" class="btn btn-sm" data-act="fill">${icon('dice')} Fill it for me</button></div>
       <div class="enc-cols" data-part="${part}">
         <div class="enc-side">
           <input type="text" id="encName" class="enc-name" value="${E.name}" maxlength="50" placeholder="Name this fight" aria-label="Name of this fight" autocomplete="off">
@@ -364,7 +364,7 @@ const Encounters = (() => {
             <label class="field"><span>How many?</span><select id="fillShape">${SHAPES.map(([k, n]) => html`<option value="${k}" ${E.shape === k ? 'selected' : ''}>${n}</option>`)}</select></label></div>
           ${grp ? html`<div class="card"><div class="enc-now"><b class="diff-label diff-${ev.label}">${SAY[ev.label][0]}</b><span>${SAY[ev.label][1]}</span></div><div class="list">${grp.map((g) => html`<div class="row enc-mon">${face(g.m)}<span class="main"><span class="title">${g.n}× ${g.m.n}</span><span class="sub">CR ${Core.crLabel(g.m.cr)} · AC ${g.m.ac} · ${g.m.hp} HP</span></span></div>`)}</div></div>`
             : html`<div class="empty"><h3>Nothing fits</h3><p class="hint">No fight like that is right for this party. Try another kind, or another number.</p></div>`}
-          <div class="btn-row end"><button type="button" class="btn" data-act="again">${icon('sparkle')} Another one</button>${grp ? html`<button type="button" class="btn btn-primary" data-act="use">${icon('check')} Use this</button>` : ''}</div>
+          <div class="btn-row end"><button type="button" class="btn" data-act="again">${icon('dice')} Another one</button>${grp ? html`<button type="button" class="btn btn-primary" data-act="use">${icon('check')} Use this</button>` : ''}</div>
           ${grp && E.mons.length ? html`<p class="hint">It takes the place of the monsters you have now.</p>` : ''}`;
       },
       act(a, b, e, draw) {

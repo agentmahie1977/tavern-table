@@ -371,7 +371,7 @@ const Dice3D = (() => {
   const STAY = 1500;
   const FADE = 400;
   function hex(c) {
-    const m = /^#([0-9a-f]{6})$/i.exec(UI.kit.safeColor(c) || '#d9a647') || [0, 'd9a647'];
+    const m = /^#([0-9a-f]{6})$/i.exec(UI.kit.safeColor(c) || '#e0a02f') || [0, 'd9a647'];
     return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
   }
   function frame(now) {

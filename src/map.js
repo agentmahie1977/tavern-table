@@ -147,7 +147,7 @@ const Board = (() => {
       <div class="toolbox" data-hud hidden></div>
       <div class="board-msg" data-hud hidden></div>
       <div class="zoom-tag num" data-hud></div>
-      <button class="fab-dice" data-hud data-act="dice" aria-label="Roll dice">${icon('d20')}</button>
+      <button class="fab-dice" data-hud data-act="dice" aria-label="Roll dice" title="Roll dice"><svg viewBox="0 0 62 68" aria-hidden="true"><path d="M31 1 59.6 17.5v33L31 67 2.4 50.5v-33z" fill="#17181a"/><path d="M31 4v13L5 19z" fill="#dd5448"/><path d="M31 4v13l26 2z" fill="#cb3b30"/><path d="m5 19 26-2-15.5 27z" fill="#c4352a"/><path d="m57 19-26-2 15.5 27z" fill="#a8261d"/><path d="m5 19 10.5 25L5 49z" fill="#ab281f"/><path d="M57 19 46.5 44 57 49z" fill="#8a1a13"/><path d="m5 49 10.5-5L31 64z" fill="#8a1a13"/><path d="m57 49-10.5-5L31 64z" fill="#6d120d"/><path d="M15.5 44h31L31 64z" fill="#9b2018"/><path d="m31 17 15.5 27h-31z" fill="#d9433a"/><text x="31" y="40" text-anchor="middle" font-size="15.5" font-weight="800" fill="#fff" style="font-family:var(--font-ui);letter-spacing:-.04em">20</text></svg></button>
       <div class="board-bottom" data-hud></div>`;
     world = root.querySelector('.world');
     blank = root.querySelector('.blankmap');
@@ -691,7 +691,7 @@ const Board = (() => {
       const hp = ch ? Store.heroHp(ch) : { hp: null, max: null };
       const d = ch ? Store.derived(ch) : null;
       return {
-        name: ch ? ch.name || 'Hero' : 'Missing hero', color: safeColor(ch && ch.color) || '#8fb0a5', img: safeImg(ch && ch.portrait),
+        name: ch ? ch.name || 'Hero' : 'Missing hero', color: safeColor(ch && ch.color) || '#a3a6a9', img: safeImg(ch && ch.portrait),
         hp: hp.hp, max: hp.max, tmp: hp.tmp, ac: d ? d.ac : null, conds: (ch && ch.conds) || [], showHp: t.hpSee !== 'dm' || S.dm || ownsToken(t), ch, d,
       };
     }
@@ -701,7 +701,7 @@ const Board = (() => {
     const name = t.name || (mon && mon.n) || 'Token';
     const face = hook('face', t);
     return {
-      secret, name: secret ? 'Unknown creature' : name, color: safeColor(t.color) || (t.kind === 'monster' ? '#e2654f' : '#c9b48a'), img: secret && !t.pic ? null : safeImg(t.pic) || (face && safeImg(face.mapId)) || safeImg(Store.monImg(t.mon)) || (t.letters ? null : safeImg(Pics.auto(name))),
+      secret, name: secret ? 'Unknown creature' : name, color: safeColor(t.color) || (t.kind === 'monster' ? '#d9483a' : '#c9b48a'), img: secret && !t.pic ? null : safeImg(t.pic) || (face && safeImg(face.mapId)) || safeImg(Store.monImg(t.mon)) || (t.letters ? null : safeImg(Pics.auto(name))),
       hp: t.hp, max: t.max, ac: t.ac, conds: t.conds || [], showHp: dmEye() || ownsToken(t) || (t.hpSee ? t.hpSee === 'all' : t.kind !== 'monster'), mon,
     };
   }
@@ -953,7 +953,7 @@ const Board = (() => {
     // shared docs and other people's presence: numbers only, since they go into markup
     const t = Object.assign({}, t0, { x: num(t0.x, 0), y: num(t0.y, 0), size: Core.clamp(num(t0.size, 5), 0, 2000), width: num(t0.width, 5), angle: num(t0.angle, 0) });
     const s = grid.size;
-    const col = safeColor(t.color) || '#d9a647';
+    const col = safeColor(t.color) || '#e0a02f';
     const cells = Geo.templateCells(t, geo);
     let cd = '';
     if (geo.type !== 'sq') cells.forEach(([c, r]) => (cd += 'M' + geo.poly(c, r).map((p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L') + 'z'));
@@ -971,11 +971,11 @@ const Board = (() => {
     out += `<path d="${cd}" fill="${col}" fill-opacity="${opts.preview ? 0.26 : 0.32}"/>`;
     out += `<g fill="${col}" fill-opacity="0.12" stroke="${col}" stroke-width="${Math.max(1.5, 2.2 / V.z)}"${dash}>${shape}</g>`;
     if (opts.label !== false) {
-      out += `<text x="${lx}" y="${ly}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff" stroke="#0a1512" stroke-width="${fs * 0.22}" paint-order="stroke">${esc(tplLabel(t))}</text>`;
+      out += `<text x="${lx}" y="${ly}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff" stroke="#17181a" stroke-width="${fs * 0.22}" paint-order="stroke">${esc(tplLabel(t))}</text>`;
     }
     if (opts.handle) {
       const [hx, hy] = t.shape === 'cube' ? [t.x + L / 2, t.y + L / 2] : [t.x, t.y];
-      out += `<circle data-tpl="${esc(opts.handle)}" cx="${hx}" cy="${hy}" r="${s * 0.3}" fill="${col}" fill-opacity="0.9" stroke="#0a1512" stroke-width="${s * 0.06}"/>`;
+      out += `<circle data-tpl="${esc(opts.handle)}" cx="${hx}" cy="${hy}" r="${s * 0.3}" fill="${col}" fill-opacity="0.9" stroke="#17181a" stroke-width="${s * 0.06}"/>`;
     }
     if (opts.origin) out += `<circle cx="${t.x}" cy="${t.y}" r="${s * 0.16}" fill="#fff" stroke="${col}" stroke-width="${s * 0.06}"/>`;
     return out + '</g>';
@@ -1142,7 +1142,7 @@ const Board = (() => {
     const sz = grid.size * 1.1;
     el.style.width = el.style.height = sz + 'px';
     el.style.margin = `${-sz / 2}px 0 0 ${-sz / 2}px`;
-    el.style.setProperty('--c', safeColor(p.col) || '#f3cf78');
+    el.style.setProperty('--c', safeColor(p.col) || '#ffd23e');
     fxLayer.appendChild(el);
     setTimeout(() => el.remove(), 3200);
     if (!p.mine || p.pull) {
@@ -1593,13 +1593,14 @@ const Board = (() => {
   }
   let shownRail = '';
   let shownInit = '';
+  let shownTurn = '';
   let shownMsg = '';
   function renderHud() {
     if (!rail) return;
     const r = (t, ic, label) => `<button type="button" data-act="tool" data-tool="${t}" aria-pressed="${tool === t}" aria-label="${label}" title="${label}">${icon(ic)}</button>`;
     const railHtml = r('select', 'move', 'Move and select') + r('measure', 'ruler', 'Measure distance') +
       `<button type="button" data-act="tool" data-tool="template" aria-pressed="${!!aim}" aria-label="Spell area" title="Spell area">${icon('area')}</button>` +
-      r('ping', 'ping', 'Ping a spot') + (S.dm ? `<button type="button" data-act="fog-toggle" aria-pressed="${fogOn()}" aria-label="Fog of war ${fogOn() ? 'on' : 'off'}" title="Fog of war: ${fogOn() ? 'on' : 'off'}">${icon('eye-off')}</button>` : '') +
+      r('ping', 'ping', 'Ping a spot') + (S.dm ? `<button type="button" data-act="fog-toggle" aria-pressed="${fogOn()}" aria-label="Fog of war ${fogOn() ? 'on' : 'off'}" title="Fog of war: ${fogOn() ? 'on' : 'off'}">${icon('fog')}</button>` : '') +
       `<button type="button" data-act="toolbox" aria-pressed="${!!hook('toolboxOpen')}" aria-label="Map tools" title="Map tools: draw, pictures, walls, lights, fog, effects">${icon('brush')}</button>` + '<div class="rsep"></div>' +
       `<button type="button" data-act="fit" aria-label="Fit map to screen" title="Fit map to screen">${icon('fit')}</button>` +
       (S.dm ? `<button type="button" data-act="scenes" aria-label="Scenes and maps" title="Scenes and maps">${icon('map')}</button>` : '');
@@ -1628,13 +1629,22 @@ const Board = (() => {
     for (const e of list) {
       const tokId = e.tok || (e.char ? ([...S.tokens.values()].find((t) => t.char === e.char && t.scene === sceneId) || {}).id : null);
       const v = UIx.initVisual(e);
-      html += `<button type="button" class="init-chip${S.game.turn === e.id ? ' now' : ''}" data-act="init-focus" data-tok="${esc(tokId || '')}">
-        <span class="disc sm${v.monster ? ' monster' : ''}" style="--c:${v.color}">${esc(initials(v.name))}</span><span>${esc(v.name)}</span><b>${esc(e.val)}</b></button>`;
+      const img = safeImg(v.img);
+      html += `<button type="button" class="init-chip" data-act="init-focus" data-e="${esc(e.id)}" data-tok="${esc(tokId || '')}">
+        <span class="disc sm${v.monster ? ' monster' : ''}" style="--c:${v.color}">${img ? `<img alt="" src="${esc(img)}">` : esc(initials(v.name))}</span><span>${esc(v.name)}</span><b>${esc(e.val)}</b></button>`;
     }
-    if (html === shownInit) return;
+    const turn = S.game.turn || '';
+    if (html === shownInit && turn === shownTurn) return;
+    if (html !== shownInit) initStrip.innerHTML = html;
     shownInit = html;
-    initStrip.innerHTML = html;
-    const now = initStrip.querySelector('.now');
+    shownTurn = turn;
+    // whose turn it is, is only a mark: the pictures stay as they are
+    let now = null;
+    initStrip.querySelectorAll('.init-chip').forEach((b) => {
+      const on = b.dataset.e === turn;
+      b.classList.toggle('now', on);
+      if (on) now = b;
+    });
     if (now) {
       later.set('strip', () => now.isConnected && initStrip.scrollTo({ left: now.offsetLeft - (initStrip.clientWidth - now.offsetWidth) / 2 }));
       if (!settling) need('measure');
@@ -1681,7 +1691,7 @@ const Board = (() => {
     }
     const pending = Store.relayPending();
     if (S.relay && (pending || !S.executorPresent)) {
-      setBottom(`<div class="aimbar" style="border-color:var(--line-2)"><div class="main small">${S.executorPresent ? 'Sending your moves through the DM’s table…' : 'Your moves will appear once someone with edit access opens the table.'}</div></div>`);
+      setBottom(`<div class="aimbar"><div class="main small">${S.executorPresent ? 'Sending your moves through the DM’s table…' : 'Your moves will appear once someone with edit access opens the table.'}</div></div>`);
       return;
     }
     setBottom('');
@@ -1691,14 +1701,14 @@ const Board = (() => {
     let html = '';
     const m = scene && scene.mapId ? S.maps.get(scene.mapId) : null;
     if (scene && scene.mapId && m && m.status === 'loading') {
-      html = `<h3>Unrolling the map</h3><div class="progress"><i style="width:${Math.round((m.progress || 0) * 100)}%"></i></div><p class="hint">Large maps take a moment the first time.</p>`;
+      html = `<h3>Loading the map</h3><div class="progress"><i style="width:${Math.round((m.progress || 0) * 100)}%"></i></div><p class="hint">Large maps take a while the first time.</p>`;
     } else if (scene && scene.mapId && m && m.status === 'error') {
       html = `<h3>This map didn’t load</h3><p class="hint">Part of the image is missing or the connection dropped.</p><div class="btn-row"><button class="btn btn-primary" data-act="map-retry">Try again</button></div>`;
     } else if (scene && scene.virtual && !dismissedMsg && S.loaded !== false && tool === 'select' && !sceneTokens().length) {
       if (S.dm) {
-        html = `<h3>Set up the table</h3><p class="hint">Upload a battle map, or start on this blank grid. You can calibrate the grid to match your map’s squares.</p>
+        html = `<h3>Set up the table</h3><p class="hint">Upload a battle map, or start on this blank grid. You can line the grid up with your map’s squares.</p>
           <div class="btn-row"><button class="btn btn-primary" data-act="scene-upload">${icon('upload')} Upload a map</button>
-          <button class="btn" data-act="scene-sample">${icon('sparkle')} Sample dungeon</button>
+          <button class="btn" data-act="scene-sample">${icon('dice')} Sample dungeon</button>
           <button class="btn btn-ghost" data-act="msg-dismiss">Use blank grid</button></div>`;
       } else {
         html = `<h3>Waiting for a map</h3><p class="hint">The DM hasn’t added one yet. You can still make your hero and put a token on this grid.</p>

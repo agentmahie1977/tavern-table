@@ -119,11 +119,24 @@ Object.keys(IC).forEach((k) => {
   const [n, label, g, c] = IC[k];
   out.ic[k] = [label, g, C[c], body(n)];
 });
+// Small white signs for the corner of a token: one per condition, and the markers people put on tokens themselves (the 1)
+const MK = {
+  blinded: ['sight-disabled', 'Blinded'], charmed: ['charm', 'Charmed'], deafened: ['hearing-disabled', 'Deafened'], exhaustion: ['tired-eye', 'Exhaustion'], frightened: ['terror', 'Frightened'], grappled: ['grab', 'Grappled'],
+  incapacitated: ['knocked-out-stars', 'Incapacitated'], invisible: ['invisible', 'Invisible'], paralyzed: ['power-lightning', 'Paralyzed'], petrified: ['stone-block', 'Petrified'], poisoned: ['poison-bottle', 'Poisoned'], prone: ['falling', 'Prone'],
+  restrained: ['manacles', 'Restrained'], stunned: ['stoned-skull', 'Stunned'], unconscious: ['sleepy', 'Unconscious'], conc: ['concentration-orb', 'Concentrating'],
+  target: ['crosshair', 'Target', 1], fire: ['flame', 'Fire', 1], cold: ['snowflake-2', 'Cold', 1], bolt: ['power-lightning', 'Lightning', 1], skull: ['skull-crossed-bones', 'Skull', 1], blood: ['bleeding-wound', 'Bleeding', 1], sleep: ['sleepy', 'Asleep', 1],
+  dizzy: ['knocked-out-stars', 'Dizzy', 1], eye: ['eye-target', 'Eye', 1], shield: ['checked-shield', 'Shield', 1], shield2: ['broken-shield', 'Broken shield', 1], swords: ['crossed-swords', 'Swords', 1], bow: ['high-shot', 'Bow', 1],
+  heart: ['heart-plus', 'Heart', 1], heart2: ['broken-heart', 'Broken heart', 1], star: ['round-star', 'Star', 1], crown: ['queen-crown', 'Crown', 1], flag: ['flying-flag', 'Flag', 1], lock: ['padlock', 'Lock', 1], holy: ['holy-symbol', 'Holy sign', 1],
+  potion: ['round-bottom-flask', 'Potion', 1], notes: ['musical-notes', 'Song', 1], talk: ['talk', 'Talking', 1], links: ['linked-rings', 'Bound together', 1], wing: ['wingfoot', 'Fast', 1], ice: ['frozen-block', 'Ice', 1], web: ['spider-web', 'Web', 1],
+  leaves: ['three-leaves', 'Leaves', 1], water: ['water-drop', 'Water', 1], sun: ['sun', 'Sun', 1], moon: ['moon', 'Moon', 1], feather: ['feather', 'Feather', 1], paw: ['paw', 'Paw', 1],
+};
+out.mk = {};
+Object.keys(MK).forEach((k) => (out.mk[k] = [MK[k][1], body(MK[k][0])].concat(MK[k][2] ? [1] : [])));
 const { groups, art } = require('./map_art.js');
 const save = (name, o) => {
   const text = JSON.stringify(o);
   fs.writeFileSync(path.join(__dirname, '..', 'data', name + '.json'), text);
   return `${Math.round(text.length / 1024)} KB (packed ${Math.round(require('zlib').gzipSync(text).length / 1024)} KB)`;
 };
-console.log(`${Object.keys(out.ic).length} creatures: ${save('pictures', out)}`);
+console.log(`${Object.keys(out.ic).length} creatures and ${Object.keys(MK).length} signs: ${save('pictures', out)}`);
 console.log(`${Object.keys(art).length} things for the map: ${save('scenery', { v: 1, g: groups, art })}`);

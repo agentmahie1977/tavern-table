@@ -166,6 +166,34 @@ const expect = (cond, msg) => {
 
   /* --------------------------------------------------------------- phone */
   const q = await open({ viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
+  await step('a hero is printed with everything in its own words, also right after opening the page', async () => {
+    const r = await browser.newContext().then((c) => c.newPage());
+    r.on('pageerror', (e) => errs.push('print: ' + e.message));
+    let late = 0; // the rules text comes last, like on a slow connection
+    await r.route(/data\/(features|spells)\.json/, async (x) => { await new Promise((k) => setTimeout(k, 900)); late++; await x.continue(); });
+    await r.goto(p.url());
+    await until(r, () => typeof Store !== 'undefined' && Store.S.loaded && !!Store.Data.rules);
+    const text = await r.evaluate(async () => {
+      const add = Node.prototype.appendChild;
+      const page = new Promise((done) => {
+        Node.prototype.appendChild = function (n) {
+          if (n.tagName === 'IFRAME' && n.srcdoc) done(n.srcdoc);
+          return add.call(this, n);
+        };
+      });
+      const id = Store.Act.saveChar(null, { name: 'Vell', race: 'elf', subrace: 'high-elf', cls: 'wizard', level: 3, base: { str: 8, dex: 14, con: 14, int: 15, wis: 12, cha: 10 }, spells: ['fireball'], owner: Store.S.me.pk });
+      while (!Store.S.chars.has(id)) await new Promise((k) => setTimeout(k, 20));
+      Hero.printHero(Store.S.chars.get(id));
+      const d = new DOMParser().parseFromString(await page, 'text/html');
+      Node.prototype.appendChild = add;
+      d.querySelectorAll('style').forEach((x) => x.remove());
+      return d.body.textContent;
+    });
+    expect(/Arcane Recovery/.test(text) && /Fireball/.test(text), 'names or spells are missing: ' + text.slice(0, 300));
+    expect(!/arcane-recovery|undefined|null|NaN|· *·/.test(text), 'something raw is on the page');
+    expect(late, 'the rules text was there before, so this proves nothing');
+    await r.context().close();
+  });
   await step('phone: a tap puts a thing down', async () => {
     await q.evaluate(() => UI.show('table'));
     await q.tap('[data-act=toolbox]');
