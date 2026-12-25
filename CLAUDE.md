@@ -23,8 +23,11 @@ ratings, initiative tracking, and a shared dice log.
   - `fx.js` (`Fx`) — magic effects as particles; they travel with presence. People's own effects live in `LS tt.fxOwn`.
   - `ui.js` — the shell and the shared kit (`UI.kit`): encounter, combat, homebrew, people/settings, stat blocks.
   - `hero.js` (`Hero`) — hero list, sheet, spells, inventory, printing. `builder.js` (`Builder`) — the step-by-step builder and level-up.
-  - `sound.js` (`Sound`, `Dice3D`), `chat.js` (`Chat`), `table.js` (`Table`: journal, macros, cards, roll tables, shops, music,
-    rules search, art, move), `scenes.js` (`Scenes`), `token.js` (`Tokens`: everything one token can be).
+  - `sound.js` (`Sound`: blips, the app's own ambience, this device's volumes; `Dice3D`), `chat.js` (`Chat`), `table.js` (`Table`: journal,
+    macros, cards, roll tables, shops, rules search, art, move), `scenes.js` (`Scenes`), `token.js` (`Tokens`: everything one token can be).
+  - `tunes.js` (`Tunes`) — what a music link is and how it plays, where a track is now, what comes next, searches, licences. No DOM, no network.
+  - `jukebox.js` (`Jukebox`) — plays on this device what `music/*` says is on: files, the small window `#tune` for YouTube and SoundCloud, the
+    app's own sounds; volume, fades, the first tap, one window per browser. `music.js` (`Music`) — the Music tab, "Add music", playlists, uploads.
   - `loot.js` (`Loot`) — random treasure and shop stock. No DOM; own tables and prices, no book text. `Table` shows it.
   - `dates.js` (`Dates`) — the next game: the pill in the top bar, who can come, calendar files. The date math is in `core.js`.
   - `pics.js` (`Pics`) — the ready-made pictures: ids, picture from a name, the shelves in the pickers.
@@ -33,8 +36,9 @@ ratings, initiative tracking, and a shared dice log.
   - `style.css`, `body.html` — styles and markup shell.
 - `data/` — SRD 5.1 content compacted to JSON (`rules`, `spells`, `monsters`, `features`, `gear`: equipment with text, tools,
   starting kits; `compendium`: magic items and rules text for the search), fetched at runtime from `data/*.json`.
-  Also `pictures` (creature icons from game-icons.net, CC BY 3.0) and `scenery` (our own drawings of things for the map).
-  A new data file goes into `DATA` in build.py, `DATA_FILES` in server.js and `FILES` in app.js.
+  Also `pictures` (creature icons from game-icons.net, CC BY 3.0), `scenery` (our own drawings of things for the map) and `tunes` (names and
+  addresses of free music, no sounds).
+  A new data file goes into `DATA` in build.py, `DATA_FILES` in server.js and `FILES` in app.js (not `tunes`: links are no use offline).
 - `app/` — `sw.js` (the service worker), `manifest.webmanifest`, `head.html` (head tags of the hosted pages) and the icons. build.py copies
   them into `docs/` and `dist-php/`; server.js serves them. Not on claude.ai.
 - `server.js` — self-hosted mode, plain Node.js with no dependencies: serves the page and `data/`,
@@ -75,7 +79,11 @@ ratings, initiative tracking, and a shared dice log.
   - `check_inventory.js` — the inventory on a phone. The Playwright checks take `CHROMIUM_PATH` / `CHROMIUM_ARGS` when Playwright has no browser of its own.
   - `check_app.js [--php]` — the app: opening without the server, coming back, new versions, signing out, a table that doesn't answer.
   - `check_extras.js` — random treasure and shops, the next game, ready-made pictures (on `docs/`).
-  - `test_loot.js` — unit tests for `loot.js`. `make_icons.js` draws the app icons.
+  - `check_music.js [--phone | --server | --php]` — the music: website on a computer, on a phone, a DM and a player at each server. YouTube,
+    SoundCloud, archive.org and sound files are stand-ins in the script, so it needs no internet.
+  - `sound_tests.js` — looking for sounds on a page (`api/sounds`): one list of cases for test_server.js and test_php.js, with a made-up internet.
+  - `test_loot.js`, `test_tunes.js` — unit tests for `loot.js` and `tunes.js`. `make_icons.js` draws the app icons.
+  - `prep_tunes.py` — writes `data/tunes.json` from two lists it names at the top.
   - `prep_pictures.js` — writes `data/pictures.json` and `data/scenery.json` from the @iconify-json/game-icons package and `map_art.js`
     (our drawings, 100 units to a square): `SVGO_PATH=… node tools/prep_pictures.js <icons.json>`.
   - `test_server.js` — server.js accounts mode and permissions (run: `node tools/test_server.js`).
@@ -91,10 +99,10 @@ ratings, initiative tracking, and a shared dice log.
 
 ```bash
 python3 tools/build.py          # rebuild index.html after editing src/
-node tools/test_core.js         # logic tests (also test_dice.js, test_geo.js, test_rules.js, test_loot.js)
+node tools/test_core.js         # logic tests (also test_dice.js, test_geo.js, test_rules.js, test_loot.js, test_tunes.js)
 node tools/test_php.js          # shared-hosting backend (needs php with pdo_sqlite)
 php -S 127.0.0.1:8000 -t dist-php php/router.php   # try the PHP version locally
-node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js, check_online.js, check_app.js, check_extras.js)
+node tools/check_table.js       # browser checks (need Playwright for Node; also check_map.js, check_modes.js, check_accounts.js, check_online.js, check_app.js, check_extras.js, check_music.js)
 python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 ```
 
@@ -183,6 +191,22 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
   campaign, or per online room), `firstWord()` opens them when the table doesn't answer, `warm()` goes live again. Signing out, a session the server
   ended, or leaving an online table wipes it. Nothing may write by itself while `S.readOnly`.
 - `<meta name="tt-host">` (`php` / `node`) says the page belongs to a server: then `findServer()` waits (`waitScreen()`) instead of opening an empty solo table.
+- Music: a track is `music/<id>` = `{name, url | ref | syn, vol, loop, mix, list, o, dur, who, lic, page, play: {on, at, pos}}` (`syn`: made by the
+  app, `ref`: an uploaded file, `o`: place in the playlist). It is at `pos` + the time since `at`, and `at` is `Store.now()`, never `Date.now()`:
+  the table's clock (`S.skew`, from `now` in the hello of a server or online host; claude.ai tells no time, there `Tunes.timer()` guesses).
+- One song at a time: starting one stops the others, except tracks with `mix` ("plays along") and the app's own sounds. A sound effect is
+  a track with `mix`, no `loop`, up to 30 s; uploads up to 20 s become one. The DM's page notices the end of a track (`trackend`, told a moment
+  later, never in the middle of `Jukebox.sync()`) and goes on with the playlist: `game/state.pl[<hash of its name>] = {mode, seen}`.
+- Everyone is sent `game/state`, so no playlist names in it; both servers send players only what plays, without `list`. A scene's `track` is
+  an id or `l:<playlist>`.
+- Only `https://` addresses are played. YouTube's rules for its player: at least 200×200, nothing over it, one at a time. A site that refuses
+  to be played from another page (Tabletop Audio may) is respected: the app explains how to save the file and add it.
+- Uploads: 40 MB per file (12 in claude.ai), 200 MB of sound per campaign, in the same pieces as maps (`storeBlob`). Solo keeps the pieces of files
+  only in IndexedDB. `Store.backupFile()` gives a Blob, since a backup with music can be far bigger than a string.
+- `api/sounds {url}` (DM only, both servers) reads a web page and lists the sound files in it. The address, and every redirect, must be http(s) on
+  the usual ports and lead to a public address, never into the server's own network; sizes, time and number are limited. The tests give made-up
+  names an address (`dns` in Node, `host_ips()` in PHP) and send the requests to their own small server (`TT_TEST_WEB` in PHP).
+- Toasts let taps through to what's under them; only their buttons and links catch one.
 - `UI`'s `onBack()` is the phone's back button (CloseWatcher): sheet, then hero, then panel, then out.
 - Walls are `[x1, y1, x2, y2, kind]` in the scene (`Geo.KINDS`); open doors are `scene.open['x1_y1_x2_y2']`.
 - `?watch=1` is a window that only watches, as a player; `?panel=<tab>` is one panel in its own window.

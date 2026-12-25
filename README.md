@@ -53,7 +53,9 @@ opens faster, and your heroes open without internet too, to read and to roll dic
 
 **The table**
 - Chat with whispers, slash commands, macros, inline rolls, secret rolls, 3D dice and the full dice language
-- Journal with pages for some or everyone, DM notes, links and tags; cards and hands; roll tables; shared music and ambience
+- Journal with pages for some or everyone, DM notes, links and tags; cards and hands; roll tables
+- Music for everyone at once: YouTube videos and playlists, links to sound files, a shelf of free music, Tabletop Audio's
+  ambiences and your own files. Playlists, one-tap sound effects, music per scene; each person has their own volume
 - The next game: date and time at the top of the table, in everyone's own time zone, and who can come
 - Encounter builder with difficulty ratings over the SRD monsters; turn order with timers, hidden turns and XP
 - Rules search over the whole SRD
@@ -86,3 +88,8 @@ under the Creative Commons Attribution 4.0 International License
 The creature pictures are icons by Lorc, Delapouite and other artists from https://game-icons.net, recolored, under the
 Creative Commons Attribution 3.0 license (https://creativecommons.org/licenses/by/3.0/). The things for the map were
 drawn for this app (`tools/map_art.js`).
+
+The free music shelf points to music by Kevin MacLeod (https://incompetech.com), under the Creative Commons Attribution 4.0
+license, played from the Internet Archive (https://archive.org). The ambiences are by Tabletop Audio
+(https://tabletopaudio.com), under CC BY-NC-ND 4.0; they live on donations. The app holds only names and addresses of both
+(`data/tunes.json`), no sounds. YouTube and SoundCloud play in their own players.

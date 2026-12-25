@@ -85,10 +85,10 @@ module.exports = async function viewTests({ w, ok, no, check, read, snap, D, P, 
   await ok('DM makes a roll table', w(D, 'set', 'rolltables/t1', { name: 'Loot', rows: [], vis: 'dm', by: dana }));
   await see('hidden roll table', 'rolltables/t1', none);
   await no('player writes a roll table', w(P, 'set', 'rolltables/t2', { name: 'X', by: pip }));
-  await ok('DM adds a track', w(D, 'set', 'music/m1', { name: 'Boss theme', by: dana, play: { on: 0 } }));
+  await ok('DM adds a track', w(D, 'set', 'music/m1', { name: 'Boss theme', by: dana, url: 'https://example.com/a.mp3', who: 'Ann', lic: 'CC BY 4.0', list: 'Act 3: the betrayal', o: 2, play: { on: 0 } }));
   await see('track that isn’t playing', 'music/m1', none);
   await ok('DM plays it', w(D, 'upd', 'music/m1', { play: { on: 1, at: 5 } }));
-  await see('track that is playing', 'music/m1', (x) => x && x.play.on === 1);
+  await see('track that is playing, without its playlist’s name', 'music/m1', (x) => x && x.play.on === 1 && x.url && x.who === 'Ann' && !('list' in x), (x) => x && x.list === 'Act 3: the betrayal');
   await no('player stops the music for everyone', w(P, 'upd', 'music/m1', { play: { on: 0 } }));
   await ok('DM stores a file', w(D, 'set', 'files/f1', { name: 'Dragon', by: dana }));
   await see('art library', 'files/f1', none);

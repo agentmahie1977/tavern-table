@@ -1,13 +1,13 @@
 /* ===================================================================
    sound.js — short table sounds and background ambience made on the
-   spot (no sound files), the shared music player, and 3D dice drawn on
-   a canvas over the map.
+   spot (no sound files), this device's volumes, and 3D dice drawn on a
+   canvas over the map. The shared music is in jukebox.js.
    =================================================================== */
 const Sound = (() => {
   'use strict';
   const S = Store.S;
   const LS = Store.LS;
-  const set = Object.assign({ on: 1, vol: 0.5, music: 0.6, dice3d: 1 }, LS.get('tt.sound', {}));
+  const set = Object.assign({ on: 1, vol: 0.5, music: 0.6, mute: 0, dice3d: 1 }, LS.get('tt.sound', {}));
   const save = (p) => {
     Object.assign(set, p);
     LS.set('tt.sound', set);
@@ -37,11 +37,13 @@ const Sound = (() => {
   ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => {
     if (touched) return;
     touched = true;
-    setTimeout(sync, 60);
+    setTimeout(() => window.Jukebox && Jukebox.sync(), 60);
   }, true));
   function applyVolume() {
     if (out) out.gain.value = set.vol;
-    live.forEach((x) => x.level && x.level());
+    if (!window.Jukebox) return;
+    Jukebox.sync();
+    Jukebox.level();
   }
 
   /* ---------------------------------------------------- short sounds */
@@ -211,90 +213,7 @@ const Sound = (() => {
     };
   }
 
-  /* -------------------------------------------------- shared music */
-  // music/<id>: { name, url | ref | syn, vol, loop, list, play: { on, at, pos } }. The DM starts and stops; every
-  // device plays along at its own volume.
-  const live = new Map();
-  let nagged = false;
-  function sync() {
-    const want = new Map();
-    S.music.forEach((m) => m.play && m.play.on && want.set(m.id, m));
-    live.forEach((x, id) => {
-      const m = want.get(id);
-      if (!m || x.key !== keyOf(m)) {
-        x.stop();
-        live.delete(id);
-      } else {
-        x.m = m;
-        x.level();
-      }
-    });
-    want.forEach((m, id) => !live.has(id) && start(id, m));
-  }
-  const keyOf = (m) => [m.url || '', (m.ref || {}).mapId || '', m.syn || '', m.play && m.play.at].join('|');
-  const levelOf = (m) => Math.max(0, Math.min(1, (m.vol == null ? 0.7 : Number(m.vol) || 0) * set.music));
-  function start(id, m) {
-    const x = { key: keyOf(m), m };
-    if (m.syn) {
-      if (!AMB[m.syn] || !ctx()) return nag();
-      x.amb = ambience(m.syn);
-      x.level = () => x.amb.gain.gain.setTargetAtTime(levelOf(x.m), ac.currentTime, 0.4);
-      x.stop = () => x.amb.stop();
-      x.level();
-      live.set(id, x);
-      return;
-    }
-    const url = m.url ? (/^https:\/\//.test(m.url) ? m.url : null) : null;
-    const file = !url && m.ref && m.ref.mapId ? S.maps.get(m.ref.mapId) : null;
-    if (!url && m.ref && !file) Store.fetchMap(m.ref); // plays once its pieces have arrived
-    const src = url || (file && file.status === 'ready' && file.url);
-    if (!src) return;
-    const a = new Audio();
-    a.preload = 'auto';
-    a.src = src;
-    a.loop = !!m.loop;
-    x.el = a;
-    x.level = () => {
-      a.volume = levelOf(x.m);
-      a.loop = !!x.m.loop;
-    };
-    x.stop = () => {
-      a.pause();
-      a.removeAttribute('src');
-    };
-    x.level();
-    live.set(id, x);
-    const seek = () => {
-      const p = (m.play.pos || 0) + Math.max(0, (Date.now() - (Number(m.play.at) || Date.now())) / 1000);
-      if (a.duration && isFinite(a.duration)) {
-        if (p < a.duration) a.currentTime = p > 2 ? p : 0;
-        else if (m.loop) a.currentTime = p % a.duration;
-      }
-    };
-    a.addEventListener('loadedmetadata', seek, { once: true });
-    a.addEventListener('ended', () => Store.emit('trackend', id));
-    a.addEventListener('error', () => S.dm && x.el && live.get(id) === x && !x.warned && ((x.warned = 1), UI.toast(`“${m.name || 'That track'}” couldn’t be played. The address has to be a sound file this site may load.`, 'warn')));
-    const p = a.play();
-    if (p && p.catch) p.catch((e) => {
-      if (e && e.name === 'NotAllowedError') {
-        live.delete(id);
-        nag();
-      }
-    });
-  }
-  function nag() {
-    if (nagged || touched) return;
-    nagged = true;
-    UI.toast('Music is playing at the table. Tap anywhere to hear it.');
-  }
-  Store.on('music', sync);
-  Store.on('maps', () => S.music.size && sync());
-  const posOf = (id) => {
-    const x = live.get(id);
-    return x && x.el ? { t: x.el.currentTime || 0, d: isFinite(x.el.duration) ? x.el.duration : 0 } : null;
-  };
-
-  return { blip, set, save, sync, AMB, posOf, levelOf };
+  return { blip, set, save, AMB, ambience, ctx };
 })();
 window.Sound = Sound;
 

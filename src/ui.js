@@ -173,6 +173,7 @@ const UI = (() => {
     box.appendChild(el);
     while (box.children.length > (isWide() ? 3 : 2)) box.firstChild.remove();
     setTimeout(() => el.remove(), (opts && opts.ms) || 4200);
+    return el;
   }
   function rollToast(entry) {
     const node = document.createElement('div');
@@ -3251,7 +3252,7 @@ const UI = (() => {
         }
         if (a === 'backup') {
           toast('Gathering the whole table…');
-          return Store.backup().then((bk) => saveFile(`tavern-table-backup-${stamp()}.json`, JSON.stringify(bk))).catch((er) => toast(er.message || 'The backup didn’t work.', 'warn'));
+          return Store.backupFile().then((file) => saveFile(`tavern-table-backup-${stamp()}.json`, file)).catch((er) => toast(er.message || 'The backup didn’t work.', 'warn'));
         }
         if (a === 'restore') {
           return pickFile('.json,application/json').then((f) => f && f.text()).then((txt) => {

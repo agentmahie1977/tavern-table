@@ -156,8 +156,9 @@ const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name
   const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 820 } });
   await block(ctx2);
   await ctx2.addInitScript(fs.readFileSync(path.join(ROOT, 'tools', 'mock_claude.js'), 'utf8'));
-  const join = async (uid, name, role, own) => {
+  const join = async (uid, name, role, own, ahead) => {
     const p = watch(await ctx2.newPage(), name);
+    if (ahead) await p.addInitScript(`{ const right = Date.now.bind(Date); Date.now = () => right() + ${ahead}; }`);
     await p.goto(`${BASE}?mock=1&uid=${uid}&name=${name}&role=${role}${own ? '&owner=1' : ''}`);
     await until(p, () => Store.S.mode === 'remote' && !!Store.Data.rules);
     await named(p, name);
@@ -165,7 +166,7 @@ const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name
   };
   const ann = await join('u_ann', 'Ann', 'editor', true);
   const bob = await join('u_bob', 'Bob', 'editor');
-  const cat = await join('u_cat', 'Cat', 'viewer');
+  const cat = await join('u_cat', 'Cat', 'viewer', false, 3600000); // her clock is an hour ahead
   await step('claude.ai: a scene shows up for everyone', async () => {
     await ann.evaluate(() => Store.Act.newBlankScene(24, 16, 'Crossroads'));
     for (const p of [bob, cat]) await until(p, () => Store.activeScene() && Store.activeScene().name === 'Crossroads');
@@ -218,6 +219,32 @@ const shell = () => '<!doctype html><html><head><meta charset="utf-8"><meta name
     await bob.click('.tool-tab[data-t=cards]');
     await bob.click('[data-act=cd-draw]');
     await until(ann, () => Store.S.decks.get('d1').left.length === 1);
+  });
+  await step('claude.ai: a song from the DM’s device plays at the same spot for the others, also on a clock that’s an hour ahead', async () => {
+    await ann.evaluate(async () => {
+      const n = 60 * 8000;
+      const b = new Uint8Array(44 + n).fill(128);
+      const v = new DataView(b.buffer);
+      const put = (o, t) => [...t].forEach((c, i) => (b[o + i] = c.charCodeAt(0)));
+      put(0, 'RIFF');
+      v.setUint32(4, 36 + n, true);
+      put(8, 'WAVEfmt ');
+      [[16, 16], [24, 8000], [28, 8000], [40, n]].forEach(([o, x]) => v.setUint32(o, x, true));
+      [[20, 1], [22, 1], [32, 1], [34, 8]].forEach(([o, x]) => v.setUint16(o, x, true));
+      put(36, 'data');
+      await Music.addFiles([new File([b], 'long_road.wav', { type: 'audio/wav' })], {});
+    });
+    await until(ann, () => [...Store.S.music.values()].some((m) => m.name === 'long road' && m.dur === 60));
+    const id = await ann.evaluate(() => [...Store.S.music.values()].find((m) => m.name === 'long road').id);
+    await ann.evaluate((x) => Music.play(x), id);
+    for (const p of [ann, bob, cat]) await until(p, (x) => Jukebox.state(x).s === 'play', id);
+    await ann.evaluate((x) => Music.play(x, 30, true), id); // the DM moves the bar
+    for (const p of [ann, bob, cat]) await until(p, (x) => Jukebox.state(x).t > 30, id);
+    const at = await Promise.all([ann, bob, cat].map((p) => p.evaluate((x) => Jukebox.state(x).t, id)));
+    if (Math.max(...at) - Math.min(...at) > 1.5) throw new Error('not together: ' + at);
+    await ann.evaluate(() => Music.stopList(null));
+    await until(cat, () => !Jukebox._live.size);
+    return at.map((t) => t.toFixed(1)).join(', ');
   });
   await step('claude.ai: what its frame can’t do isn’t offered, and printing saves a page to print', async () => {
     const seen = await ann.evaluate(async () => {

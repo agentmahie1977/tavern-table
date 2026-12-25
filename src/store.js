@@ -62,6 +62,15 @@ const Store = (() => {
     peers: [],
     maps: new Map(),
     myChar: null,
+    skew: null,
+  };
+
+  /* People's own clocks differ, some by a whole hour. What has to happen for everyone at one moment (music) goes by the
+     table's clock: the server's, or the host's. S.skew is what to add to this device's; it stays null on claude.ai, which
+     tells no time. ago: how old that word about the time is, in ms. */
+  const now = () => Date.now() + (S.skew || 0);
+  const setClock = (t, ago) => {
+    if (typeof t === 'number' && t > 0) S.skew = Math.round(t + (ago || 0) - Date.now());
   };
 
   /* -------------------------------------------------------------- bus */
@@ -273,7 +282,7 @@ const Store = (() => {
       }));
       return {
         get: (k) => run('readonly', (s) => s.get(k)).catch(() => undefined),
-        put: (k, v) => run('readwrite', (s) => s.put(v, k)).catch(() => {}),
+        put: (k, v) => run('readwrite', (s) => s.put(v, k)).then(() => true, () => false),
         del: (k) => run('readwrite', (s) => s.delete(k)).catch(() => {}),
       };
     })();
@@ -282,7 +291,6 @@ const Store = (() => {
       else M.set(path, Object.freeze(clone(data)));
       if (!path.startsWith('mapchunks/')) persist();
       else if (data === null) idb.del(path);
-      else idb.put(path, docs.get(path));
       M.notify(path);
     }
     if (bc) bc.onmessage = (ev) => {
@@ -321,7 +329,10 @@ const Store = (() => {
       watchDoc(path, cb) {
         return M.watcher('doc', path, () => cb(docs.has(path) ? docs.get(path) : null, { fromCache: false }));
       },
+      // a file's pieces go straight to the disk, where the other tabs find them too: an evening's music is far more than
+      // a page should hold. In memory only where the browser keeps nothing (a private window, or the disk is full).
       async set(path, data) {
+        if (path.startsWith('mapchunks/') && (await idb.put(path, data))) return;
         write(path, data);
       },
       async upd(path, patch) {
@@ -334,11 +345,7 @@ const Store = (() => {
       },
       async get(path) {
         if (docs.has(path)) return docs.get(path);
-        if (!path.startsWith('mapchunks/')) return null;
-        const d = await idb.get(path);
-        if (!d) return null;
-        M.set(path, Object.freeze(d));
-        return docs.get(path);
+        return path.startsWith('mapchunks/') ? (await idb.get(path)) || null : null;
       },
     };
   }
@@ -757,6 +764,7 @@ const Store = (() => {
       conn.peer = m.peer;
       conn.owner = !!m.owner;
       conn.live = true;
+      setClock(m.now);
       first(m);
       if (conn.onHello) conn.onHello(m);
       if (conn.onState) conn.onState(true);
@@ -802,7 +810,7 @@ const Store = (() => {
       if (!r.ok) throw { code: j.code || (r.status === 401 ? 'revoked' : r.status === 403 ? 'permission_denied' : r.status === 413 ? 'quota_exceeded' : 'unavailable'), message: j.message || 'HTTP ' + r.status };
       return j;
     };
-    conn.getJson = async (url, keep) => {
+    conn.getJson = async (url, keep, whole) => {
       let r;
       try {
         r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: keep ? 'default' : 'no-store' });
@@ -811,7 +819,7 @@ const Store = (() => {
       }
       if (r.status === 401 && conn.accounts) signedOut();
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
-      return r.json();
+      return whole ? r.blob() : r.json();
     };
     return conn;
   }
@@ -877,6 +885,7 @@ const Store = (() => {
           if (m.hello) {
             conn.peer = m.hello.peer;
             conn.owner = !!m.hello.owner;
+            setClock(m.hello.now, (Date.now() - started) / 2);
             setLive(true);
             first(m.hello);
             if (conn.onHello) conn.onHello(m.hello);
@@ -969,7 +978,7 @@ const Store = (() => {
       }
       return j;
     };
-    conn.getJson = async (url, keep) => {
+    conn.getJson = async (url, keep, whole) => {
       let r;
       try {
         r = await fetch(U(url), { cache: keep ? 'default' : 'no-store' });
@@ -978,7 +987,7 @@ const Store = (() => {
       }
       if (r.status === 401 && conn.accounts) signedOut();
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
-      return r.json();
+      return whole ? r.blob() : r.json();
     };
     schedule(0);
     return conn;
@@ -1105,7 +1114,7 @@ const Store = (() => {
       join(id, send, owner) {
         if (clients.size >= 30 && !owner) return false;
         clients.set(id, { send, presence: {}, t: Date.now(), owner: !!owner });
-        send({ t: 'hello', peer: id, owner: !!owner });
+        send({ t: 'hello', peer: id, owner: !!owner, now: Date.now() });
         send({ t: 'snap', docs: B.all() });
         peersSoon();
         return true;
@@ -1172,6 +1181,7 @@ const Store = (() => {
       conn.peer = m.peer;
       conn.owner = !!m.owner;
       conn.live = true;
+      setClock(m.now);
       first();
       if (conn.onHello) conn.onHello(m);
       if (conn.onState) conn.onState(true);
@@ -2065,6 +2075,7 @@ const Store = (() => {
       };
       let next = 0;
       let done = 0;
+      let said = 0;
       const worker = async () => {
         while (next < n) {
           const i = next++;
@@ -2077,7 +2088,7 @@ const Store = (() => {
             }
           }
           if (!d || typeof d.d !== 'string') throw new Error('missing map piece ' + i);
-          parts[i] = d.d;
+          if (n < 40) parts[i] = d.d; // for the way out below; a long track's text isn't kept
           if (d.d.length % 4 === 0) {
             try {
               bytes[i] = decode(d.d);
@@ -2085,6 +2096,8 @@ const Store = (() => {
           }
           done++;
           entry.progress = done / n;
+          if (Date.now() - said < 150) continue;
+          said = Date.now();
           emit('maps');
         }
       };
@@ -2168,16 +2181,33 @@ const Store = (() => {
     if (w / 70 >= 8 && w / 70 <= 60) return 70;
     return Math.max(20, Math.round(w / 25));
   }
+  // read from the file piece by piece, a few on their way at once; what was saved of a file that didn't make it is removed
   async function storeMapImage(prepared, onProgress) {
-    const b64 = await blobToBase64(prepared.blob);
+    const blob = prepared.blob;
     const mapId = uid('m');
-    const n = Math.ceil(b64.length / CHUNK);
-    for (let i = 0; i < n; i++) {
-      const ok = await W.set('mapchunks/' + mapId + '_' + i, { m: mapId, i, n, d: b64.slice(i * CHUNK, (i + 1) * CHUNK) });
-      if (!ok) throw new Error('The map didn’t finish saving.');
-      if (onProgress) onProgress((i + 1) / n);
+    const bite = (CHUNK / 4) * 3; // that many bytes make CHUNK characters
+    const n = Math.max(1, Math.ceil(blob.size / bite));
+    let next = 0;
+    let done = 0;
+    let bad = false;
+    const worker = async () => {
+      while (next < n && !bad) {
+        const i = next++;
+        let ok = false;
+        try {
+          const d = await blobToBase64(blob.slice(i * bite, (i + 1) * bite));
+          ok = !bad && (await W.set('mapchunks/' + mapId + '_' + i, { m: mapId, i, n, d }));
+        } catch (e) { /* the file went away while it was read */ }
+        if (!ok) bad = true;
+        else if (onProgress && !bad) onProgress(++done / n);
+      }
+    };
+    await Promise.all(Array.from({ length: S.mode === 'remote' && !S.server && !S.p2p ? 1 : 3 }, worker));
+    if (bad) {
+      dropBlob({ mapId, chunks: next });
+      throw new Error('It didn’t finish saving. Try again.');
     }
-    S.maps.set(mapId, { status: 'ready', url: URL.createObjectURL(prepared.blob), progress: 1 });
+    S.maps.set(mapId, { status: 'ready', url: URL.createObjectURL(blob), progress: 1 });
     return { mapId, chunks: n };
   }
 
@@ -2905,13 +2935,27 @@ const Store = (() => {
     }
     return out;
   }
+  // the same as a file. A server sends it ready to save, so hours of music don't have to fit in this page's memory; here
+  // it's put together from parts, because one text of everything could be longer than a browser allows.
+  async function backupFile() {
+    if (S.server && S.conn) return S.conn.getJson('api/backup', false, true);
+    const b = await backup();
+    const parts = [JSON.stringify(Object.assign({}, b, { tables: 0 })).replace(/0}$/, '{')];
+    Object.keys(b.tables).forEach((cid, i) => {
+      parts.push((i ? ',' : '') + JSON.stringify(cid) + ':{');
+      Object.entries(b.tables[cid]).forEach(([p, d], j) => parts.push((j ? ',' : '') + JSON.stringify(p) + ':' + JSON.stringify(d)));
+      parts.push('}');
+    });
+    parts.push('}}');
+    return new Blob(parts, { type: 'application/json' });
+  }
   async function restore(b) {
     if (!b || b.type !== 'tavern-table-backup' || !b.tables || typeof b.tables !== 'object') throw new Error('That file isn’t a Tavern Table backup.');
     if (S.p2p && S.p2p.role === 'guest') throw new Error('Only the person hosting the table can restore it.');
     const camps = (Array.isArray(b.campaigns) ? b.campaigns : []).filter((c) => c && CAMP_RE.test(c.id));
     const okPath = (p) => /^[a-z]{1,20}\/[A-Za-z0-9_~:@+-][A-Za-z0-9_.~:@+-]{0,119}$/.test(p);
-    if (S.server && S.conn && S.conn.poll) {
-      // shared hosting limits how much one request may carry: send the backup in parts
+    if (S.server && S.conn) {
+      // shared hosting limits how much one request may carry, and music makes it big: send the backup in parts
       let part = {};
       let size = 0;
       const flush = async () => {
@@ -2930,7 +2974,6 @@ const Store = (() => {
       await flush();
       return true;
     }
-    if (S.server && S.conn) return S.conn.post('api/restore', { campaigns: camps, tables: b.tables });
     if (S.mode === 'remote' && Store.db && !S.p2p) {
       for (const cid of Object.keys(b.tables)) {
         if (!CAMP_RE.test(cid)) continue;
@@ -3131,7 +3174,7 @@ const Store = (() => {
   }
 
   return {
-    S, WATCH, allDocs, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, setView, boot, clone, deepMerge, colorFor, PALETTE,
+    S, WATCH, allDocs, on, emit, uid, now, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, setView, boot, clone, deepMerge, colorFor, PALETTE,
     storeBlob, dropBlob, preparePicture, blobToBase64, canvasBlob, loadImage, sleep, sizeOf,
     derived, heroHp, featsFor, featDoc, allFeats, missingHb, hiddenClass,
     pushPresence,
@@ -3240,7 +3283,7 @@ const Store = (() => {
     },
     // for lists and stat blocks: that picture, or the ready-made one its name gets
     monPic: (m) => (m && ((S.art.get(m.i) || {}).img || m.img || Pics.auto(m.n))) || null,
-    backup, restore,
+    backup, backupFile, restore,
     keptAt: () => (S.cold ? S.cold.at : Kept.at()),
     async leaveOnline() {
       LS.set('tt.lastJoin', null);

@@ -76,6 +76,11 @@ provider's firewall if it has one.
 - **Backups:** copy the `table-data` folder. To start a fresh campaign, stop the
   server and move that folder somewhere else.
 - **Phones:** fully supported. Add the page to the home screen for a full-screen view.
+- **Music:** your own sound files and the app's background sounds come from your server, so they
+  work without the internet. YouTube, free music and other links come straight from those sites to
+  each device, so they need the internet. Your own files can be up to 40 MB each, 200 MB per
+  campaign; they are kept in `table-data`. If the DM pastes the address of a web page, the
+  server opens that page to look for sounds in it (never addresses inside your own network).
 - **Fonts:** the self-hosted page uses the device's own fonts, since Google Fonts
   isn't reachable during filtering.
 - **The same files still work on claude.ai.** Inside a Claude artifact the page uses

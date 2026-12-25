@@ -434,12 +434,12 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
 #toasts { position: fixed; z-index: 60; display: grid; gap: 8px; pointer-events: none; top: calc(env(safe-area-inset-top, 0px) + 112px); left: max(16px, env(safe-area-inset-left, 0px)); width: min(420px, calc(100% - 96px)); }
 @media (min-width: 960px) { #toasts { left: auto; right: 452px; width: 340px; top: 116px; } }
 .toast {
-  pointer-events: auto; background: var(--glass-2); border: 1px solid var(--line-2); border-left: 4px solid var(--c, var(--brass));
+  background: var(--glass-2); border: 1px solid var(--line-2); border-left: 4px solid var(--c, var(--brass));
   border-radius: 10px; padding: 10px 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); display: flex; gap: 10px; align-items: center; animation: up 0.2s ease;
 }
 .toast.warn { border-left-color: var(--warn); }
 .toast .t-main { flex: 1; min-width: 0; font-size: 14px; }
-.toast button { pointer-events: auto; }
+.toast button, .toast a { pointer-events: auto; } /* the rest lets taps through to what lies under it */
 .toast .t-total { font-size: 24px; font-weight: 700; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
 .toast .t-who { font-size: 12px; color: var(--ink-3); }
 
@@ -902,6 +902,115 @@ button.mini-pic { border: 1px solid var(--line-2); cursor: pointer; padding: 0; 
 .hero-sheet .hero-head { border-bottom: 2px solid var(--hero); padding-bottom: 12px; }
 .hero-sheet > .card { border-top: 2px solid var(--hero); }
 
+/* ----------------------------------------------------------- music */
+.np { gap: 8px; }
+.np-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.np-top .main { flex: 1; min-width: 0; }
+.np-top h3 { margin: 0; overflow-wrap: anywhere; }
+.np-ic { flex: none; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; background: var(--felt-deep); color: var(--brass-hi); }
+.np-name { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.np-line { display: flex; align-items: center; gap: 10px; }
+.np-line .num { min-width: 34px; font-size: 13px; color: var(--ink-3); }
+.np-line .np-d { text-align: right; }
+.np-line .np-bar, .np-line .np-done { flex: 1; min-width: 0; }
+.np .field input.vol { width: 100%; }
+.np-note { margin: 0; }
+.np-note[hidden] { display: none; }
+.np-btns { flex-wrap: nowrap; }
+.np-btns .btn { flex: 1; max-width: 72px; }
+.np-btns .btn[aria-pressed="true"], .my-vol .btn[aria-pressed="true"] { border-color: var(--brass); color: var(--brass-hi); }
+.my-vol { display: flex; align-items: flex-end; gap: 10px; }
+.my-vol .btn { flex: none; margin-bottom: 4px; }
+.fx-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mu-list { gap: 10px; }
+.mu-list .np-top > .btn { flex: none; }
+.ma-tabs button { flex: 1 1 auto; padding: 7px 6px; }
+.plain-list { margin: 0; padding-left: 20px; display: grid; gap: 5px; font-size: 14px; color: var(--ink-2); }
+.pick-tracks { max-height: 330px; overflow-y: auto; }
+.pick-tracks .main[aria-pressed="false"] { opacity: 0.5; text-decoration: line-through; }
+.pick-tracks .tick { flex: none; width: 20px; color: var(--heal); }
+.drop { display: grid; justify-items: center; gap: 6px; padding: 24px 14px; border: 2px dashed var(--line-2); border-radius: var(--r); text-align: center; cursor: pointer; }
+.drop:hover, .drop:focus-within { border-color: var(--brass); background: var(--hover); }
+.drop svg.ic { width: 26px; height: 26px; color: var(--brass-hi); }
+.tune-peek { padding: 10px 12px 0; }
+.tune-peek[hidden] { display: none; }
+.tune-peek iframe { display: block; width: min(356px, 100%); height: 200px; margin: 0 auto; border: 0; border-radius: 8px; background: #000; }
+
+/* the small window for YouTube and SoundCloud. YouTube asks for at least 200 by 200 and nothing over it,
+   so panels, sheets and messages make room for it */
+#tune {
+  --w: 356px; --h: 236px; --side: 430px;
+  position: fixed; z-index: 70; width: var(--w); overflow: hidden; border-radius: 12px; background: var(--felt-deep);
+  border: 1px solid var(--line-2); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); color: var(--ink);
+}
+#tune[hidden] { display: none; }
+#tune[data-k="sc"] { --h: 156px; }
+.tune-head { display: flex; align-items: center; height: 36px; padding-left: 10px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tune-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.tune-head button { flex: none; width: 34px; height: 36px; padding: 0; border: 0; background: none; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
+.tune-head button:hover { color: var(--brass-hi); }
+.tune-head svg.ic { width: 18px; height: 18px; }
+.tune-box { height: calc(var(--h) - 36px); background: #000; }
+.tune-box iframe { display: block; width: 100%; height: 100%; border: 0; }
+.tune-note { margin: 0; padding: 7px 10px; font-size: 13px; line-height: 1.4; }
+.tune-note[hidden] { display: none; }
+#tune.moving { cursor: grabbing; }
+#tune.moving iframe { pointer-events: none; }
+#tune[data-c$="l"] { left: calc(76px + env(safe-area-inset-left, 0px)); }
+#tune[data-c$="r"] { right: calc(var(--side) + 16px); }
+#tune[data-c^="t"] { top: 124px; }
+#tune[data-c^="b"] { bottom: 16px; }
+#tune[data-c="br"] { bottom: 80px; }
+body:has(#macroBar:not([hidden])) #tune[data-c="bl"] { bottom: 62px; }
+body:has(#main.side-wide) #tune { --side: min(760px, calc(100vw - 300px)); }
+body:has(#app.watch) #tune, body:has(#app.pop) #tune { --side: 0px; }
+@media (min-width: 960px) {
+  .tune-t.tune-r #toasts { top: 376px; }
+  /* with a sheet open the window goes to the edge and the sheet stands beside it */
+  body:has(.sheet) #tune[data-c$="l"] { left: 12px; }
+  body:has(.sheet) #tune[data-c$="r"] { right: 12px; }
+  .tune-on .sheet { --sw: min(640px, calc(100vw - 400px)); width: var(--sw); }
+  .tune-on .sheet.wide { --sw: min(820px, calc(100vw - 400px)); }
+  .tune-l .sheet { left: max(50%, calc(384px + var(--sw) / 2)); }
+  .tune-r .sheet { left: min(50%, calc(100% - 384px - var(--sw) / 2)); }
+}
+@media (max-width: 959px) {
+  #tune[data-c$="l"] { left: calc(8px + env(safe-area-inset-left, 0px)); }
+  #tune[data-c$="r"] { right: calc(8px + env(safe-area-inset-right, 0px)); }
+  #tune[data-c^="t"] { top: calc(58px + env(safe-area-inset-top, 0px)); }
+  #tune[data-c^="b"] { bottom: calc(var(--tabs-h) + 8px + env(safe-area-inset-bottom, 0px)); }
+  .tune-t #side .panel-in { padding-top: 262px; }
+  .tune-b #side .panel { margin-bottom: 250px; }
+  .tune-b .board-bottom, .tune-b #board.has-bar .board-bottom { padding-bottom: 256px; }
+  .tune-t #toasts { top: calc(312px + env(safe-area-inset-top, 0px)); }
+}
+@media (max-width: 959px) and (min-height: 561px) {
+  body:has(.sheet) #tune[data-c^="t"] { top: calc(8px + env(safe-area-inset-top, 0px)); }
+  body:has(.sheet) #tune[data-c^="b"] { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .tune-on .sheet { top: auto; max-height: calc(100% - 262px - env(safe-area-inset-top, 0px)); animation: none; }
+  .tune-b .sheet { bottom: calc(252px + env(safe-area-inset-bottom, 0px)); border-radius: 18px; }
+  .tune-t.tune-l .initstrip { left: 216px; }
+}
+@media (max-width: 699px) { #tune { --w: 200px; } }
+@media (min-width: 700px) and (max-width: 959px) and (min-height: 561px) {
+  .tune-on .sheet { transform: translateX(-50%); }
+  .tune-t .sheet { bottom: 12px; }
+}
+/* a phone held sideways: beside it instead of under it */
+@media (max-width: 959px) and (max-height: 560px) {
+  #tune { --w: 200px; }
+  body:has(.sheet) #tune { top: 8px; bottom: auto; }
+  .tune-l #side .panel { margin-left: 216px; }
+  .tune-r #side .panel { margin-right: 216px; }
+  .tune-t #side .panel-in { padding-top: 16px; }
+  .tune-b #side .panel { margin-bottom: 0; }
+  .tune-on .sheet { width: auto; top: 8px; bottom: 0; transform: none; max-height: none; border-radius: 18px 18px 0 0; animation: none; }
+  .tune-l .sheet { left: 216px; right: 8px; }
+  .tune-r .sheet { left: 8px; right: 216px; }
+  .tune-t #toasts { top: 62px; }
+  .tune-l #toasts { left: 220px; width: min(300px, calc(100% - 300px)); }
+}
+
 </style>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
@@ -949,6 +1058,13 @@ button.mini-pic { border: 1px solid var(--line-2); cursor: pointer; padding: 0; 
     <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5.500l10-2V16"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.500l12 7.500-12 7.500z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5l10 7-10 7zM18.500 5v14"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5L8 12l10 7zM5.500 5v14"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.500"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 3l3.500 3.500L17 10"/><path d="M3.500 11.500v-1a4 4 0 0 1 4-4h13M7 21l-3.500-3.500L7 14"/><path d="M20.500 12.500v1a4 4 0 0 1-4 4h-13"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M17 4l3.500 3.500L17 11M17 13l3.500 3.500L17 20"/><path d="M3.500 7.500h3.300c4.700 0 5.700 9 10.400 9h3.300M3.500 16.500h3.300c1.900 0 3.100-1.500 4-3.200M13.200 10.700c.9-1.700 2.100-3.200 4-3.200h3.300"/></symbol>
+    <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="M16 9.500l5 5M21 9.500l-5 5"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"/></symbol>
     <symbol id="i-wide" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M10 5v14M7.500 10.500L6 12l1.500 1.500"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="15.500" rx="2"/><path d="M3.500 10h17M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></symbol>
@@ -4895,6 +5011,317 @@ const Dice5 = (() => {
 })();
 if (typeof module !== 'undefined') module.exports = Dice5;
 
+/* ---- tunes.js ---- */
+/* ===================================================================
+   tunes.js — what a music link is and how it can be played: YouTube,
+   SoundCloud, the Internet Archive, Dropbox, plain sound files, and
+   why some sites can't. No DOM, no network; unit-tested in Node.
+   =================================================================== */
+const Tunes = (() => {
+  'use strict';
+  const EXT = /\.(mp3|ogg|oga|opus|m4a|m4b|aac|wav|flac|webm|weba)$/i;
+  const YT_ID = /^(?!videoseries$|live_stream$)[A-Za-z0-9_-]{11}$/; // those two are pages of their own, as long as an id
+  const YT = /^(?:[a-z]+\.)?(?:youtube\.com|youtube-nocookie\.com)$/;
+  const cut = (s, n) => String(s == null ? '' : s).slice(0, n);
+  const dec = (s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch (e) {
+      return s;
+    }
+  };
+
+  // "90", "90s", "1m30s", "1h2m3s", "1:30" in seconds
+  function secs(v) {
+    const s = String(v || '').trim().toLowerCase();
+    if (/^\d+(\.\d+)?s?$/.test(s)) return Math.floor(parseFloat(s));
+    if (/^\d+(:\d{1,2}){1,2}$/.test(s)) return s.split(':').reduce((a, b) => a * 60 + Number(b), 0);
+    const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(s);
+    return m && s ? (Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0) : 0;
+  }
+  // 75 → "1:15", 3700 → "1:01:40"
+  function clock(t) {
+    const s = Math.max(0, Math.floor(Number(t) || 0));
+    const p = (n) => String(n).padStart(2, '0');
+    return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`;
+  }
+  const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  // a readable name from a file name or address: "538_Wildwood_Clan.mp3" → "538 Wildwood Clan"
+  const bare = (n) => cut(dec(String(n || '')).split(/[?#]/)[0].split('/').pop().replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_+]+/g, ' ').replace(/(\S)-(?=\S)/g, '$1 ').replace(/\s+/g, ' ').trim(), 60);
+
+  /* --------------------------------------------------- reading a link */
+  // The address inside what someone pasted: a bare link, a sentence with a link in it, or "embed" code.
+  function addressIn(text) {
+    const s = String(text || '').trim();
+    const src = /<iframe[^>]*\ssrc\s*=\s*["']([^"']+)["']/i.exec(s);
+    let a = src ? src[1].replace(/&amp;/g, '&') : (/https?:\/\/[^\s<>"]+/i.exec(s) || [])[0];
+    if (!a && /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(s) && !EXT.test(s.split('/')[0])) a = 'https://' + s;
+    if (!a) return null;
+    if (a.startsWith('//')) a = 'https:' + a;
+    try {
+      a = a.replace(/[\].,;!'’]+$/, '');
+      if (a.endsWith(')') && !a.includes('(')) a = a.slice(0, -1); // "(see https://…)"
+      const u = new URL(a);
+      if (u.protocol === 'http:') u.protocol = 'https:'; // a page on https may only load https
+      return u.protocol === 'https:' && u.hostname.includes('.') && !u.username && !u.password ? u : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  const NOT_HERE = [
+    [/(^|\.)spotify\.com$|^spotify\.link$/, 'Spotify', 'Spotify only plays inside its own app. Look for the same song on YouTube and paste that link.'],
+    [/(^|\.)(music|itunes)\.apple\.com$/, 'Apple Music', 'Apple Music only plays inside its own app. Look for the same song on YouTube and paste that link.'],
+    [/(^|\.)(tidal|deezer|pandora)\.com$|(^|\.)music\.amazon\.[a-z.]+$/, 'That music service', 'It only plays inside its own app. Look for the same song on YouTube and paste that link.'],
+    [/^(drive|docs)\.google\.com$/, 'Google Drive', 'Google Drive doesn’t play its files on other pages. Download the file, then add it under “My files”.'],
+    [/^(1drv\.ms|onedrive\.live\.com)$|(^|\.)sharepoint\.com$/, 'OneDrive', 'OneDrive doesn’t play its files on other pages. Download the file, then add it under “My files”.'],
+    [/^(on\.soundcloud\.com|soundcloud\.app\.goo\.gl)$/, 'That short SoundCloud link', 'Open it in a browser first, then copy the long address (soundcloud.com/artist/song).'],
+  ];
+  // What a pasted text is: { k, … }
+  //   yt   a video { id, start, list? }          ytl  a playlist { list }
+  //   sc   SoundCloud                            ia   an Internet Archive item { id, file? }
+  //   file a sound file { name }                 tta  Tabletop Audio's own page
+  //   page any other page                        no   can't work, and why { site, why }
+  //   bad  not a link
+  // `url` is the address to keep.
+  function read(text) {
+    const u = addressIn(text);
+    if (!u) return { k: 'bad' };
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname;
+    const seg = path.split('/').filter(Boolean);
+    const q = u.searchParams;
+
+    if (YT.test(host) || host === 'youtu.be') {
+      const id = host === 'youtu.be' ? seg[0] : q.get('v') || (/^(shorts|live|embed|v|e)$/.test(seg[0] || '') ? seg[1] : '');
+      const list = q.get('list') || '';
+      // mixes (RD…), "watch later" and "liked" belong to one person's account: nobody else can open them
+      const shared = /^(PL|OL|UU|FL|EC)[A-Za-z0-9_-]{8,}$/.test(list) ? list : '';
+      if (YT_ID.test(id || '')) {
+        const start = secs(q.get('t') || q.get('start') || (/^#t=(.+)$/.exec(u.hash) || [])[1]);
+        return Object.assign({ k: 'yt', id, start, url: `https://www.youtube.com/watch?v=${id}${start ? '&t=' + start + 's' : ''}` }, shared ? { list: shared } : null);
+      }
+      if (shared) return { k: 'ytl', list: shared, url: 'https://www.youtube.com/playlist?list=' + shared };
+      return { k: 'no', site: 'YouTube', why: list ? 'That playlist is private to one person’s YouTube account. Make a playlist that others can open, or paste one video.' : 'That’s a YouTube page, not a video. Open the video or playlist, then copy its address.' };
+    }
+    if (host === 'w.soundcloud.com' && q.get('url')) {
+      const inner = addressIn(q.get('url'));
+      if (inner && /(^|\.)soundcloud\.com$/.test(inner.hostname)) return { k: 'sc', url: inner.origin + inner.pathname, name: 'SoundCloud' };
+    }
+    if (/^(www\.|m\.)?soundcloud\.com$/.test(host)) {
+      if (seg.length < 2 || /^(discover|search|you|stream|upload|charts)$/.test(seg[0])) return { k: 'no', site: 'SoundCloud', why: 'Open the song itself, then copy its address.' };
+      const name = titled(seg[1] === 'sets' && seg[2] ? seg[2] : seg[1]);
+      return { k: 'sc', url: 'https://soundcloud.com/' + seg.slice(0, 4).join('/'), name, who: titled(seg[0]) };
+    }
+    const no = NOT_HERE.find(([re]) => re.test(host));
+    if (no) return { k: 'no', site: no[1], why: no[2] };
+    if (/^(www\.)?archive\.org$/.test(host) && /^(details|download|embed)$/.test(seg[0] || '') && seg[1]) {
+      const file = seg.slice(2).map(dec).join('/');
+      if (seg[0] !== 'details' && EXT.test(file)) return { k: 'file', url: iaFile(dec(seg[1]), file), name: bare(file), page: 'https://archive.org/details/' + seg[1] };
+      return Object.assign({ k: 'ia', id: dec(seg[1]), url: 'https://archive.org/details/' + seg[1] }, file ? { file } : null);
+    }
+    if (/(^|\.)dropbox\.com$/.test(host)) {
+      if (/\/(fo|sh)\//.test(path) && !EXT.test(path)) return { k: 'no', site: 'Dropbox', why: 'That’s a whole folder. Copy the link of one sound file inside it.' };
+      q.delete('dl');
+      q.set('raw', '1');
+      return { k: 'file', url: u.href, name: bare(path), page: '' };
+    }
+    if (host === 'sounds.tabletopaudio.com' && EXT.test(path)) return Object.assign({ k: 'file', url: u.origin + path }, ttaCredit(seg[seg.length - 1]));
+    if (/(^|\.)tabletopaudio\.com$/.test(host)) return { k: 'tta', url: 'https://tabletopaudio.com/' };
+    if (/^(cdn|media)\.discordapp\.(com|net)$/.test(host) && EXT.test(path)) return { k: 'file', url: u.href, name: bare(path), warn: 'Discord’s links stop working after about a day. Save the file and add it under “My files” to keep it.' };
+    if (EXT.test(path)) return { k: 'file', url: u.href, name: bare(path), page: u.origin + '/' };
+    return { k: 'page', url: u.href, name: host.replace(/^www\./, '') };
+  }
+  // what the table's server saw on a page, as whole addresses: one for each sound (a page often has it as mp3 and as ogg)
+  function found(list, base) {
+    const out = new Map();
+    const mp3 = (x) => /\.mp3(\?|$)/i.test(x);
+    (Array.isArray(list) ? list : []).slice(0, 200).forEach((x) => {
+      let u = null;
+      try {
+        u = addressIn(new URL(String(x), base).href);
+      } catch (e) { /* not an address */ }
+      if (!u || !EXT.test(u.pathname)) return;
+      const key = (u.host + u.pathname).replace(/\.\w+$/, '');
+      const old = out.get(key);
+      if (!old || (mp3(u.href) && !mp3(old.url))) out.set(key, { name: bare(u.pathname) || 'Sound', url: u.href });
+    });
+    return [...out.values()];
+  }
+  function titled(slug) {
+    const s = dec(String(slug || '')).replace(/[-_]+/g, ' ').trim();
+    return cut(cap(s), 60);
+  }
+
+  /* --------------------------------------------------- a kept track */
+  // music/<id>: which player it needs: syn (made by the app) | file | yt | sc
+  const seen = new Map();
+  function tuneOf(m) {
+    if (!m) return { k: '' };
+    if (m.syn) return { k: 'syn' };
+    if (!m.url) return { k: m.ref && m.ref.mapId ? 'file' : '' };
+    let t = seen.get(m.url);
+    if (!t) {
+      t = read(m.url);
+      // anything that isn't a known player is tried as a sound: a radio station's address has no ending
+      if (t.k !== 'yt' && t.k !== 'sc') t = /^https:\/\//.test(m.url) ? { k: 'file', url: m.url } : { k: '' };
+      if (seen.size > 500) seen.clear();
+      seen.set(m.url, t);
+    }
+    return t;
+  }
+  const framed = (m) => /^(yt|sc)$/.test(tuneOf(m).k); // plays in a small window of the site it comes from
+  function sourceOf(m) {
+    const k = tuneOf(m).k;
+    return k === 'syn' ? 'Made by the app' : k === 'yt' ? 'YouTube' : k === 'sc' ? 'SoundCloud' : m.ref ? 'Your file' : 'From the web';
+  }
+  // the address of the small window. o: { origin, start, mute, cue }
+  function frameUrl(t, o) {
+    const x = o || {};
+    if (t.k === 'sc') return 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(t.url) + `&auto_play=${x.cue ? 'false' : 'true'}&hide_related=true&show_comments=false&show_teaser=false&visual=false`;
+    const p = new URLSearchParams({ enablejsapi: '1', autoplay: x.cue ? '0' : '1', playsinline: '1', rel: '0', fs: '0' });
+    if (x.origin) p.set('origin', x.origin);
+    if (x.start) p.set('start', String(Math.floor(x.start)));
+    if (x.mute) p.set('mute', '1');
+    if (t.k === 'ytl') {
+      p.set('listType', 'playlist');
+      p.set('list', t.list);
+    }
+    return `https://www.youtube.com/embed/${t.k === 'ytl' ? 'videoseries' : t.id}?${p}`;
+  }
+  // what YouTube's error numbers mean for the people at the table
+  function ytProblem(code) {
+    if (code === 101 || code === 150) return 'Its owner doesn’t let other sites play this video. Pick another one.';
+    if (code === 100) return 'This video was removed or is private.';
+    if (code === 2) return 'That isn’t a real YouTube video.';
+    return 'YouTube couldn’t play this video here.';
+  }
+
+  /* --------------------------------------------- where a track is now */
+  // play: { on, at, pos }: it was at `pos` seconds when the DM pressed play at `at`
+  function at(play, now) {
+    if (!play) return 0;
+    return play.on ? (Number(play.pos) || 0) + Math.max(0, ((now == null ? Date.now() : now) - (Number(play.at) || 0)) / 1000) : Number(play.pos) || 0;
+  }
+  // the spot a player that knows the length d should be at; null when a track that doesn't repeat is over
+  function spot(m, d, now) {
+    const p = at(m.play, now);
+    if (!d || !isFinite(d) || p < d) return p;
+    return m.loop ? p % d : null;
+  }
+  /* Devices agree on the spot only if they agree on the time, and clocks differ: some are a minute off, some a whole hour
+     (daylight saving that was dropped). A table with a server or a host goes by that one's clock (Store.now). claude.ai tells
+     no time: there a player's page goes by the clock of the DM who pressed play. A start in the future shows that this clock
+     is behind; a track that was over before we even heard of it, that it's ahead: the DM's page stops a track at its end. */
+  function timer() {
+    const seen = new Map(); // track → the start we know about
+    const t = {
+      skew: 0, // what to add to this device's clock, in ms
+      hear(music, here) {
+        music.forEach((m, id) => {
+          const p = m.play || {};
+          const start = (p.on && Number(p.at)) || 0;
+          if (seen.get(id) === start) return;
+          seen.set(id, start);
+          const late = here + t.skew - start;
+          const left = m.loop || !m.dur ? Infinity : (m.dur - (Number(p.pos) || 0) + 20) * 1000;
+          if (start && (late < 0 || late > left)) t.skew = start - here;
+        });
+        seen.forEach((v, id) => music.has(id) || seen.delete(id));
+      },
+    };
+    return t;
+  }
+  // which track comes next: { order | shuffle }, `seen` are the ones shuffled already
+  function next(ids, cur, mode, seenIds, roll) {
+    if (!ids.length) return null;
+    if (mode !== 'shuffle') return ids[(ids.indexOf(cur) + 1) % ids.length];
+    const others = ids.filter((x) => x !== cur);
+    if (!others.length) return cur;
+    const fresh = others.filter((x) => !(seenIds || []).includes(x));
+    const from = fresh.length ? fresh : others;
+    return from[(roll(from.length) - 1) % from.length];
+  }
+
+  /* -------------------------------------------- the Internet Archive */
+  const iaFile = (id, name) => `https://archive.org/download/${enc(id)}/${String(name).split('/').map(enc).join('/')}`;
+  // wide: look in the descriptions too (more to find, and more that has nothing to do with it)
+  function iaSearch(text, page, wide) {
+    const words = String(text || '').normalize('NFKC').replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\b(AND|OR|NOT|TO)\b/g, (w) => w.toLowerCase()).replace(/ +/g, ' ').trim().slice(0, 80);
+    if (!words) return '';
+    const q = `(${wide ? words : `title:(${words}) OR subject:(${words})`}) AND mediatype:audio AND licenseurl:*creativecommons* AND NOT collection:(librivoxaudio OR podcasts OR radioprograms OR audio_religion OR audio_news)`;
+    const p = new URLSearchParams({ q, rows: '25', page: String(page || 1), output: 'json' });
+    ['identifier', 'title', 'creator', 'licenseurl'].forEach((f) => p.append('fl[]', f));
+    p.append('sort[]', 'downloads desc');
+    return 'https://archive.org/advancedsearch.php?' + p;
+  }
+  const one = (v) => (Array.isArray(v) ? v[0] : v);
+  const iaFound = (j) => ((j && j.response && j.response.docs) || []).filter((d) => d && d.identifier).map((d) => ({ id: String(d.identifier), name: cut(one(d.title) || d.identifier, 90), who: cut(one(d.creator) || '', 60), lic: licence(one(d.licenseurl)) }));
+  const iaMeta = (id) => 'https://archive.org/metadata/' + encodeURIComponent(id);
+  // the tracks of an item: one address per recording, the format most devices can play
+  const RANK = ['mp3', 'm4a', 'ogg', 'oga', 'opus', 'aac', 'flac', 'wav'];
+  function iaTracks(j) {
+    const md = (j && j.metadata) || {};
+    const id = one(md.identifier);
+    if (!id || !Array.isArray(j.files)) return null;
+    const ext = (n) => (/\.([a-z0-9]+)$/i.exec(n) || ['', ''])[1].toLowerCase();
+    const by = new Map();
+    j.files.forEach((f) => {
+      const name = String((f && f.name) || '');
+      const r = RANK.indexOf(ext(name));
+      if (r < 0 || f.private === 'true') return;
+      const orig = f.source === 'derivative' && f.original ? String(f.original) : name;
+      const key = orig.replace(/\.[a-z0-9]+$/i, '');
+      const g = by.get(key) || { r: 99 };
+      const len = String(f.length || '');
+      const dur = Math.round(/:/.test(len) ? secs(len) : Number(len) || 0);
+      by.set(key, {
+        r: Math.min(g.r, r),
+        file: r < g.r ? name : g.file,
+        name: g.name || (f.title && cut(f.title, 60)) || '',
+        dur: g.dur || dur,
+        n: g.n || parseInt(f.track, 10) || 0,
+      });
+    });
+    const who = cut(one(md.creator) || '', 60);
+    const tracks = [...by.values()].map((g) => ({ name: cap(g.name || bare(g.file)), url: iaFile(id, g.file), dur: g.dur, n: g.n, file: g.file }));
+    tracks.sort((a, b) => (a.n && b.n ? a.n - b.n : 0) || a.file.localeCompare(b.file, undefined, { numeric: true }));
+    return { id, name: cut(one(md.title) || id, 60), who, lic: licence(one(md.licenseurl)), page: 'https://archive.org/details/' + encodeURIComponent(id), tracks };
+  }
+  // "http://creativecommons.org/licenses/by-nc/4.0/" → "CC BY-NC 4.0"
+  function licence(u) {
+    const m = /creativecommons\.org\/licenses\/([a-z-]+)\/([\d.]+)/i.exec(u || '');
+    if (m && m[1].toLowerCase() !== 'publicdomain') return `CC ${m[1].toUpperCase()} ${m[2]}`;
+    return /creativecommons\.org\/(publicdomain|licenses\/publicdomain)/i.test(u || '') ? 'Public domain' : '';
+  }
+
+  /* ------------------------------------------------- the ready shelf */
+  // data/tunes.json, see tools/prep_tunes.py
+  const MOODS = [['tavern', 'Tavern and town'], ['travel', 'Adventure'], ['battle', 'Battle'], ['boss', 'Boss fight'], ['dungeon', 'Dungeon'], ['sneak', 'Sneaking and mystery'], ['magic', 'Magic and wonder'], ['horror', 'Horror'], ['sad', 'Sad moments'], ['calm', 'Rest and calm'], ['far', 'Desert and far lands'], ['royal', 'Court and victory']];
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  function hits(q, text) {
+    const t = norm(text);
+    return norm(q).split(' ').every((w) => t.includes(w));
+  }
+  const shelf = (km, mood, q) => (km ? km.t : []).filter((x) => (!mood || x[3].split(' ').includes(mood)) && (!q || hits(q, x[0] + ' ' + x[3].split(' ').map((k) => (MOODS.find((m) => m[0] === k) || [])[1]).join(' ')))).map((x) => ({ name: x[0], url: km.base + x[1].split('/').map(enc).join('/'), dur: x[2], who: km.who, lic: km.lic, page: km.page }));
+  const ambiences = (tta, q) => (tta ? tta.t : []).filter((x) => !q || hits(q, x[1] + ' ' + x[3])).map((x) => ({ n: x[0], name: x[1], url: tta.base + enc(x[2]), file: x[2], tags: x[3], who: tta.who, lic: tta.lic, page: tta.page, loop: 1 }));
+  const TTA = { who: 'Tabletop Audio', lic: 'CC BY-NC-ND 4.0', page: 'https://tabletopaudio.com/' };
+  function ttaCredit(file) {
+    const m = /^\d{1,4}_(.+?)( ?\(\d+\))?\.mp3$/i.exec(String(file || ''));
+    return Object.assign({ name: m ? cut(m[1].replace(/_/g, ' '), 60) : bare(file), loop: 1 }, TTA);
+  }
+  // a file someone saved from Tabletop Audio gets its real name and credit back ("538_Wildwood_Clan (1).mp3" too)
+  function ttaFile(tta, file) {
+    const f = String(file || '').replace(/ ?\(\d+\)(?=\.mp3$)/i, '').toLowerCase();
+    const x = tta && tta.t.find((y) => y[2].toLowerCase() === f);
+    return x ? Object.assign({ name: cut(x[1], 60), loop: 1 }, TTA) : null;
+  }
+
+  return { read, addressIn, found, secs, clock, bare, tuneOf, framed, sourceOf, frameUrl, ytProblem, at, spot, timer, next, iaSearch, iaFound, iaMeta, iaTracks, iaFile, licence, MOODS, hits, shelf, ambiences, ttaFile, EXT };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = Tunes;
+if (typeof window !== 'undefined') window.Tunes = Tunes;
+
 /* ---- store.js ---- */
 /* ===================================================================
    store.js — shared table state. Talks to the artifact's db + room
@@ -4960,6 +5387,15 @@ const Store = (() => {
     peers: [],
     maps: new Map(),
     myChar: null,
+    skew: null,
+  };
+
+  /* People's own clocks differ, some by a whole hour. What has to happen for everyone at one moment (music) goes by the
+     table's clock: the server's, or the host's. S.skew is what to add to this device's; it stays null on claude.ai, which
+     tells no time. ago: how old that word about the time is, in ms. */
+  const now = () => Date.now() + (S.skew || 0);
+  const setClock = (t, ago) => {
+    if (typeof t === 'number' && t > 0) S.skew = Math.round(t + (ago || 0) - Date.now());
   };
 
   /* -------------------------------------------------------------- bus */
@@ -5024,7 +5460,7 @@ const Store = (() => {
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // tools/build.py puts a hash of data/ and vendor/ here: their addresses change when they do, so browsers may keep them
-  const BUILD_V = '75905046860b';
+  const BUILD_V = '9ff378b73bb1';
   const versioned = (u) => (/^[0-9a-f]{6,40}$/.test(BUILD_V) ? u + '?v=' + BUILD_V : u);
   const PALETTE = ['#e0a43a', '#5fb2d9', '#d9675f', '#7cc576', '#b98ee0', '#e88fb8', '#62c7b5', '#d9c25f', '#8c9de8', '#e08a4f'];
   function colorFor(key) {
@@ -5171,7 +5607,7 @@ const Store = (() => {
       }));
       return {
         get: (k) => run('readonly', (s) => s.get(k)).catch(() => undefined),
-        put: (k, v) => run('readwrite', (s) => s.put(v, k)).catch(() => {}),
+        put: (k, v) => run('readwrite', (s) => s.put(v, k)).then(() => true, () => false),
         del: (k) => run('readwrite', (s) => s.delete(k)).catch(() => {}),
       };
     })();
@@ -5180,7 +5616,6 @@ const Store = (() => {
       else M.set(path, Object.freeze(clone(data)));
       if (!path.startsWith('mapchunks/')) persist();
       else if (data === null) idb.del(path);
-      else idb.put(path, docs.get(path));
       M.notify(path);
     }
     if (bc) bc.onmessage = (ev) => {
@@ -5219,7 +5654,10 @@ const Store = (() => {
       watchDoc(path, cb) {
         return M.watcher('doc', path, () => cb(docs.has(path) ? docs.get(path) : null, { fromCache: false }));
       },
+      // a file's pieces go straight to the disk, where the other tabs find them too: an evening's music is far more than
+      // a page should hold. In memory only where the browser keeps nothing (a private window, or the disk is full).
       async set(path, data) {
+        if (path.startsWith('mapchunks/') && (await idb.put(path, data))) return;
         write(path, data);
       },
       async upd(path, patch) {
@@ -5232,11 +5670,7 @@ const Store = (() => {
       },
       async get(path) {
         if (docs.has(path)) return docs.get(path);
-        if (!path.startsWith('mapchunks/')) return null;
-        const d = await idb.get(path);
-        if (!d) return null;
-        M.set(path, Object.freeze(d));
-        return docs.get(path);
+        return path.startsWith('mapchunks/') ? (await idb.get(path)) || null : null;
       },
     };
   }
@@ -5655,6 +6089,7 @@ const Store = (() => {
       conn.peer = m.peer;
       conn.owner = !!m.owner;
       conn.live = true;
+      setClock(m.now);
       first(m);
       if (conn.onHello) conn.onHello(m);
       if (conn.onState) conn.onState(true);
@@ -5700,7 +6135,7 @@ const Store = (() => {
       if (!r.ok) throw { code: j.code || (r.status === 401 ? 'revoked' : r.status === 403 ? 'permission_denied' : r.status === 413 ? 'quota_exceeded' : 'unavailable'), message: j.message || 'HTTP ' + r.status };
       return j;
     };
-    conn.getJson = async (url, keep) => {
+    conn.getJson = async (url, keep, whole) => {
       let r;
       try {
         r = await fetch(url + (url.includes('?') ? '&' : '?') + q.slice(1), { cache: keep ? 'default' : 'no-store' });
@@ -5709,7 +6144,7 @@ const Store = (() => {
       }
       if (r.status === 401 && conn.accounts) signedOut();
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
-      return r.json();
+      return whole ? r.blob() : r.json();
     };
     return conn;
   }
@@ -5775,6 +6210,7 @@ const Store = (() => {
           if (m.hello) {
             conn.peer = m.hello.peer;
             conn.owner = !!m.hello.owner;
+            setClock(m.hello.now, (Date.now() - started) / 2);
             setLive(true);
             first(m.hello);
             if (conn.onHello) conn.onHello(m.hello);
@@ -5867,7 +6303,7 @@ const Store = (() => {
       }
       return j;
     };
-    conn.getJson = async (url, keep) => {
+    conn.getJson = async (url, keep, whole) => {
       let r;
       try {
         r = await fetch(U(url), { cache: keep ? 'default' : 'no-store' });
@@ -5876,7 +6312,7 @@ const Store = (() => {
       }
       if (r.status === 401 && conn.accounts) signedOut();
       if (!r.ok) throw { code: r.status === 403 ? 'permission_denied' : 'unavailable', message: r.status === 403 ? 'You don’t have permission to do that.' : 'HTTP ' + r.status };
-      return r.json();
+      return whole ? r.blob() : r.json();
     };
     schedule(0);
     return conn;
@@ -6003,7 +6439,7 @@ const Store = (() => {
       join(id, send, owner) {
         if (clients.size >= 30 && !owner) return false;
         clients.set(id, { send, presence: {}, t: Date.now(), owner: !!owner });
-        send({ t: 'hello', peer: id, owner: !!owner });
+        send({ t: 'hello', peer: id, owner: !!owner, now: Date.now() });
         send({ t: 'snap', docs: B.all() });
         peersSoon();
         return true;
@@ -6070,6 +6506,7 @@ const Store = (() => {
       conn.peer = m.peer;
       conn.owner = !!m.owner;
       conn.live = true;
+      setClock(m.now);
       first();
       if (conn.onHello) conn.onHello(m);
       if (conn.onState) conn.onState(true);
@@ -6963,6 +7400,7 @@ const Store = (() => {
       };
       let next = 0;
       let done = 0;
+      let said = 0;
       const worker = async () => {
         while (next < n) {
           const i = next++;
@@ -6975,7 +7413,7 @@ const Store = (() => {
             }
           }
           if (!d || typeof d.d !== 'string') throw new Error('missing map piece ' + i);
-          parts[i] = d.d;
+          if (n < 40) parts[i] = d.d; // for the way out below; a long track's text isn't kept
           if (d.d.length % 4 === 0) {
             try {
               bytes[i] = decode(d.d);
@@ -6983,6 +7421,8 @@ const Store = (() => {
           }
           done++;
           entry.progress = done / n;
+          if (Date.now() - said < 150) continue;
+          said = Date.now();
           emit('maps');
         }
       };
@@ -7066,16 +7506,33 @@ const Store = (() => {
     if (w / 70 >= 8 && w / 70 <= 60) return 70;
     return Math.max(20, Math.round(w / 25));
   }
+  // read from the file piece by piece, a few on their way at once; what was saved of a file that didn't make it is removed
   async function storeMapImage(prepared, onProgress) {
-    const b64 = await blobToBase64(prepared.blob);
+    const blob = prepared.blob;
     const mapId = uid('m');
-    const n = Math.ceil(b64.length / CHUNK);
-    for (let i = 0; i < n; i++) {
-      const ok = await W.set('mapchunks/' + mapId + '_' + i, { m: mapId, i, n, d: b64.slice(i * CHUNK, (i + 1) * CHUNK) });
-      if (!ok) throw new Error('The map didn’t finish saving.');
-      if (onProgress) onProgress((i + 1) / n);
+    const bite = (CHUNK / 4) * 3; // that many bytes make CHUNK characters
+    const n = Math.max(1, Math.ceil(blob.size / bite));
+    let next = 0;
+    let done = 0;
+    let bad = false;
+    const worker = async () => {
+      while (next < n && !bad) {
+        const i = next++;
+        let ok = false;
+        try {
+          const d = await blobToBase64(blob.slice(i * bite, (i + 1) * bite));
+          ok = !bad && (await W.set('mapchunks/' + mapId + '_' + i, { m: mapId, i, n, d }));
+        } catch (e) { /* the file went away while it was read */ }
+        if (!ok) bad = true;
+        else if (onProgress && !bad) onProgress(++done / n);
+      }
+    };
+    await Promise.all(Array.from({ length: S.mode === 'remote' && !S.server && !S.p2p ? 1 : 3 }, worker));
+    if (bad) {
+      dropBlob({ mapId, chunks: next });
+      throw new Error('It didn’t finish saving. Try again.');
     }
-    S.maps.set(mapId, { status: 'ready', url: URL.createObjectURL(prepared.blob), progress: 1 });
+    S.maps.set(mapId, { status: 'ready', url: URL.createObjectURL(blob), progress: 1 });
     return { mapId, chunks: n };
   }
 
@@ -7803,13 +8260,27 @@ const Store = (() => {
     }
     return out;
   }
+  // the same as a file. A server sends it ready to save, so hours of music don't have to fit in this page's memory; here
+  // it's put together from parts, because one text of everything could be longer than a browser allows.
+  async function backupFile() {
+    if (S.server && S.conn) return S.conn.getJson('api/backup', false, true);
+    const b = await backup();
+    const parts = [JSON.stringify(Object.assign({}, b, { tables: 0 })).replace(/0}$/, '{')];
+    Object.keys(b.tables).forEach((cid, i) => {
+      parts.push((i ? ',' : '') + JSON.stringify(cid) + ':{');
+      Object.entries(b.tables[cid]).forEach(([p, d], j) => parts.push((j ? ',' : '') + JSON.stringify(p) + ':' + JSON.stringify(d)));
+      parts.push('}');
+    });
+    parts.push('}}');
+    return new Blob(parts, { type: 'application/json' });
+  }
   async function restore(b) {
     if (!b || b.type !== 'tavern-table-backup' || !b.tables || typeof b.tables !== 'object') throw new Error('That file isn’t a Tavern Table backup.');
     if (S.p2p && S.p2p.role === 'guest') throw new Error('Only the person hosting the table can restore it.');
     const camps = (Array.isArray(b.campaigns) ? b.campaigns : []).filter((c) => c && CAMP_RE.test(c.id));
     const okPath = (p) => /^[a-z]{1,20}\/[A-Za-z0-9_~:@+-][A-Za-z0-9_.~:@+-]{0,119}$/.test(p);
-    if (S.server && S.conn && S.conn.poll) {
-      // shared hosting limits how much one request may carry: send the backup in parts
+    if (S.server && S.conn) {
+      // shared hosting limits how much one request may carry, and music makes it big: send the backup in parts
       let part = {};
       let size = 0;
       const flush = async () => {
@@ -7828,7 +8299,6 @@ const Store = (() => {
       await flush();
       return true;
     }
-    if (S.server && S.conn) return S.conn.post('api/restore', { campaigns: camps, tables: b.tables });
     if (S.mode === 'remote' && Store.db && !S.p2p) {
       for (const cid of Object.keys(b.tables)) {
         if (!CAMP_RE.test(cid)) continue;
@@ -8029,7 +8499,7 @@ const Store = (() => {
   }
 
   return {
-    S, WATCH, allDocs, on, emit, uid, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, setView, boot, clone, deepMerge, colorFor, PALETTE,
+    S, WATCH, allDocs, on, emit, uid, now, LS, W, Act, Data, hbIn, libStatus, libShareable, loadData, fetchMap, activeScene, setView, boot, clone, deepMerge, colorFor, PALETTE,
     storeBlob, dropBlob, preparePicture, blobToBase64, canvasBlob, loadImage, sleep, sizeOf,
     derived, heroHp, featsFor, featDoc, allFeats, missingHb, hiddenClass,
     pushPresence,
@@ -8138,7 +8608,7 @@ const Store = (() => {
     },
     // for lists and stat blocks: that picture, or the ready-made one its name gets
     monPic: (m) => (m && ((S.art.get(m.i) || {}).img || m.img || Pics.auto(m.n))) || null,
-    backup, restore,
+    backup, backupFile, restore,
     keptAt: () => (S.cold ? S.cold.at : Kept.at()),
     async leaveOnline() {
       LS.set('tt.lastJoin', null);
@@ -12895,6 +13365,7 @@ const UI = (() => {
     box.appendChild(el);
     while (box.children.length > (isWide() ? 3 : 2)) box.firstChild.remove();
     setTimeout(() => el.remove(), (opts && opts.ms) || 4200);
+    return el;
   }
   function rollToast(entry) {
     const node = document.createElement('div');
@@ -15973,7 +16444,7 @@ const UI = (() => {
         }
         if (a === 'backup') {
           toast('Gathering the whole table…');
-          return Store.backup().then((bk) => saveFile(`tavern-table-backup-${stamp()}.json`, JSON.stringify(bk))).catch((er) => toast(er.message || 'The backup didn’t work.', 'warn'));
+          return Store.backupFile().then((file) => saveFile(`tavern-table-backup-${stamp()}.json`, file)).catch((er) => toast(er.message || 'The backup didn’t work.', 'warn'));
         }
         if (a === 'restore') {
           return pickFile('.json,application/json').then((f) => f && f.text()).then((txt) => {
@@ -19195,14 +19666,14 @@ window.Builder = Builder;
 /* ---- sound.js ---- */
 /* ===================================================================
    sound.js — short table sounds and background ambience made on the
-   spot (no sound files), the shared music player, and 3D dice drawn on
-   a canvas over the map.
+   spot (no sound files), this device's volumes, and 3D dice drawn on a
+   canvas over the map. The shared music is in jukebox.js.
    =================================================================== */
 const Sound = (() => {
   'use strict';
   const S = Store.S;
   const LS = Store.LS;
-  const set = Object.assign({ on: 1, vol: 0.5, music: 0.6, dice3d: 1 }, LS.get('tt.sound', {}));
+  const set = Object.assign({ on: 1, vol: 0.5, music: 0.6, mute: 0, dice3d: 1 }, LS.get('tt.sound', {}));
   const save = (p) => {
     Object.assign(set, p);
     LS.set('tt.sound', set);
@@ -19232,11 +19703,13 @@ const Sound = (() => {
   ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => {
     if (touched) return;
     touched = true;
-    setTimeout(sync, 60);
+    setTimeout(() => window.Jukebox && Jukebox.sync(), 60);
   }, true));
   function applyVolume() {
     if (out) out.gain.value = set.vol;
-    live.forEach((x) => x.level && x.level());
+    if (!window.Jukebox) return;
+    Jukebox.sync();
+    Jukebox.level();
   }
 
   /* ---------------------------------------------------- short sounds */
@@ -19406,90 +19879,7 @@ const Sound = (() => {
     };
   }
 
-  /* -------------------------------------------------- shared music */
-  // music/<id>: { name, url | ref | syn, vol, loop, list, play: { on, at, pos } }. The DM starts and stops; every
-  // device plays along at its own volume.
-  const live = new Map();
-  let nagged = false;
-  function sync() {
-    const want = new Map();
-    S.music.forEach((m) => m.play && m.play.on && want.set(m.id, m));
-    live.forEach((x, id) => {
-      const m = want.get(id);
-      if (!m || x.key !== keyOf(m)) {
-        x.stop();
-        live.delete(id);
-      } else {
-        x.m = m;
-        x.level();
-      }
-    });
-    want.forEach((m, id) => !live.has(id) && start(id, m));
-  }
-  const keyOf = (m) => [m.url || '', (m.ref || {}).mapId || '', m.syn || '', m.play && m.play.at].join('|');
-  const levelOf = (m) => Math.max(0, Math.min(1, (m.vol == null ? 0.7 : Number(m.vol) || 0) * set.music));
-  function start(id, m) {
-    const x = { key: keyOf(m), m };
-    if (m.syn) {
-      if (!AMB[m.syn] || !ctx()) return nag();
-      x.amb = ambience(m.syn);
-      x.level = () => x.amb.gain.gain.setTargetAtTime(levelOf(x.m), ac.currentTime, 0.4);
-      x.stop = () => x.amb.stop();
-      x.level();
-      live.set(id, x);
-      return;
-    }
-    const url = m.url ? (/^https:\/\//.test(m.url) ? m.url : null) : null;
-    const file = !url && m.ref && m.ref.mapId ? S.maps.get(m.ref.mapId) : null;
-    if (!url && m.ref && !file) Store.fetchMap(m.ref); // plays once its pieces have arrived
-    const src = url || (file && file.status === 'ready' && file.url);
-    if (!src) return;
-    const a = new Audio();
-    a.preload = 'auto';
-    a.src = src;
-    a.loop = !!m.loop;
-    x.el = a;
-    x.level = () => {
-      a.volume = levelOf(x.m);
-      a.loop = !!x.m.loop;
-    };
-    x.stop = () => {
-      a.pause();
-      a.removeAttribute('src');
-    };
-    x.level();
-    live.set(id, x);
-    const seek = () => {
-      const p = (m.play.pos || 0) + Math.max(0, (Date.now() - (Number(m.play.at) || Date.now())) / 1000);
-      if (a.duration && isFinite(a.duration)) {
-        if (p < a.duration) a.currentTime = p > 2 ? p : 0;
-        else if (m.loop) a.currentTime = p % a.duration;
-      }
-    };
-    a.addEventListener('loadedmetadata', seek, { once: true });
-    a.addEventListener('ended', () => Store.emit('trackend', id));
-    a.addEventListener('error', () => S.dm && x.el && live.get(id) === x && !x.warned && ((x.warned = 1), UI.toast(`“${m.name || 'That track'}” couldn’t be played. The address has to be a sound file this site may load.`, 'warn')));
-    const p = a.play();
-    if (p && p.catch) p.catch((e) => {
-      if (e && e.name === 'NotAllowedError') {
-        live.delete(id);
-        nag();
-      }
-    });
-  }
-  function nag() {
-    if (nagged || touched) return;
-    nagged = true;
-    UI.toast('Music is playing at the table. Tap anywhere to hear it.');
-  }
-  Store.on('music', sync);
-  Store.on('maps', () => S.music.size && sync());
-  const posOf = (id) => {
-    const x = live.get(id);
-    return x && x.el ? { t: x.el.currentTime || 0, d: isFinite(x.el.duration) ? x.el.duration : 0 } : null;
-  };
-
-  return { blip, set, save, sync, AMB, posOf, levelOf };
+  return { blip, set, save, AMB, ambience, ctx };
 })();
 window.Sound = Sound;
 
@@ -19716,6 +20106,867 @@ const Dice3D = (() => {
   return { show };
 })();
 window.Dice3D = Dice3D;
+
+/* ---- jukebox.js ---- */
+/* ===================================================================
+   jukebox.js — plays the table's music on this device: uploaded files
+   and links, the app's own background sounds, and YouTube or SoundCloud
+   in a small window. What plays is decided in music.js (the DM's side);
+   every device follows along at its own volume.
+   =================================================================== */
+const Jukebox = (() => {
+  'use strict';
+  const S = Store.S;
+  const LS = Store.LS;
+  const set = Sound.set;
+  // music/<id>: { name, url | ref | syn, vol, loop, mix, list, o, dur, who, lic, page, play: { on, at, pos } }
+  const live = new Map(); // track id → its player here: { m, s, note, time(), level(), follow(m), stop(), wake() }
+  const closed = new Set(); // "not for me": what this person closed, until the DM stops it
+  const FADE = 600;
+  const now = () => performance.now() / 1000;
+  const web = /^https?:$/.test(location.protocol);
+  const inClaude = () => UI.kit.inClaude();
+  // iPhone and iPad: a page can't set how loud something plays, only the buttons on the side can
+  const fixedVol = (() => {
+    const a = new Audio();
+    a.volume = 0.5;
+    return a.volume !== 0.5;
+  })();
+  let hush = 0; // while the DM listens to something before adding it, the table's music goes quiet for them
+  const levelOf = (m) => (set.mute ? 0 : Math.max(0, Math.min(1, (m.vol == null ? 0.7 : Number(m.vol) || 0) * set.music)) * (hush ? 0.08 : 1));
+
+  // where everyone is in a track, by the clock they share
+  const guess = Tunes.timer();
+  const clock = () => Store.now() + guess.skew;
+  const spotOf = (m, d) => Tunes.spot(m, d, clock());
+
+  /* --------------------------------------- one window of this browser */
+  // Someone with two windows of the same table (the map, and the screen that only watches) must hear the music once.
+  // The window looked at last plays; when it's closed, another one takes over.
+  let mine = true;
+  let asked = false;
+  const quietWindow = Store.WATCH || /[?&]panel=/.test(location.search);
+  function claim(steal) {
+    const name = ['tt.music', location.pathname, location.hash, S.camp].join(' ');
+    let got = false;
+    try {
+      navigator.locks.request(name, steal ? { steal: true } : {}, () => {
+        got = true;
+        mine = true;
+        sync();
+        return new Promise(() => {}); // held until the window closes or another one takes it
+      }).catch(() => {
+        mine = !got; // taken by another window, or this browser won't say: then just play
+        sync();
+        if (got) claim(false);
+      });
+    } catch (e) {
+      mine = true;
+    }
+  }
+  function firstClaim() {
+    asked = true;
+    if (!navigator.locks || inClaude()) return;
+    mine = false;
+    claim(!quietWindow && document.visibilityState === 'visible');
+  }
+
+  /* ------------------------------------------------ what should sound */
+  const srcKey = (m) => [m.url || '', (m.ref || {}).mapId || '', m.syn || ''].join('|');
+  function wanted() {
+    const want = new Map();
+    if (S.cold) return want; // opened without a connection: what was on back then isn't on now
+    let frame = null; // only one small window at a time (YouTube's rule, and there is no room for more): the newest
+    S.music.forEach((m, id) => {
+      if (!m.play || !m.play.on) return;
+      if (!Tunes.framed(m)) want.set(id, m);
+      else if (!frame || (Number(m.play.at) || 0) > (Number(frame.play.at) || 0)) frame = m;
+    });
+    if (frame) want.set(frame.id, frame);
+    return want;
+  }
+  function sync() {
+    if (S.skew == null && S.mode === 'remote' && !S.dm) guess.hear(S.music, Date.now()); // claude.ai
+    const want = wanted();
+    if (want.size && !asked) firstClaim();
+    closed.forEach((id) => !want.has(id) && closed.delete(id));
+    closed.forEach((id) => want.delete(id));
+    // a player who turned the music off doesn't load it either; the DM's page keeps going, it notices when a track ends
+    if (!mine || (set.mute && !S.dm)) want.clear();
+    live.forEach((x, id) => {
+      const m = want.get(id);
+      if (!m || x.key !== srcKey(m)) {
+        live.delete(id);
+        x.stop();
+      } else x.follow(m);
+    });
+    want.forEach((m, id) => !live.has(id) && start(id, m));
+    tidy();
+  }
+  function start(id, m) {
+    const k = Tunes.tuneOf(m).k;
+    let x = null;
+    if (k === 'syn') x = synPlayer(m);
+    else if (k === 'yt' || k === 'sc') x = framePlayer(id, m, k);
+    else if (k === 'file') x = filePlayer(id, m);
+    if (!x) return;
+    x.id = id;
+    x.m = m;
+    x.key = srcKey(m);
+    live.set(id, x);
+    x.go();
+  }
+  const moved = (a, b) => (a.play || {}).at !== (b.play || {}).at || (a.play || {}).pos !== (b.play || {}).pos;
+  // how long a track is, once a player knows: the list shows it, and a playlist goes on even if this device can't play it
+  function learn(x, d) {
+    if (x.told || !S.dm || S.readOnly || !isFinite(d) || d < 1) return;
+    x.told = 1;
+    if (Math.abs((Number(x.m.dur) || 0) - d) > 2) Store.Act.patch('music', x.id, { dur: Math.round(d) });
+  }
+  function over(x) {
+    if (x.s === 'over') return;
+    x.s = 'over';
+    ended(x);
+  }
+  // told a moment later: what follows changes the list of players, which may be being walked through right now
+  const ended = (x) => setTimeout(() => live.get(x.id) === x && Store.emit('trackend', x.id));
+  function fail(x, why) {
+    if (x.s === 'err') return;
+    x.s = 'err';
+    x.note = why;
+    if (S.dm && live.get(x.id) === x) {
+      UI.toast(`“${x.m.name || 'That track'}”: ${why}`, 'warn');
+      ended(x); // a playlist goes on with the next one
+    }
+  }
+
+  /* -------------------------------------------------- the first touch */
+  // Browsers let a page make sound by itself only after a touch, and iPhones only with players a touch has started:
+  // a few are kept ready, and used again.
+  const spare = [];
+  let primed = false;
+  let blocked = false;
+  let nagged = 0;
+  let nag = null; // the message on the screen
+  function silence() {
+    const n = 800;
+    const b = new Uint8Array(44 + n).fill(128);
+    const v = new DataView(b.buffer);
+    const put = (o, t) => [...t].forEach((c, i) => (b[o + i] = c.charCodeAt(0)));
+    put(0, 'RIFF');
+    v.setUint32(4, 36 + n, true);
+    put(8, 'WAVEfmt ');
+    [[16, 16], [24, 8000], [28, 8000], [40, n]].forEach(([o, x]) => v.setUint32(o, x, true));
+    [[20, 1], [22, 1], [32, 1], [34, 8]].forEach(([o, x]) => v.setUint16(o, x, true));
+    put(36, 'data');
+    return 'data:audio/wav;base64,' + btoa(String.fromCharCode(...b));
+  }
+  function prime() {
+    if (primed) return;
+    primed = true;
+    const u = silence();
+    for (let i = 0; i < 4; i++) {
+      const a = new Audio(u);
+      const p = a.play();
+      if (p && p.then) p.then(() => {
+        a.pause();
+        spare.push(a);
+      }, () => (primed = false));
+    }
+  }
+  const take = () => spare.pop() || new Audio();
+  function give(a) {
+    a.pause();
+    a.removeAttribute('src');
+    a.load();
+    if (spare.length < 6) spare.push(a);
+  }
+  function needTap(x) {
+    x.s = 'tap';
+    blocked = true;
+    if (Date.now() - nagged < 60000) return;
+    nagged = Date.now();
+    nag = UI.toast(x.frame ? 'Music is playing at the table. Tap the video to hear it.' : 'Music is playing at the table. Tap anywhere to hear it.');
+  }
+  function calm() {
+    if (nag) nag.remove();
+    nag = null;
+  }
+  // (of a copy: waking one can put a new player in its place, which would be woken again, and again)
+  const wakeAll = (which) => [...live.values()].forEach((x) => which(x) && x.wake && x.wake());
+  ['touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, () => {
+    prime();
+    if (!blocked) return;
+    blocked = false;
+    calm();
+    sync();
+    wakeAll((x) => x.s === 'tap');
+  }, true));
+  // a call, another app or headphones pulled out can stop a phone's music: take it up again when the page is back
+  let backAt = -9;
+  const away = () => document.visibilityState !== 'visible' || now() - backAt < 2; // news from while it was away can come late
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    backAt = now();
+    if (!mine && !quietWindow) claim(true);
+    wakeAll(() => true);
+  });
+
+  /* -------------------------------------------------- the app's own sounds */
+  function synPlayer(m) {
+    const ac = Sound.ctx();
+    if (!Sound.AMB[m.syn]) return null;
+    if (!ac) {
+      const x = { s: 'load', go: () => needTap(x), wake: () => live.delete(x.id) && sync(), level() {}, follow() {}, stop() {} };
+      return x;
+    }
+    const amb = Sound.ambience(m.syn);
+    const x = {
+      s: 'play',
+      go: () => x.level(),
+      level: () => amb.gain.gain.setTargetAtTime(levelOf(x.m), ac.currentTime, 0.4),
+      follow(n) {
+        x.m = n;
+        x.level();
+      },
+      stop: () => amb.stop(),
+    };
+    return x;
+  }
+
+  /* ------------------------------------------------- files and links */
+  function glide(a, to, ms, done) {
+    clearInterval(a._glide);
+    a._glide = 0;
+    if (fixedVol || ms <= 0) {
+      if (!fixedVol) a.volume = to;
+      return done && done();
+    }
+    const from = a.volume;
+    const t0 = performance.now();
+    a._glide = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      a.volume = from + (to - from) * k;
+      if (k < 1) return;
+      clearInterval(a._glide);
+      a._glide = 0;
+      if (done) done();
+    }, 40);
+  }
+  const host = (u) => {
+    try {
+      return new URL(u).hostname.replace(/^www\./, '');
+    } catch (e) {
+      return 'that site';
+    }
+  };
+  const again = new Map(); // uploaded files whose pieces didn't come: tried again twice
+  function filePlayer(id, m) {
+    let src = m.url;
+    if (!src) {
+      const f = S.maps.get(m.ref.mapId);
+      if (!f) Store.fetchMap(m.ref); // plays once its pieces have arrived
+      else if (f.status === 'error' && !f.again && (again.get(m.ref.mapId) || 0) < 2) {
+        f.again = 1;
+        again.set(m.ref.mapId, (again.get(m.ref.mapId) || 0) + 1);
+        setTimeout(() => S.music.has(id) && Store.fetchMap(m.ref), 4000);
+      }
+      if (!f || f.status !== 'ready') return null;
+      src = f.url;
+    }
+    const a = take();
+    const ears = new AbortController();
+    const on = (ev, fn) => a.addEventListener(ev, fn, { signal: ears.signal });
+    const x = { s: 'load', note: '' };
+    const effect = m.mix && !m.loop; // a door that slams doesn't fade in
+    let faded = false;
+    let tries = 0;
+    // to the spot where the others are
+    const place = (exact) => {
+      const d = a.duration;
+      if (!d || !isFinite(d)) return;
+      // a few sites only send a file from its beginning; asked for the middle, a browser would start it again
+      x.fix = a.seekable.length && a.seekable.end(a.seekable.length - 1) < Math.min(1, d) ? 1 : 0;
+      const p = spotOf(x.m, d);
+      if (p == null) {
+        a.pause();
+        return over(x);
+      }
+      if (!x.fix && Math.abs(p - a.currentTime) > (exact ? 0.7 : 2)) a.currentTime = p; // less isn't worth a jump that everyone hears
+    };
+    x.go = () => {
+      const p = a.play();
+      if (p && p.catch) p.catch((e) => e && e.name === 'NotAllowedError' && live.get(id) === x && needTap(x));
+    };
+    x.level = () => {
+      const v = levelOf(x.m);
+      a.loop = !!x.m.loop;
+      a.muted = !v;
+      if (faded || effect) glide(a, v, a.paused ? 0 : 150);
+    };
+    x.follow = (n) => {
+      const jump = moved(x.m, n);
+      x.m = n;
+      x.level();
+      if (!jump || x.s === 'err') return;
+      x.s = 'load';
+      place(true);
+      if (x.s !== 'over') x.go();
+    };
+    x.wake = () => {
+      if (!a.paused || x.s === 'over' || x.s === 'err') return;
+      place(true);
+      if (x.s !== 'over') x.go();
+    };
+    x.time = () => ({ t: a.currentTime || 0, d: isFinite(a.duration) ? a.duration || 0 : 0 });
+    x.stop = () => {
+      ears.abort();
+      glide(a, 0, a.paused || effect ? 0 : FADE, () => give(a));
+    };
+    on('loadedmetadata', () => {
+      learn(x, a.duration);
+      place();
+    });
+    on('playing', () => {
+      x.s = 'play';
+      x.note = '';
+      if (faded) return;
+      faded = true;
+      glide(a, levelOf(x.m), effect || !levelOf(x.m) ? 0 : FADE);
+    });
+    on('waiting', () => x.s === 'play' && (x.s = 'load'));
+    // a jump inside what is loaded already doesn't always say "playing" again
+    on('timeupdate', () => x.s === 'load' && !a.paused && !a.seeking && a.readyState > 2 && (x.s = 'play'));
+    on('ended', () => over(x));
+    on('error', () => {
+      if (live.get(id) !== x) return;
+      if (m.url && tries++ < 1) {
+        // a busy site answers the second time
+        return setTimeout(() => {
+          if (live.get(id) !== x) return;
+          a.src = src;
+          a.load();
+          x.go();
+        }, 2500);
+      }
+      if (m.ref && !m.url && !again.get(m.ref.mapId)) {
+        // the copy this page had may be gone (its file was moved): get it from the table again
+        again.set(m.ref.mapId, 1);
+        S.maps.delete(m.ref.mapId);
+        live.delete(id);
+        x.stop();
+        return sync();
+      }
+      fail(x, m.url ? `it couldn’t be loaded from ${host(m.url)}.` : 'this device can’t play that kind of file. MP3 works everywhere.');
+    });
+    a.preload = 'auto';
+    a.loop = !!m.loop;
+    a.muted = !levelOf(m);
+    if (!fixedVol) a.volume = effect ? levelOf(m) : 0;
+    a.src = src;
+    return x;
+  }
+  // big files don't stay in a phone's memory for the whole evening (the browser still has their pieces when a server sent them)
+  const heard = [];
+  function tidy() {
+    if (!S.server) return;
+    live.forEach((x) => {
+      const id = !x.m.url && x.m.ref && x.m.ref.mapId;
+      if (!id || heard[heard.length - 1] === id) return;
+      if (heard.includes(id)) heard.splice(heard.indexOf(id), 1);
+      heard.push(id);
+    });
+    while (heard.length > 4) {
+      const id = heard.shift();
+      const f = S.maps.get(id);
+      if ([...live.values()].some((x) => x.m.ref && x.m.ref.mapId === id)) continue;
+      if (f && f.url) setTimeout(() => URL.revokeObjectURL(f.url), 2000);
+      S.maps.delete(id);
+    }
+  }
+
+  /* ---------------------------------------- YouTube and SoundCloud */
+  // Their own players in a frame, spoken to with messages (what their own scripts do; those aren't loaded, so nothing of
+  // theirs runs in this page). YouTube asks for a player that is at least 200 by 200, in sight, with nothing over it.
+  const YT = 'https://www.youtube.com';
+  const SC = 'https://w.soundcloud.com';
+  function makeFrame(url, name) {
+    const f = document.createElement('iframe');
+    f.referrerPolicy = 'strict-origin-when-cross-origin'; // our pages don't tell others where they are; YouTube won't play without it
+    f.allow = 'autoplay; encrypted-media; picture-in-picture';
+    f.title = name;
+    f.src = url;
+    return f;
+  }
+  function talk(f, kind, hear) {
+    const to = kind === 'yt' ? YT : SC;
+    let timer = 0;
+    const t = { on: false };
+    const post = (o) => {
+      try {
+        f.contentWindow.postMessage(JSON.stringify(o), to);
+      } catch (e) { /* the frame is gone */ }
+    };
+    const hello = () => (kind === 'yt' ? post({ event: 'listening', id: 1, channel: 'widget' }) : post({ method: 'addEventListener', value: 'ready' }));
+    t.cmd = (what, ...args) => (kind === 'yt' ? post({ event: 'command', func: what, args, id: 1, channel: 'widget' }) : post(args.length ? { method: what, value: args[0] } : { method: what }));
+    const ear = (e) => {
+      if (e.source !== f.contentWindow || e.origin !== to) return;
+      let j = null;
+      try {
+        j = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+      } catch (er) {
+        return;
+      }
+      if (!j || typeof j !== 'object') return;
+      if (!t.on) {
+        t.on = true;
+        clearInterval(timer);
+        if (kind === 'yt') ['onReady', 'onStateChange', 'onError', 'onAutoplayBlocked'].forEach((ev) => t.cmd('addEventListener', ev));
+      }
+      if (kind === 'yt') t.hear(j.event, j.info);
+      else t.hear(j.method, j.value);
+    };
+    t.hear = hear;
+    window.addEventListener('message', ear);
+    f.addEventListener('load', () => {
+      let n = 0;
+      clearInterval(timer);
+      hello();
+      timer = setInterval(() => (t.on || ++n > 60 ? clearInterval(timer) : hello()), 250);
+    });
+    t.end = () => {
+      clearInterval(timer);
+      window.removeEventListener('message', ear);
+    };
+    return t;
+  }
+
+  /* the small window itself: in a corner, moved by its title bar */
+  const CORNERS = ['tl', 'tr', 'br', 'bl'];
+  const Win = { el: null, kind: '', talk: null, x: null, end: 0 };
+  function build() {
+    const el = document.createElement('section');
+    el.id = 'tune';
+    el.setAttribute('aria-label', 'Music player');
+    el.innerHTML = `<div class="tune-head"><span class="tune-name"></span><button type="button" data-t="move" aria-label="Move to another corner">${UI.kit.icon('move').__html}</button><button type="button" data-t="mute"></button><button type="button" data-t="close" aria-label="Close it for me only">${UI.kit.icon('x').__html}</button></div><div class="tune-box"></div><p class="tune-note" hidden></p>`;
+    const saved = LS.get('tt.tune', '');
+    corner(el, CORNERS.includes(saved) ? saved : UI.kit.isWide() ? 'bl' : 'tl');
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-t]');
+      if (!b) return;
+      if (b.dataset.t === 'mute') {
+        Sound.save({ mute: set.mute ? 0 : 1 });
+        Store.emit('music'); // the Music tab shows it too
+      }
+      if (b.dataset.t === 'move') corner(el, CORNERS[(CORNERS.indexOf(el.dataset.c) + 1) % 4], true);
+      if (b.dataset.t === 'close' && Win.x) hide(Win.x.id);
+    });
+    const head = el.querySelector('.tune-head');
+    head.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button') || e.button) return;
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      head.setPointerCapture(e.pointerId);
+      el.classList.add('moving'); // the frame would swallow the finger
+      const move = (ev) => (el.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px)`);
+      const drop = () => {
+        const r = el.getBoundingClientRect();
+        head.removeEventListener('pointermove', move);
+        el.classList.remove('moving');
+        el.style.transform = '';
+        corner(el, (r.top + r.height / 2 < innerHeight / 2 ? 't' : 'b') + (r.left + r.width / 2 < innerWidth / 2 ? 'l' : 'r'), true);
+      };
+      head.addEventListener('pointermove', move);
+      head.addEventListener('pointerup', drop, { once: true });
+      head.addEventListener('pointercancel', drop, { once: true });
+    });
+    document.body.append(el);
+    return el;
+  }
+  function corner(el, c, keep) {
+    el.dataset.c = c;
+    if (keep) LS.set('tt.tune', c);
+    if (Win.el) place();
+  }
+  // panels and sheets leave room for the window on a phone (see style.css)
+  function place() {
+    const on = !!(Win.el && !Win.el.hidden);
+    document.body.classList.toggle('tune-on', on);
+    ['t', 'b', 'l', 'r'].forEach((k) => document.body.classList.toggle('tune-' + k, on && Win.el.dataset.c.includes(k)));
+  }
+  function paintWin() {
+    const x = Win.x;
+    if (!Win.el || !x) return;
+    Win.el.querySelector('.tune-name').textContent = x.m.name || 'Music';
+    const mu = Win.el.querySelector('[data-t=mute]');
+    mu.innerHTML = UI.kit.icon(set.mute ? 'mute' : 'vol').__html;
+    mu.setAttribute('aria-label', set.mute ? 'Sound on' : 'Sound off for me');
+    const n = Win.el.querySelector('.tune-note');
+    const text = x.s === 'tap' ? 'Tap the video to hear it.' : x.s === 'err' ? x.note : x.s === 'paused' ? 'Paused, only for you.' : '';
+    n.textContent = text;
+    n.hidden = !text;
+  }
+  function loadWin(kind, url, x) {
+    clearTimeout(Win.end);
+    Win.el = Win.el || build();
+    Win.el.hidden = false;
+    Win.el.dataset.k = kind;
+    Win.x = x;
+    if (Win.talk) Win.talk.end();
+    const f = makeFrame(url, kind === 'yt' ? 'YouTube' : 'SoundCloud');
+    Win.kind = kind;
+    Win.talk = talk(f, kind, x.hear);
+    Win.el.querySelector('.tune-box').replaceChildren(f);
+    place();
+    paintWin();
+  }
+  // the window stays a moment: the next video of a playlist goes on in it (on an iPhone that saves another tap)
+  function leaveWin(x) {
+    if (Win.x !== x) return;
+    Win.x = null;
+    clearTimeout(Win.end);
+    Win.end = setTimeout(() => {
+      if (Win.talk) Win.talk.end();
+      Win.talk = null;
+      Win.kind = '';
+      Win.el.querySelector('.tune-box').replaceChildren();
+      Win.el.hidden = true;
+      place();
+    }, 1500);
+  }
+  function framePlayer(id, m, kind) {
+    const tune = Tunes.tuneOf(m);
+    const x = { s: 'load', note: '', frame: 1 };
+    const yt = kind === 'yt';
+    const isSet = !yt && /\/sets\//.test(tune.url);
+    let st = -1; // YouTube's numbers: -1 not started, 0 over, 1 playing, 2 paused, 3 loading, 5 ready to go
+    let t = 0;
+    let d = Number(m.dur) || 0;
+    let seen = 0; // when it last said where it is
+    let sure = !yt; // it's our video that it talks about, not the one before
+    let onAir = false; // a live broadcast has no spot to go to
+    let fixes = 0;
+    let fixed = 0;
+    let wait = 0;
+    let held = false; // the phone paused it, not the person
+    const cmd = (...a) => Win.x === x && Win.talk && Win.talk.cmd(...a);
+    const jump = (p) => (yt ? cmd('seekTo', p, true) : cmd('seekTo', Math.round(p * 1000)));
+    const play = () => cmd(yt ? 'playVideo' : 'play');
+    const set2 = (s) => {
+      x.s = s;
+      paintWin();
+    };
+    x.time = () => ({ t: t + (st === 1 ? Math.max(0, now() - seen) : 0), d });
+    let said = -1; // only what changes is sent: someone may have used the player's own buttons
+    x.level = () => {
+      const v = Math.round(levelOf(x.m) * 100);
+      paintWin();
+      if (v === said) return;
+      if (yt && (said < 0 || !v !== !said)) cmd(v ? 'unMute' : 'mute');
+      if (v || !yt) cmd('setVolume', v);
+      said = v;
+    };
+    // to where the others are. After an advert, or on a slow line, it falls behind; it isn't pushed around endlessly
+    const align = (exact) => {
+      if (st !== 1 || onAir || isSet || !d) return;
+      const p = spotOf(x.m, d);
+      if (p == null) return end();
+      if (Math.abs(p - x.time().t) < (exact ? 1 : 3)) return;
+      if (!exact && (fixes > 3 || now() - fixed < 6)) return;
+      fixes++;
+      fixed = now();
+      t = p;
+      seen = now();
+      jump(p);
+    };
+    const end = () => {
+      if (!x.m.loop) return over(x);
+      st = -1;
+      jump(0);
+      play();
+    };
+    const state = (s) => {
+      if (s === st || (s === 0 && !sure)) return;
+      st = s;
+      if (s === 1) {
+        clearTimeout(wait);
+        calm();
+        held = false;
+        fixes = 0;
+        set2('play');
+        seen = now();
+        align();
+      } else if (s === 0) end();
+      else if (s === 3) patience(20000, tapPlease); // it is loading
+      else if (s === 2) {
+        held = away();
+        set2('paused');
+        if (held && document.visibilityState === 'visible') x.wake();
+      }
+      else if (s === 5) play();
+    };
+    const tapPlease = () => {
+      needTap(x);
+      paintWin();
+    };
+    const patience = (ms, fn) => {
+      clearTimeout(wait);
+      wait = setTimeout(() => live.get(id) === x && x.s === 'load' && fn(), ms);
+    };
+    const begin = () => {
+      said = -1;
+      x.level();
+      play();
+      patience(7000, tapPlease);
+    };
+    x.hear = (ev, v) => {
+      if (yt) {
+        if (ev === 'onError') return broken(Tunes.ytProblem(Number(v)));
+        if (ev === 'onAutoplayBlocked') return tapPlease();
+        if (ev === 'onReady') return begin();
+        if (ev === 'onStateChange') return state(Number(v));
+        if (!v || typeof v !== 'object') return;
+        const vd = v.videoData;
+        if (vd && vd.video_id) {
+          sure = vd.video_id === tune.id;
+          onAir = !!vd.isLive;
+          if (sure && vd.title && S.dm && !S.readOnly && x.m.name === 'YouTube video') Store.Act.patch('music', id, { name: String(vd.title).slice(0, 60) });
+        }
+        if (!sure) return;
+        if (v.duration > 0 && !onAir) learn(x, (d = v.duration));
+        if (typeof v.currentTime === 'number') {
+          t = v.currentTime;
+          seen = now();
+        }
+        if (typeof v.playerState === 'number') state(v.playerState);
+        return align();
+      }
+      if (ev === 'ready') {
+        ['play', 'pause', 'finish', 'playProgress', 'error'].forEach((e) => cmd('addEventListener', e));
+        cmd('getDuration');
+        return begin();
+      }
+      if (ev === 'getDuration' && v > 0 && !isSet) learn(x, (d = v / 1000));
+      if (ev === 'playProgress' && v && typeof v.currentPosition === 'number') {
+        t = v.currentPosition / 1000;
+        seen = now();
+        state(1);
+        align();
+      }
+      if (ev === 'play') state(1);
+      if (ev === 'pause') state(2);
+      if (ev === 'error') broken('SoundCloud couldn’t play it here.');
+      if (ev === 'finish') {
+        st = -1;
+        if (!isSet) return end();
+        set2('load');
+        patience(5000, end); // a set goes on by itself
+      }
+    };
+    const broken = (why) => {
+      clearTimeout(wait);
+      fail(x, why);
+      paintWin();
+    };
+    x.go = () => {
+      if (inClaude()) return broken('videos and links from other sites don’t play inside Claude. They do on the table’s own website.');
+      const from = spotOf(m, Number(m.dur) || 0);
+      if (from == null) return over(x);
+      if (yt && Win.kind === 'yt' && Win.talk && Win.talk.on) {
+        clearTimeout(Win.end);
+        Win.x = x;
+        Win.talk.hear = x.hear;
+        cmd('loadVideoById', { videoId: tune.id, startSeconds: Math.floor(from) });
+        return begin();
+      }
+      loadWin(kind, Tunes.frameUrl(tune, { origin: web ? location.origin : '', start: from, mute: !levelOf(m) }), x);
+      patience(15000, () => broken(`${yt ? 'YouTube' : 'SoundCloud'} can’t be reached from this device.`));
+    };
+    x.follow = (n) => {
+      const hop = moved(x.m, n);
+      x.m = n;
+      x.level();
+      if (!hop) return;
+      fixes = 0;
+      if (x.s === 'err') return;
+      if (x.s === 'over' || x.s === 'paused') {
+        set2('load');
+        st = -1;
+        jump(spotOf(n, d) || 0);
+        return play();
+      }
+      align(true);
+    };
+    x.wake = () => {
+      if (x.s !== 'tap' && !held) return;
+      held = false;
+      play();
+    };
+    x.stop = () => {
+      clearTimeout(wait);
+      const v = levelOf(x.m) * 100;
+      const steps = st === 1 && v ? 5 : 0;
+      for (let i = 1; i < steps; i++) setTimeout(() => (!Win.x || Win.x === x) && Win.talk && Win.talk.cmd('setVolume', Math.round((v * (steps - i)) / steps)), i * 90);
+      setTimeout(() => !Win.x && Win.talk && Win.talk.cmd(yt ? 'pauseVideo' : 'pause'), steps * 90);
+      leaveWin(x);
+    };
+    return x;
+  }
+  function hide(id) {
+    closed.add(id);
+    sync();
+    Store.emit('music');
+    UI.toast('Closed for you. The others still hear it. You can open it again under Tools, Music.');
+  }
+  function show(id) {
+    closed.delete(id);
+    sync();
+  }
+
+  /* --------------------------------------------- before it is added */
+  let pre = null;
+  function quiet(on) {
+    if (!!hush === !!on) return;
+    hush = on ? 1 : 0;
+    level();
+  }
+  // listen to something first, only on this device. hear('play' | 'err' | 'end')
+  function preview(src, hear) {
+    stopPreview();
+    const a = take();
+    const ears = new AbortController();
+    const on = (ev, fn) => a.addEventListener(ev, fn, { signal: ears.signal });
+    pre = { a, ears, hear };
+    quiet(true);
+    on('playing', () => hear('play'));
+    on('ended', () => stopPreview());
+    on('error', () => {
+      hear('err');
+      stopPreview();
+    });
+    a.loop = false;
+    a.muted = false;
+    if (!fixedVol) a.volume = Math.max(0.2, set.music);
+    a.src = src;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+  }
+  function stopPreview() {
+    if (!pre) return;
+    const o = pre;
+    pre = null;
+    o.ears.abort();
+    give(o.a);
+    quiet(false);
+    o.hear('end');
+  }
+  // can this browser play that address, and how long is it? { ok, dur, slow }
+  function probe(url, ms) {
+    return new Promise((res) => {
+      const a = document.createElement('audio');
+      let timer = 0;
+      const done = (r) => {
+        clearTimeout(timer);
+        a.onerror = a.onloadedmetadata = null;
+        a.removeAttribute('src');
+        a.load();
+        res(r);
+      };
+      timer = setTimeout(() => done({ ok: 0, slow: 1 }), ms || 12000);
+      a.preload = 'metadata';
+      a.muted = true;
+      a.onloadedmetadata = () => done({ ok: 1, dur: isFinite(a.duration) ? Math.round(a.duration) : 0 });
+      a.onerror = () => done({ ok: 0 });
+      a.src = url;
+    });
+  }
+  // YouTube's own answer about a video: { name, who }, { bad } when other sites may not show it, or null
+  async function aboutVideo(id) {
+    try {
+      const r = await fetch(`${YT}/oembed?format=json&url=` + encodeURIComponent(`${YT}/watch?v=${id}`), { credentials: 'omit' });
+      if (r.status === 401 || r.status === 403) return { bad: 'Its owner doesn’t let other sites play this video. Pick another one.' };
+      if (r.status === 400 || r.status === 404) return { bad: 'This video was removed or is private.' };
+      const j = await r.json();
+      return { name: String(j.title || '').slice(0, 60), who: String(j.author_name || '').slice(0, 60) };
+    } catch (e) {
+      return null; // no answer: it may still play
+    }
+  }
+  // the videos of a playlist, as its own player lists them; it is shown in `box` and doubles as a preview
+  function readList(list, box) {
+    return new Promise((res, rej) => {
+      const f = makeFrame(Tunes.frameUrl({ k: 'ytl', list }, { cue: 1, origin: web ? location.origin : '' }), 'YouTube');
+      let t = null;
+      const done = (fn, v) => {
+        clearTimeout(timer);
+        t.end();
+        fn(v);
+      };
+      const timer = setTimeout(() => done(rej, new Error('YouTube didn’t answer. Try again, or paste the videos one by one.')), 15000);
+      t = talk(f, 'yt', (ev, v) => {
+        if (v && Array.isArray(v.playlist) && v.playlist.length) done(res, v.playlist.filter((id) => /^[A-Za-z0-9_-]{11}$/.test(id)));
+        else if (ev === 'onError') done(rej, new Error('That playlist is private, or its first video isn’t allowed on other sites. Paste its videos one by one.'));
+      });
+      box.replaceChildren(f);
+    });
+  }
+
+  /* ------------------------------------------------- for the Music tab */
+  // where a track is on this device: s = off | load | play | tap | paused | err | over | closed | mute | other;
+  // fix: it can only play from its beginning
+  function state(id) {
+    const m = S.music.get(id);
+    const d = Number(m && m.dur) || 0;
+    if (!m || !m.play || !m.play.on || S.cold) return { s: 'off', t: Number(m && m.play && m.play.pos) || 0, d };
+    const p = spotOf(m, d);
+    const out = { s: 'load', t: p == null ? d : p, d };
+    const x = live.get(id);
+    if (x) {
+      const c = x.time ? x.time() : null;
+      if (c && (c.t || c.d)) Object.assign(out, { t: c.t, d: c.d || d });
+      return Object.assign(out, { s: x.s, note: x.note, fix: x.fix || 0 });
+    }
+    if (closed.has(id)) out.s = 'closed';
+    else if (set.mute && !S.dm) out.s = 'mute';
+    else if (!mine) out.s = 'other';
+    else if (m.ref && !m.url) {
+      const f = S.maps.get(m.ref.mapId) || {};
+      if (f.status === 'error') Object.assign(out, { s: 'err', note: 'the file couldn’t be loaded.' });
+      else out.p = f.progress || 0;
+    }
+    return out;
+  }
+  const posOf = (id) => {
+    const x = live.get(id);
+    return x && x.time && x.s === 'play' ? x.time() : null;
+  };
+  function level() {
+    live.forEach((x) => x.level());
+  }
+  // The end of a track is noticed by the DM's own player. Where that one can't play it (closed, blocked, not allowed),
+  // the clock does it, so a playlist never gets stuck.
+  setInterval(() => {
+    if (!S.dm || S.readOnly) return;
+    S.music.forEach((m, id) => {
+      if (!m.play || !m.play.on || m.loop || m.syn || !m.dur) return;
+      const x = live.get(id);
+      if (Tunes.at(m.play, clock()) > m.dur + 4 && !(x && x.s === 'play')) Store.emit('trackend', id);
+    });
+  }, 3000);
+  Store.on('music', sync);
+  Store.on('warm', sync);
+  Store.on('maps', () => S.music.size && sync());
+  // the volume was changed in another window of this browser
+  window.addEventListener('storage', (e) => {
+    if (!e.key || !/tt\.sound$/.test(e.key)) return;
+    Object.assign(set, LS.get('tt.sound', {}));
+    sync();
+    level();
+  });
+
+  return { sync, level, quiet, framed: () => !!Win.x, state, posOf, hide, show, preview, stopPreview, probe, aboutVideo, readList, claim: () => claim(true), now: clock, fixedVol, _live: live, _win: Win };
+})();
+window.Jukebox = Jukebox;
 
 /* ---- chat.js ---- */
 /* ===================================================================
@@ -20564,7 +21815,7 @@ const Chat = (() => {
     Sheet.open({
       title: 'Chat, dice and sound',
       render: () => html`<div class="field"><span>Chat</span><div class="chips">${chip('time', ST.time, 'Times')}${chip('ava', ST.ava, 'Pictures')}${chip('bar', ST.bar, 'Macro bar on the map')}</div></div>
-        <div class="field"><span>Dice and sounds on this device</span><div class="chips">${chip('dice3d', X.dice3d, '3D dice')}${chip('on', X.on, 'Table sounds')}</div></div>
+        <div class="field"><span>Dice and sounds on this device</span><div class="chips">${chip('dice3d', X.dice3d, '3D dice')}${chip('on', X.on, 'Table sounds')}${chip('mute', !X.mute, 'Music')}</div></div>
         <label class="field"><span>Sound volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${X.vol}"></label>
         <label class="field"><span>Music volume</span><input type="range" id="sMus" min="0" max="1" step="0.05" value="${X.music}"></label>
         <div class="btn-row"><button type="button" class="btn btn-sm" data-act="arch">${icon('scroll')} Everything said and rolled</button>${K.inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="pop">Open chat in its own window</button>`}<button type="button" class="btn btn-sm btn-ghost" data-act="clear-me">Clear only my view</button>${S.dm ? html`<button type="button" class="btn btn-danger btn-sm" data-act="clear">Clear for everyone</button>` : ''}</div>`,
@@ -20981,8 +22232,8 @@ if (typeof module !== 'undefined') module.exports = Loot;
 /* ---- table.js ---- */
 /* ===================================================================
    table.js — everything around the map: the journal, macros, cards and
-   hands, roll tables, music, shops and treasure, the rules search, the
-   art library, and moving things between campaigns.
+   hands, roll tables, shops and treasure, the rules search, the art
+   library, and moving things between campaigns. Music is in music.js.
    =================================================================== */
 const Table = (() => {
   'use strict';
@@ -21016,12 +22267,6 @@ const Table = (() => {
   };
   const bare = (n) => cut(String(n || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ').trim(), 60);
   async function addFile(file, kind, extra) {
-    if (kind === 'snd') {
-      if (!/^audio\//.test(file.type) && !/\.(mp3|ogg|oga|wav|m4a|aac|flac|opus|webm)$/i.test(file.name)) throw new Error('That isn’t a sound file.');
-      if (file.size > 12 * 1048576) throw new Error('That sound is over 12 MB. Save it as a smaller MP3 or OGG first.');
-      const ref = await Store.storeBlob(file, extra && extra.progress, file.type || 'audio/mpeg');
-      return ref;
-    }
     const p = await Store.preparePicture(file, 1600, 900000);
     const ref = await Store.storeBlob(p.blob, null, p.mime);
     const doc = Object.assign({ name: bare(file.name) || 'Picture', kind: kind || 'img', w: p.w, h: p.h }, ref, extra || {});
@@ -21298,7 +22543,7 @@ const Table = (() => {
   function tools() {
     const tabs = TOOL_TABS.filter((x) => !x[3] || S.dm);
     if (!tabs.some((x) => x[0] === T.tab)) T.tab = 'rules';
-    const body = { rules, macros, cards, tables, shops, music, files, move }[T.tab];
+    const body = { rules, macros, cards, tables, shops, music: Music.panel, files, move }[T.tab];
     return html`<div class="panel-head"><h2>Tools</h2>${S.dm ? html`<button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes</button>` : ''}</div>
       <div class="tool-tabs" role="tablist">${tabs.map(([k, l, i]) => html`<button type="button" role="tab" class="tool-tab" data-act="tab" data-t="${k}" aria-selected="${T.tab === k}">${icon(i)}<span>${l}</span></button>`)}</div>${body()}`;
   }
@@ -22237,99 +23482,6 @@ const Table = (() => {
     });
   }
 
-  /* ------------------------------------------------------------ music */
-  const LISTS = [['', 'One track at a time'], ['order', 'One after another'], ['shuffle', 'Shuffled'], ['all', 'All together']];
-  const playing = () => [...S.music.values()].filter((m) => m.play && m.play.on);
-  const startTrack = (id) => A.patch('music', id, { play: { on: 1, at: Date.now(), pos: 0 } });
-  const stopTrack = (id) => {
-    const p = Sound.posOf(id);
-    return A.patch('music', id, { play: { on: 0, at: 0, pos: p ? Math.round(p.t) : 0 } });
-  };
-  function stopList(name) {
-    [...S.music.values()].forEach((m) => m.play && m.play.on && (name == null || (m.list || '') === name) && stopTrack(m.id));
-    const pl = Object.assign({}, S.game.pl);
-    if (name == null) Object.keys(pl).forEach((k) => (pl[k] = 0));
-    else pl[keyOf(name)] = 0;
-    A.setGame({ pl });
-  }
-  const keyOf = (name) => 'l' + Core.slug(name || 'x');
-  const inList = (name) => [...S.music.values()].filter((m) => (m.list || '') === name).sort(byName('name'));
-  function playList(name, mode) {
-    stopList(name);
-    const l = inList(name);
-    if (!l.length) return;
-    if (mode === 'all') l.forEach((m) => startTrack(m.id));
-    else {
-      startTrack(mode === 'shuffle' ? l[Core.rollDie(l.length) - 1].id : l[0].id);
-      A.setGame({ pl: Object.assign({}, S.game.pl, { [keyOf(name)]: { n: name, mode } }) });
-    }
-  }
-  // the DM's page moves the playlist on when a track ends
-  Store.on('trackend', (id) => {
-    if (!S.dm || S.readOnly) return;
-    const m = S.music.get(id);
-    if (!m || m.loop) return;
-    stopTrack(id);
-    const pl = S.game.pl && S.game.pl[keyOf(m.list || '')];
-    if (!pl || !pl.mode || !m.list) return;
-    const l = inList(m.list);
-    const i = l.findIndex((x) => x.id === id);
-    const others = l.filter((x) => x.id !== id);
-    const nx = pl.mode === 'shuffle' && others.length ? others[Core.rollDie(others.length) - 1] : l[(i + 1) % l.length];
-    if (nx) startTrack(nx.id);
-  });
-  function music() {
-    const X = Sound.set;
-    const list = [...S.music.values()];
-    const names = [...new Set(list.map((m) => m.list || ''))].sort();
-    const row = (m) => html`<div class="row"><button type="button" class="btn btn-icon btn-sm ${m.play && m.play.on ? 'btn-primary' : ''}" data-act="mu-play" data-id="${m.id}" aria-label="${m.play && m.play.on ? 'Stop' : 'Play'} ${m.name}">${icon(m.play && m.play.on ? 'pause' : 'play')}</button><button type="button" class="main bare" data-act="mu-edit" data-id="${m.id}"><span class="title">${m.name || 'Track'}</span><span class="sub">${m.syn ? 'Background sound' : m.url ? 'From the web' : 'Uploaded'}${m.loop && !m.syn ? ' · repeats' : ''}</span></button><input type="range" class="vol" data-mv="${m.id}" id="mv-${m.id}" min="0" max="1" step="0.05" value="${m.vol == null ? 0.7 : m.vol}" aria-label="Volume of ${m.name}"></div>`;
-    return html`<label class="field"><span>Music volume on this device</span><input type="range" id="muVol" min="0" max="1" step="0.05" value="${X.music}"></label>
-      ${S.dm ? html`<div class="btn-row"><label class="btn btn-primary btn-sm">${icon('upload')} Add sound files<input type="file" id="muFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.opus" multiple class="sr"></label>${K.inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="mu-url">From a web address</button>`}${playing().length ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="mu-stop">Stop everything</button>` : ''}</div>
-        <div class="field"><span>Background sounds, made by the app</span><div class="chips">${Object.entries(Sound.AMB).map(([k, l]) => {
-          const m = list.find((x) => x.syn === k);
-          return html`<button type="button" class="chip" data-act="mu-amb" data-k="${k}" aria-pressed="${!!(m && m.play && m.play.on)}">${l}</button>`;
-        })}</div></div>
-        ${names.map((n) => {
-          const l = inList(n).filter((m) => !m.syn || !n);
-          const shown = l.filter((m) => !m.syn || (m.play && m.play.on));
-          if (!shown.length) return '';
-          return n ? html`<div class="card"><div class="card-title"><h3>${n}</h3></div><div class="btn-row">${LISTS.slice(1).map(([k, lb]) => html`<button type="button" class="btn btn-sm" data-act="mu-list" data-n="${n}" data-m="${k}">${lb}</button>`)}<button type="button" class="btn btn-sm btn-ghost" data-act="mu-lstop" data-n="${n}">Stop</button></div><div class="list">${shown.map(row)}</div></div>` : html`<div class="list">${shown.map(row)}</div>`;
-        })}
-        <p class="hint">Everyone at the table hears what you play, each at their own volume. Uploads can be up to 12 MB. Only use music you’re allowed to.</p>`
-        : playing().length ? html`<div class="list">${playing().map((m) => html`<div class="row">${icon('music')}<span class="main"><span class="title">${m.name}</span></span></div>`)}</div>` : html`<p class="hint">Nothing is playing. The DM chooses the music.</p>`}`;
-  }
-  function trackSheet(id) {
-    const m = id ? S.music.get(id) : null;
-    const st = Object.assign({ name: '', url: '', loop: 0, list: '' }, m || {});
-    Sheet.open({
-      title: m ? 'Track' : 'Sound from a web address',
-      render: () => html`<label class="field"><span>Name</span><input type="text" id="tkN" maxlength="60" value="${st.name}"></label>
-        ${m && !m.url ? '' : html`<label class="field"><span>Address of a sound file (https, ending in .mp3 or .ogg)</span><input type="url" id="tkU" maxlength="600" value="${st.url || ''}" placeholder="https://"></label><p class="hint">It has to be a direct link to a file. Each player’s browser gets it from that website, and pages from YouTube or Spotify won’t play here.</p>`}
-        <label class="field"><span>Playlist</span><input type="text" id="tkL" maxlength="40" value="${st.list || ''}" list="tkLs" placeholder="Battle"><datalist id="tkLs">${[...new Set([...S.music.values()].map((x) => x.list).filter(Boolean))].map((x) => html`<option value="${x}"></option>`)}</datalist></label>
-        <button type="button" class="chip" data-act="loop" aria-pressed="${!!st.loop}">Repeats</button>
-        <div class="btn-row end">${m ? html`<button type="button" class="btn btn-danger" data-act="del">${icon('trash')} Delete</button>` : ''}<button type="button" class="btn btn-primary" data-act="save">${icon('check')} Save</button></div>`,
-      act(a, b, e, redraw) {
-        st.name = $('#tkN').value;
-        st.list = $('#tkL').value;
-        if ($('#tkU')) st.url = $('#tkU').value.trim();
-        if (a === 'loop') {
-          st.loop = st.loop ? 0 : 1;
-          return redraw();
-        }
-        if (a === 'del') return confirmSheet(`Delete “${m.name}”?`, 'The track goes away for everyone.', 'Delete', () => {
-          if (m.ref) Store.dropBlob(m.ref);
-          A.remove('music', m.id);
-        });
-        if (!(m && !m.url) && !/^https:\/\/[^\s]+$/.test(st.url)) return toast('That needs to be a full https address.', 'warn');
-        const doc = { name: cut(st.name.trim(), 60) || 'Track', list: cut(st.list.trim(), 40), loop: st.loop ? 1 : 0 };
-        if (st.url) doc.url = cut(st.url, 600);
-        if (m) A.patch('music', m.id, doc);
-        else A.put('music', null, Object.assign(doc, { vol: 0.7, play: { on: 0, at: 0, pos: 0 } }));
-        Sheet.close(true);
-      },
-    });
-  }
-
   /* ------------------------------------------------------ art library */
   function files() {
     const list = fileList('img', T.fq);
@@ -22494,6 +23646,7 @@ const Table = (() => {
 
   /* ---------------------------------------------------- what's pressed */
   function toolsAct(a, b) {
+    if (/^mu-/.test(a)) return Music.act(a, b);
     const id = b.dataset.id;
     const redraw = () => K.renderPanel('tools', true);
     switch (a) {
@@ -22567,21 +23720,6 @@ const Table = (() => {
       case 'sh-new': return openShopSoon(A.put('shops', null, { name: b.dataset.v === 'chest' ? 'Treasure' : 'New shop', items: [], chest: b.dataset.v === 'chest' ? 1 : 0, vis: 'dm', open: 1, note: '' }));
       case 'sh-rnd': return b.dataset.v === 'chest' ? randomTreasure() : stockSheet(null);
       case 'sh-open': return openShop(id);
-      case 'mu-url': return trackSheet(null);
-      case 'mu-edit': return trackSheet(id);
-      case 'mu-play': {
-        const m = S.music.get(id);
-        return m.play && m.play.on ? stopTrack(id) : startTrack(id);
-      }
-      case 'mu-stop': return stopList(null);
-      case 'mu-list': return playList(b.dataset.n, b.dataset.m);
-      case 'mu-lstop': return stopList(b.dataset.n);
-      case 'mu-amb': {
-        const k = b.dataset.k;
-        const m = [...S.music.values()].find((x) => x.syn === k);
-        if (!m) return A.put('music', null, { name: Sound.AMB[k], syn: k, vol: 0.6, loop: 1, play: { on: 1, at: Date.now(), pos: 0 } });
-        return m.play && m.play.on ? stopTrack(m.id) : startTrack(m.id);
-      }
       case 'fl-open': return fileSheet(id);
       case 'mv-k':
         MV.on.has(b.dataset.k) ? MV.on.delete(b.dataset.k) : MV.on.add(b.dataset.k);
@@ -22601,7 +23739,7 @@ const Table = (() => {
       T.fq = t.value;
       K.refreshPick('tools');
     }
-    if (t.id === 'muVol') Sound.save({ music: Number(t.value) });
+    Music.input(t);
   }
   async function toolsChange(t) {
     const set = { ruLvl: 'lvl', ruCls: 'cls', ruSch: 'sch', ruCr: 'cr', ruMt: 'mtype' }[t.id];
@@ -22609,7 +23747,7 @@ const Table = (() => {
       T[set] = t.value;
       return K.renderPanel('tools', true);
     }
-    if (t.dataset.mv) return A.patch('music', t.dataset.mv, { vol: Number(t.value) });
+    if (Music.change(t)) return;
     const many = async (list, what, one) => {
       const l = [...list].slice(0, 60);
       toast(l.length === 1 ? `Adding the ${what}…` : `Adding ${l.length} ${what}s…`);
@@ -22625,18 +23763,876 @@ const Table = (() => {
       if (n) toast(`${plural(n, what)} added.`);
     };
     if (t.id === 'flAdd' && t.files.length) return many(t.files, 'picture', (f) => addFile(f, 'img'));
-    if (t.id === 'muFile' && t.files.length) return many(t.files, 'track', async (f) => {
-      const ref = await addFile(f, 'snd');
-      A.put('music', null, { name: bare(f.name) || 'Track', ref, vol: 0.7, loop: 0, list: '', play: { on: 0, at: 0, pos: 0 } });
-    });
   }
 
   return {
     journal, journalAct, journalInput, journalChange, tools, toolsAct, toolsInput, toolsChange, openPage, editPage, shown, fileList, addFile, choosePicture, readyPicture, picImg, pic, cardHtml, rollTable, drawByName, editMacro, openShop, setTab, pay, cpOf,
-    startTrack, stopTrack, showText, randomTreasure, partyLevel, addCoins, sceneSettings: (id) => Scenes.sceneSettings(id),
+    showText, randomTreasure, partyLevel, addCoins, sceneSettings: (id) => Scenes.sceneSettings(id),
   };
 })();
 window.Table = Table;
+
+/* ---- music.js ---- */
+/* ===================================================================
+   music.js — the Music tab: what plays now, playlists, sound effects,
+   and "Add music": a link (YouTube and others), the free shelf,
+   Tabletop Audio, or files from this device. Reading links is tunes.js,
+   playing them is jukebox.js.
+   =================================================================== */
+const Music = (() => {
+  'use strict';
+  const S = Store.S;
+  const A = Store.Act;
+  const K = UI.kit;
+  const { $, html, icon, toast, Sheet, plural, confirmSheet, listOf } = K;
+  const clock = Tunes.clock;
+  const cut = (s, n) => String(s == null ? '' : s).trim().slice(0, n);
+  const MB = 1048576;
+  const maxFile = () => (K.inClaude() ? 12 : 40);
+  const ROOM = 200; // MB of uploaded sound one table keeps, so that a backup still fits in one file
+  const all = () => [...S.music.values()];
+  const rank = (m) => (m.o == null ? 1e6 : Number(m.o) || 0);
+  const byOrder = (a, b) => rank(a) - rank(b) || String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true });
+  const isFx = (m) => !!(m.mix && !m.loop && !m.syn && m.dur && m.dur <= 30); // a door, a scream: one tap on a button
+  const inList = (name) => all().filter((m) => !m.syn && !isFx(m) && (m.list || '') === name).sort(byOrder);
+  const lists = () => [...new Set(all().filter((m) => !m.syn).map((m) => m.list).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const isOn = (m) => !!(m && m.play && m.play.on) && !S.cold; // S.cold: an old copy, without a connection
+  const playing = () => all().filter(isOn);
+  const OFF = { on: 0, at: 0, pos: 0 };
+
+  /* ------------------------------------------------- play, stop, next */
+  const begin = (m) => Tunes.tuneOf(m).start || 0;
+  const put = (id, play) => A.patch('music', id, { play });
+  function where(m) {
+    const p = Jukebox.posOf(m.id);
+    return Math.round((p ? p.t : Tunes.spot(m, Number(m.dur) || 0, Jukebox.now())) || 0);
+  }
+  const stop = (id) => put(id, OFF);
+  const pause = (id) => put(id, { on: 0, at: 0, pos: where(S.music.get(id)) });
+  // playlists that go on by themselves: game.pl[key] = { mode: order | shuffle, seen: [ids] }, 0 when stopped (everyone is
+  // sent this, so no names in it)
+  function keyOf(name) {
+    let h = 5381;
+    for (const c of String(name || '')) h = (h * 33 + c.codePointAt(0)) >>> 0;
+    return 'l' + h.toString(36);
+  }
+  const runOf = (m) => (m && m.list && S.game.pl && S.game.pl[keyOf(m.list)]) || null;
+  const setRun = (name, run) => A.setGame({ pl: { [keyOf(name)]: run } });
+  // One song at a time: what plays gives way, unless it's marked as playing along (rain, a crowd, a sound effect).
+  // YouTube allows only one of its players at a time, so its videos always give way to each other.
+  function giveWay(m, along) {
+    const framed = Tunes.framed(m);
+    playing().forEach((o) => {
+      if (o.id === m.id || o.syn || !((framed && Tunes.framed(o)) || !(along || m.mix || m.syn || o.mix))) return;
+      put(o.id, { on: 0, at: 0, pos: (Number(o.dur) || 0) > 900 ? where(o) : 0 }); // an hour of rain goes on later, a song starts again
+      if (o.list && o.list !== m.list && runOf(o)) setRun(o.list, 0);
+    });
+  }
+  function play(id, from, along) {
+    const m = S.music.get(id);
+    if (!m) return;
+    giveWay(m, along);
+    put(id, { on: 1, at: Jukebox.now(), pos: from == null ? Number((m.play || {}).pos) || begin(m) : from });
+  }
+  // a track of a playlist brings the next one along
+  function inTurn(m, id) {
+    const run = runOf(m);
+    if (m.list && !m.mix) setRun(m.list, { mode: (run && run.mode) || 'order', seen: [id] });
+  }
+  function playIn(m, from) {
+    inTurn(m, m.id);
+    play(m.id, from);
+  }
+  function playList(name, mode) {
+    const l = inList(name);
+    if (!l.length) return;
+    if (mode === 'all') {
+      setRun(name, 0);
+      let frame = false;
+      return l.forEach((m) => {
+        if (Tunes.framed(m) && frame) return;
+        frame = frame || Tunes.framed(m);
+        play(m.id, begin(m), true);
+      });
+    }
+    const first = mode === 'shuffle' ? l[Core.rollDie(l.length) - 1] : l[0];
+    setRun(name, { mode, seen: [first.id] });
+    play(first.id, begin(first));
+  }
+  function stopList(name) {
+    playing().forEach((m) => (name == null || (m.list || '') === name) && stop(m.id));
+    if (name != null) return setRun(name, 0);
+    const pl = {};
+    Object.keys(S.game.pl || {}).forEach((k) => (pl[k] = 0));
+    if (Object.keys(pl).length) A.setGame({ pl });
+  }
+  function step(id, dir) {
+    const m = S.music.get(id);
+    if (!m) return;
+    const l = inList(m.list || '').map((x) => x.id);
+    if (dir < 0 && (!m.list || where(m) > begin(m) + 5 || l.length < 2)) return play(id, begin(m)); // first tap: from the start
+    const run = runOf(m) || { mode: 'order' };
+    const nx = dir < 0 ? l[(l.indexOf(id) - 1 + l.length) % l.length] : Tunes.next(l, id, run.mode, listOf(run.seen), Core.rollDie);
+    go(m, nx, run);
+  }
+  function go(m, nx, run) {
+    if (!nx) return;
+    const n = inList(m.list).length;
+    const seen = listOf(run.seen).filter((x) => x !== nx).concat([nx]);
+    setRun(m.list, { mode: run.mode || 'order', seen: seen.length >= n ? [nx] : seen });
+    if (nx !== m.id) stop(m.id);
+    play(nx, begin(S.music.get(nx)));
+  }
+  // the DM's page moves on when a track ends. With two DM pages open only the first one does (swap).
+  let bad = 0; // tracks in a row that couldn't be played here
+  Store.on('trackend', async (id) => {
+    if (!S.dm || S.readOnly) return;
+    const m = S.music.get(id);
+    if (!m || !m.play || !m.play.on) return;
+    const failed = Jukebox.state(id).s === 'err';
+    const run = runOf(m);
+    const goesOn = !!(run && run.mode);
+    if (failed ? !goesOn : m.loop) return; // one track that this device can't play may still sound for the others
+    const at = m.play.at;
+    const won = await A.swap('music', id, (n) => (n.play && n.play.on && n.play.at === at ? { play: OFF } : null));
+    if (!won || !goesOn) return;
+    bad = failed ? bad + 1 : 0;
+    if (bad > 4) {
+      bad = 0;
+      setRun(m.list, 0);
+      return toast(`“${m.list}” stopped: none of its last tracks could be played.`, 'warn');
+    }
+    go(m, Tunes.next(inList(m.list).map((x) => x.id), id, run.mode, listOf(run.seen), Core.rollDie), run);
+  });
+  // what a scene plays when the players arrive: a track, or a playlist as "l:<name>"
+  function arrive(v) {
+    const name = /^l:/.test(v || '') ? v.slice(2) : null;
+    const m = name == null ? S.music.get(v) : null;
+    if (name != null ? !inList(name).length : !m) return;
+    const on = (x) => x.play && x.play.on;
+    if (name != null && inList(name).some(on)) return; // it plays already
+    playing().forEach((x) => x.id !== v && stop(x.id));
+    if (name != null) {
+      const r = (S.game.pl || {})[keyOf(name)];
+      return playList(name, (r && r.mode) || 'order');
+    }
+    if (!on(m)) playIn(m, begin(m));
+  }
+  const sceneOptions = (v) => html`${lists().length ? html`<optgroup label="Playlists">${lists().map((n) => html`<option value="l:${n}" ${v === 'l:' + n ? 'selected' : ''}>${n}</option>`)}</optgroup>` : ''}<optgroup label="Tracks">${all().sort(byOrder).map((m) => html`<option value="${m.id}" ${v === m.id ? 'selected' : ''}>${m.name}</option>`)}</optgroup>`;
+
+  /* --------------------------------------------------------- the tab */
+  const T = { q: '', edit: false };
+  const ups = []; // files on their way up: { name, p, err }
+  const credit = (m) => [m.who, m.lic].filter(Boolean).join(', ');
+  const link = (u, text) => (/^https:\/\//.test(u || '') ? html`<a href="${u}" target="_blank" rel="noopener noreferrer">${text}</a>` : text);
+  const btn = (act, ic, label, o) => html`<button type="button" class="btn btn-icon ${(o && o.cls) || ''}" data-act="${act}" data-id="${(o && o.id) || ''}" data-n="${(o && o.n) || ''}" data-m="${(o && o.m) || ''}" ${o && o.on != null ? html`aria-pressed="${!!o.on}"` : ''} aria-label="${label}" title="${label}">${icon(ic)}</button>`;
+  const vol = (m) => html`<input type="range" class="vol" data-mv="${m.id}" id="mv-${m.id}" min="0" max="1" step="0.05" value="${m.vol == null ? 0.7 : m.vol}" aria-label="Volume of ${m.name} for everyone">`;
+
+  function nowCard(m) {
+    if (m.syn) return html`<div class="row" data-np="${m.id}"><span class="np-ic">${icon('music')}</span><span class="main"><span class="title">${m.name}</span><span class="sub np-note">Background sound</span></span>${S.dm ? html`${vol(m)}${btn('mu-play', 'stop', 'Stop ' + m.name, { id: m.id, cls: 'btn-sm' })}` : ''}</div>`;
+    const sub = [credit(m) && link(m.page, credit(m)), Tunes.sourceOf(m), S.dm && m.list && `playlist ${m.list}`].filter(Boolean);
+    return html`<div class="card np" data-np="${m.id}">
+      <div class="np-top"><span class="np-ic">${icon('music')}</span><div class="main"><div class="np-name">${m.name}</div><div class="small muted">${sub.map((x, i) => html`${i ? ' · ' : ''}${x}`)}</div></div></div>
+      <div class="np-line"><span class="num np-t"></span>${S.dm ? html`<input type="range" class="np-bar" data-seek="${m.id}" min="0" max="1000" step="1" value="0" aria-label="Where in the track">` : html`<span class="hpbar np-done"><i></i></span>`}<span class="num np-d"></span></div>
+      <p class="hint np-note" hidden></p>
+      ${S.dm ? html`<div class="btn-row np-btns">${btn('mu-prev', 'prev', 'From the start, or the one before', { id: m.id })}${btn('mu-play', 'pause', 'Pause', { id: m.id, cls: 'btn-primary' })}${m.list ? btn('mu-next', 'next', 'Next in the playlist', { id: m.id }) : ''}${btn('mu-end', 'stop', 'Stop', { id: m.id })}${btn('mu-loop', 'repeat', 'Repeat this one', { id: m.id, on: m.loop })}</div>
+        <label class="field"><span>Volume for everyone</span>${vol(m)}</label>` : ''}</div>`;
+  }
+  const row = (m) => {
+    const on = isOn(m);
+    const left = !on && m.play && m.play.pos > begin(m) + 1 ? `from ${clock(m.play.pos)}` : '';
+    return html`<div class="row"><button type="button" class="btn btn-icon btn-sm ${on ? 'btn-primary' : ''}" data-act="mu-play" data-id="${m.id}" aria-label="${on ? 'Pause' : 'Play'} ${m.name}">${icon(on ? 'pause' : 'play')}</button><button type="button" class="main bare" data-act="mu-edit" data-id="${m.id}"><span class="title wrap">${m.name || 'Track'}</span><span class="sub">${[Tunes.sourceOf(m), m.dur && clock(m.dur), left, m.loop && 'repeats', m.mix && 'plays along'].filter(Boolean).join(' · ')}</span></button>${vol(m)}</div>`;
+  };
+  function listCard(n, q) {
+    const l = inList(n).filter((m) => !q || Tunes.hits(q, [m.name, m.who, n].join(' ')));
+    if (!l.length) return '';
+    if (!n) return html`<div class="list">${l.map(row)}</div>`;
+    const on = l.some(isOn);
+    const r = (S.game.pl || {})[keyOf(n)] || {};
+    const time = l.reduce((a, m) => a + (Number(m.dur) || 0), 0);
+    return html`<div class="card mu-list"><div class="np-top">${btn(on ? 'mu-lstop' : 'mu-list', on ? 'stop' : 'play', on ? `Stop ${n}` : `Play ${n}`, { n, m: 'order', cls: 'btn-primary' })}<div class="main"><h3>${n}</h3><div class="small muted">${plural(l.length, 'track')}${time > 60 ? ` · ${Math.round(time / 60)} min` : ''}${on && r.mode === 'shuffle' ? ' · shuffled' : ''}</div></div>${btn('mu-list', 'shuffle', `Shuffle ${n}`, { n, m: 'shuffle' })}</div>
+      <details class="fold" data-fold="mu-${n}" ${q ? 'open' : ''}><summary>Tracks</summary><div class="fold-in"><div class="list">${l.map(row)}</div><div class="btn-row"><button type="button" class="btn btn-sm" data-act="mu-list" data-n="${n}" data-m="all">All together</button><button type="button" class="btn btn-sm btn-ghost" data-act="mu-ldel" data-n="${n}">${icon('trash')} Delete the playlist</button></div></div></details></div>`;
+  }
+  function panel() {
+    const X = Sound.set;
+    const on = playing().sort((a, b) => (a.syn ? 1 : 0) - (b.syn ? 1 : 0) || byOrder(a, b));
+    const may = S.dm && !S.readOnly;
+    const kept = all().filter((m) => !m.syn);
+    const fx = kept.filter(isFx).sort(byOrder);
+    const q = kept.length > 8 ? T.q : '';
+    return html`<div id="npBox" class="stack">${on.map(nowCard)}${on.length ? '' : html`<p class="hint">${may ? 'Nothing is playing. What you play here, everyone at the table hears.' : 'Nothing is playing. The DM chooses the music.'}</p>`}</div>
+      <div class="my-vol"><button type="button" class="btn btn-icon btn-sm" data-act="mu-mute" aria-pressed="${!!X.mute}" aria-label="${X.mute ? 'Music on for me' : 'Music off for me'}">${icon(X.mute ? 'mute' : 'vol')}</button>${Jukebox.fixedVol ? html`<span class="hint">Only for you. On iPhone and iPad the buttons on the side set how loud it is.</span>` : html`<label class="field grow"><span>${X.mute ? 'Off on this device' : 'Volume on this device'}</span><input type="range" id="muVol" min="0" max="1" step="0.05" value="${X.music}"></label>`}</div>
+      ${may ? html`<div class="btn-row"><button type="button" class="btn btn-primary" data-act="mu-add">${icon('plus')} Add music</button>${on.length ? html`<button type="button" class="btn btn-ghost" data-act="mu-stop">Stop everything</button>` : ''}</div>
+        ${ups.length ? html`<div class="list" aria-live="polite">${ups.map((u) => html`<div class="row"><span class="main"><span class="title">${u.name}</span><span class="sub">${u.err || `Adding… ${Math.round(u.p * 100)}%`}</span></span></div>`)}</div>` : ''}
+        ${fx.length ? html`<div class="field"><span class="fx-head">Sound effects <button type="button" class="btn btn-ghost btn-sm" data-act="mu-fxedit" aria-pressed="${T.edit}">${T.edit ? 'Done' : 'Edit'}</button></span><div class="chips">${fx.map((m) => html`<button type="button" class="chip" data-act="${T.edit ? 'mu-edit' : 'mu-fx'}" data-id="${m.id}">${T.edit ? icon('edit') : ''} ${m.name}</button>`)}</div></div>` : ''}
+        ${kept.length > 8 ? html`<input type="search" id="muQ" value="${T.q}" placeholder="Search your music" aria-label="Search your music">` : ''}
+        ${lists().map((n) => listCard(n, q))}${listCard('', q)}
+        ${q && !kept.some((m) => Tunes.hits(q, [m.name, m.who, m.list].join(' '))) ? html`<p class="hint">Nothing called that.</p>` : ''}
+        <div class="field"><span>Background sounds, made by the app</span><div class="chips">${Object.entries(Sound.AMB).map(([k, l]) => html`<button type="button" class="chip" data-act="mu-amb" data-k="${k}" aria-pressed="${on.some((m) => m.syn === k)}">${l}</button>`)}</div></div>` : ''}`;
+  }
+  // times and messages change all the time: only those parts are touched, twice a second, while the tab is in sight
+  const SAY = { tap: 'Tap anywhere to hear it.', paused: 'Paused in the video window, only for you.', over: 'It’s over.', mute: 'Music is off on this device.', other: 'It plays in your other window.' };
+  function tick() {
+    const box = $('#npBox');
+    if (!box || !box.offsetParent) return;
+    box.querySelectorAll('[data-np]').forEach((el) => {
+      const st = Jukebox.state(el.dataset.np);
+      const note = el.querySelector('.np-note');
+      const text = st.s === 'err' ? 'Not on this device: ' + (st.note || 'it couldn’t be played.') : st.s === 'load' ? (st.p ? `Loading… ${Math.round(st.p * 100)}%` : 'Loading…') : SAY[st.s] || (st.fix && S.dm ? 'This site only plays it from the start.' : '');
+      const act = { closed: ['mu-show', 'You closed the window. Open it again'], other: ['mu-here', 'It plays in your other window. Play it here'] }[st.s];
+      const key = text + (act || '');
+      if (note && note._k !== key && (el.classList.contains('np') || text)) {
+        note._k = key;
+        note.hidden = !key;
+        note.textContent = act ? '' : text;
+        if (act) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-sm';
+          Object.assign(b.dataset, { act: act[0], id: el.dataset.np });
+          b.textContent = act[1];
+          note.append(b);
+        }
+      }
+      const t = el.querySelector('.np-t');
+      if (!t) return;
+      const bar = el.querySelector('.np-bar');
+      const part = st.d ? Math.min(1, st.t / st.d) : 0;
+      if (!(bar && bar.matches(':active'))) {
+        t.textContent = clock(st.t);
+        if (bar) bar.value = Math.round(part * 1000);
+      }
+      if (bar) bar.disabled = !st.d || !!st.fix;
+      else el.querySelector('.np-done i').style.width = part * 100 + '%';
+      el.querySelector('.np-d').textContent = st.d ? clock(st.d) : '';
+    });
+  }
+  setInterval(tick, 500);
+
+  function act(a, b) {
+    const id = b.dataset.id;
+    const m = S.music.get(id);
+    switch (a) {
+      case 'mu-mute': return Sound.save({ mute: Sound.set.mute ? 0 : 1 }), K.renderPanel('tools', true);
+      case 'mu-show': return Jukebox.show(id), tick();
+      case 'mu-here': return Jukebox.claim();
+    }
+    if (!S.dm || S.readOnly) return;
+    switch (a) {
+      case 'mu-add': return addSheet();
+      case 'mu-edit': return m && trackSheet(id);
+      case 'mu-play':
+        if (!m) return;
+        if (m.play && m.play.on) return m.syn ? stop(id) : pause(id);
+        return m.list ? playIn(m) : play(id);
+      case 'mu-fx': return m && play(id, begin(m));
+      case 'mu-fxedit':
+        T.edit = !T.edit;
+        return K.renderPanel('tools', true);
+      case 'mu-end':
+        if (runOf(m)) setRun(m.list, 0);
+        return stop(id);
+      case 'mu-next': return step(id, 1);
+      case 'mu-prev': return step(id, -1);
+      case 'mu-loop': return A.patch('music', id, { loop: m.loop ? 0 : 1 });
+      case 'mu-stop': return stopList(null);
+      case 'mu-list': return playList(b.dataset.n, b.dataset.m);
+      case 'mu-lstop': return stopList(b.dataset.n);
+      case 'mu-ldel': {
+        const l = all().filter((x) => (x.list || '') === b.dataset.n);
+        return confirmSheet(`Delete “${b.dataset.n}”?`, `${plural(l.length, 'track')} go away for everyone.`, 'Delete', () => l.forEach(drop));
+      }
+      case 'mu-amb': {
+        const k = b.dataset.k;
+        const s = all().find((x) => x.syn === k);
+        if (!s) return A.put('music', null, { name: Sound.AMB[k], syn: k, vol: 0.6, loop: 1, play: { on: 1, at: Jukebox.now(), pos: 0 } });
+        return s.play && s.play.on ? stop(s.id) : play(s.id, 0);
+      }
+    }
+  }
+  function input(t) {
+    if (t.id === 'muVol') Sound.save({ music: Number(t.value) }); // moving it turns the sound on again, see change
+    if (t.id === 'muQ') {
+      T.q = t.value;
+      K.refreshPick('tools');
+    }
+    if (t.dataset.seek) {
+      const st = Jukebox.state(t.dataset.seek);
+      t.closest('[data-np]').querySelector('.np-t').textContent = clock((t.value / 1000) * st.d);
+    }
+  }
+  function change(t) {
+    if (t.dataset.mv) A.patch('music', t.dataset.mv, { vol: Number(t.value) });
+    else if (t.dataset.seek) {
+      const st = Jukebox.state(t.dataset.seek);
+      if (st.d) play(t.dataset.seek, Math.round((t.value / 1000) * st.d), true);
+    } else if (t.id === 'muVol' && Sound.set.mute) {
+      Sound.save({ mute: 0 });
+      K.renderPanel('tools', true);
+    } else return false;
+    return true;
+  }
+  function drop(m) {
+    if (m.ref) Store.dropBlob(m.ref);
+    A.remove('music', m.id);
+  }
+
+  /* -------------------------------------------------- adding things */
+  const same = (u) => all().find((m) => m.url && m.url === u);
+  // items: { name, url | ref, dur?, who?, lic?, page?, loop?, mix? }; o: { list, loop, mix, now: start the first one }
+  function add(items, o) {
+    const list = cut(o && o.list, 40);
+    let n = Math.max(-1, ...inList(list).map((m) => (m.o == null ? -1 : m.o)));
+    return items.map((x, i) => {
+      const doc = { name: cut(x.name, 60) || 'Track', vol: 0.7, loop: (o && o.loop) || x.loop ? 1 : 0, mix: (o && o.mix) || x.mix ? 1 : 0, list, play: OFF };
+      if (list && items.length > 1) doc.o = ++n;
+      if (x.ref) doc.ref = x.ref;
+      else doc.url = cut(x.url, 600);
+      if (x.dur) doc.dur = x.dur;
+      ['who', 'lic', 'page'].forEach((k) => x[k] && (doc[k] = cut(x[k], k === 'page' ? 300 : 60)));
+      const now = o && o.now && !i;
+      if (now) {
+        giveWay(doc);
+        doc.play = { on: 1, at: Jukebox.now(), pos: begin(doc) };
+      }
+      const id = A.put('music', null, doc);
+      if (now) inTurn(doc, id);
+      return id;
+    });
+  }
+  let index = null; // data/tunes.json: the free shelf and Tabletop Audio's list
+  const loadIndex = () => (index ? Promise.resolve(index) : Store.loadData('tunes', true).then((d) => (index = d)));
+
+  async function addFiles(files, o) {
+    const ok = [...files].filter((f) => isSound(f));
+    if (!ok.length) return toast('Those aren’t sound files. MP3, OGG, WAV, M4A and FLAC work.', 'warn');
+    await loadIndex().catch(() => {});
+    let used = all().reduce((a, m) => a + (Number((m.ref || {}).size) || 0), 0);
+    const jobs = ok.slice(0, 60).map((f) => {
+      const u = { name: cut(f.name, 60), p: 0, err: '' };
+      if (f.size > maxFile() * MB) u.err = `Too big: ${Math.round(f.size / MB)} MB. Up to ${maxFile()} MB works. Longer music is better as a link.`;
+      else if (!K.inClaude() && used + f.size > ROOM * MB) u.err = `This table already keeps ${Math.round(used / MB)} MB of sound. Delete some first, or use links.`;
+      else if (!f.size) u.err = 'This file is empty.';
+      else used += f.size;
+      ups.push(u);
+      return [f, u];
+    });
+    const draw = () => {
+      K.renderPanel('tools');
+      if (o && o.draw) o.draw();
+    };
+    draw();
+    const done = [];
+    let drawn = 0;
+    for (const [f, u] of jobs) {
+      if (u.err) continue;
+      try {
+        const mime = /^audio\//.test(f.type) ? f.type : /\.(ogg|oga|opus)$/i.test(f.name) ? 'audio/ogg' : /\.(m4a|m4b|aac)$/i.test(f.name) ? 'audio/mp4' : /\.(webm|weba)$/i.test(f.name) ? 'audio/webm' : /\.wav$/i.test(f.name) ? 'audio/wav' : /\.flac$/i.test(f.name) ? 'audio/flac' : 'audio/mpeg';
+        const url = URL.createObjectURL(f);
+        const p = await Jukebox.probe(url, 8000);
+        URL.revokeObjectURL(url);
+        const ref = await Store.storeBlob(f, (k) => {
+          u.p = k;
+          if (Date.now() - drawn < 300) return;
+          drawn = Date.now();
+          draw();
+        }, mime);
+        const from = Tunes.ttaFile(index && index.tta, f.name);
+        const x = Object.assign({ name: Tunes.bare(f.name), ref, dur: p.dur || 0 }, from);
+        if (p.dur && p.dur <= 20) x.mix = 1; // short ones become sound effects
+        done.push(add([x], o)[0]);
+        ups.splice(ups.indexOf(u), 1);
+        if (!p.ok && !p.slow) toast(`“${x.name}” is added, but this device can’t play it. MP3 works everywhere.`, 'warn');
+      } catch (er) {
+        u.err = (er && er.message) || 'That didn’t work.';
+      }
+      draw();
+    }
+    if (done.length) toast(`${plural(done.length, 'track')} added.`);
+    const left = ups.filter((u) => u.err);
+    left.forEach((u) => !(o && o.draw) && toast(`${u.name}: ${u.err}`, 'warn'));
+    setTimeout(() => {
+      left.forEach((u) => ups.includes(u) && ups.splice(ups.indexOf(u), 1));
+      draw();
+    }, 12000);
+    return done;
+  }
+  const isSound = (f) => /^audio\//.test(f.type) || Tunes.EXT.test(f.name || '');
+
+  const TABS = [['link', 'Link'], ['free', 'Free music'], ['tta', 'Tabletop Audio'], ['files', 'My files']];
+  const TTA_TAGS = ['tavern', 'battle', 'forest', 'city', 'dungeon', 'village', 'ocean', 'horror', 'magic', 'ritual', 'desert', 'winter', 'rain', 'castle', 'temple', 'scifi'];
+  function addSheet(tab, text) {
+    const claude = K.inClaude();
+    const st = { tab: claude ? 'files' : tab || 'link', list: '', text: '', r: null, n: 0, name: '', loop: 0, mix: 0, no: new Set(), q: '', mood: '', tq: '', more: 40, hear: '', hs: '', busy: '', noTta: false, ia: null, show: [], just: '' };
+    let cur = null;
+    let draw = () => {};
+    const open = () => Sheet.cur === cur;
+    const peek = document.createElement('div'); // a player to look at first. Outside the part that is redrawn: a frame that is moved starts over
+    peek.className = 'tune-peek';
+    peek.hidden = true;
+    const unpeek = () => {
+      peek.replaceChildren();
+      peek.hidden = true;
+      Jukebox.quiet(false);
+    };
+    const target = () => cut(st.list, 40) || (st.tab === 'free' && st.mood ? (Tunes.MOODS.find((m) => m[0] === st.mood) || [])[1] : '');
+
+    /* ---- a link */
+    const set = (n, o) => {
+      if (st.n !== n || !open()) return false;
+      Object.assign(st.r, o);
+      draw();
+      return true;
+    };
+    async function look(text) {
+      const n = ++st.n;
+      Jukebox.stopPreview();
+      unpeek();
+      Object.assign(st, { text, r: null, name: '', no: new Set(), loop: 0, mix: 0, just: '' });
+      if (!text.trim()) return draw();
+      const r = Tunes.read(text);
+      st.r = Object.assign({ s: 'busy' }, r);
+      st.name = r.name || '';
+      st.loop = r.loop ? 1 : 0;
+      if (r.k === 'bad' || r.k === 'no') return set(n, { s: r.k });
+      draw();
+      if (r.k === 'tta') {
+        st.tab = 'tta';
+        return showTab();
+      }
+      if (r.k === 'yt') {
+        const x = (await Jukebox.aboutVideo(r.id)) || {};
+        if (st.n !== n) return;
+        st.name = x.name || 'YouTube video';
+        return set(n, x.bad ? { s: 'no', why: x.bad } : { s: 'ok', who: x.who || '' });
+      }
+      if (r.k === 'sc') return set(n, { s: 'ok' });
+      if (r.k === 'ytl') return readList(n, r.list);
+      if (r.k === 'ia') {
+        const it = await getJson(Tunes.iaMeta(r.id)).then(Tunes.iaTracks, () => null);
+        const only = it && r.file ? it.tracks.filter((t) => t.file === r.file || t.file.replace(/\.\w+$/, '') === r.file.replace(/\.\w+$/, '')) : [];
+        if (!it || !it.tracks.length) return set(n, { s: 'no', why: it ? 'There are no sounds in that item.' : 'The Internet Archive didn’t answer. Try again in a moment.' });
+        return many(n, only.length ? Object.assign(it, { tracks: only }) : it);
+      }
+      const p = await Jukebox.probe(r.url);
+      if (st.n !== n) return;
+      if (p.ok) return set(n, { s: 'ok', k: 'file', dur: p.dur, live: !p.dur });
+      if (r.k === 'file' && p.slow) return set(n, { s: 'ok', warn: 'It hasn’t answered yet, so I can’t say if it plays.' });
+      if (r.k === 'file') return r.who === 'Tabletop Audio' ? ttaNo(r) : set(n, { s: 'no', why: 'That address didn’t give a sound this page may play. Some sites only allow it on their own pages. Save the file, then add it under “My files”.' });
+      // a page: the table's own server can look for the sounds on it; a page in a browser may not
+      if (S.server && S.conn) {
+        const f = await S.conn.post('api/sounds', { url: r.url }).catch((e) => ({ err: (e && e.message) || '' }));
+        if (st.n !== n) return;
+        const l = Tunes.found(f.sounds, f.base);
+        const title = f.title ? new DOMParser().parseFromString(String(f.title), 'text/html').documentElement.textContent : '';
+        if (l.length) return many(n, { name: cut(title, 60) || r.name, page: r.url, tracks: l });
+        if (f.err) return set(n, { s: 'no', why: f.err });
+      }
+      set(n, { s: 'no', page: r.url, why: 'I found no sound there. If the site has a Download button, save the file and add it under “My files”. Or copy the address of the sound itself, ending in .mp3 or .ogg.' });
+    }
+    // several tracks from one place: all are on, a tap leaves one out
+    const many = (n, it) => {
+      if (st.n !== n) return;
+      if (it.tracks.length === 1) {
+        st.name = it.tracks[0].name;
+        return set(n, Object.assign({ s: 'ok', k: 'file', who: it.who, lic: it.lic, page: it.page }, it.tracks[0]));
+      }
+      st.list = st.list || cut(it.name, 40);
+      return set(n, { s: 'many', items: it.tracks.slice(0, 100).map((t) => ({ name: t.name, url: t.url, dur: t.dur, who: it.who, lic: it.lic, page: it.page })), cut: it.tracks.length > 100 ? it.tracks.length : 0 });
+    };
+    async function readList(n, list) {
+      set(n, { s: 'busy', note: 'Reading the playlist…' });
+      peek.hidden = false;
+      let ids = [];
+      try {
+        ids = await Jukebox.readList(list, peek);
+      } catch (e) {
+        unpeek();
+        return set(n, { s: 'no', why: e.message });
+      }
+      if (st.n !== n || !open()) return;
+      const items = ids.slice(0, 100).map((id, i) => ({ id, name: `Video ${i + 1}`, url: `https://www.youtube.com/watch?v=${id}` }));
+      st.list = st.list || 'YouTube';
+      set(n, { s: 'many', k: 'ytl', items, cut: ids.length > 100 ? ids.length : 0, note: 'Reading the titles…', gone: 0 });
+      let i = 0;
+      let at = Date.now();
+      const worker = async () => {
+        while (i < items.length && st.n === n && open()) {
+          const x = items[i++];
+          const v = await Jukebox.aboutVideo(x.id);
+          if (v && v.bad) x.bad = 1;
+          else if (v && v.name) Object.assign(x, { name: v.name, who: v.who });
+          if (Date.now() - at > 400) {
+            at = Date.now();
+            set(n, {});
+          }
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+      const good = items.filter((x) => !x.bad);
+      set(n, { items: good, gone: items.length - good.length, note: '' });
+    }
+    const getJson = (u) => fetch(u, { credentials: 'omit' }).then((r) => {
+      if (!r.ok) throw new Error('no answer');
+      return r.json();
+    });
+    const chosen = () => st.r.items.filter((x, i) => !st.no.has(i));
+    const optChips = () => html`<div class="chips"><button type="button" class="chip" data-act="loop" aria-pressed="${!!st.loop}">Repeats</button><button type="button" class="chip" data-act="mix" aria-pressed="${!!st.mix}">Plays along with other music</button></div>`;
+    const listField = (hint) => html`<label class="field"><span>Playlist (you can leave this empty)</span><input type="text" id="maL" maxlength="40" value="${st.list}" list="maLs" placeholder="${hint || 'Battle'}"><datalist id="maLs">${lists().map((x) => html`<option value="${x}"></option>`)}</datalist></label>`;
+    function linkTab() {
+      const r = st.r;
+      const words = r && r.k === 'bad' ? st.text.trim() : '';
+      return html`<label class="field"><span>Paste a link, or type what you’re looking for</span><input type="text" id="maU" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2000" value="${st.text}" placeholder="https://www.youtube.com/watch?v=…"></label>
+        ${navigator.clipboard && navigator.clipboard.readText ? html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="paste">${icon('copy')} Paste</button></div>` : ''}
+        ${st.just ? html`<p class="hint">${icon('check')} ${st.just}</p>` : ''}
+        ${!r ? html`<ul class="plain-list"><li><b>YouTube</b>: a video or a whole playlist</li><li><b>SoundCloud</b>, the <b>Internet Archive</b>, <b>Dropbox</b></li><li>Any sound file on the web, and most internet radio stations</li>${S.server ? html`<li>Other free sites: paste the page, I’ll look for its sounds</li>` : ''}</ul>` : ''}
+        ${words ? html`<div class="card"><p class="hint">That isn’t a link. Look for “${words}”:</p><div class="btn-row"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(words)}">On YouTube</a><button type="button" class="btn" data-act="find" data-v="free">In free music</button><button type="button" class="btn" data-act="find" data-v="tta">On Tabletop Audio</button></div><p class="hint">YouTube opens in a new tab. Pick a video there, copy its address and paste it here.</p></div>` : ''}
+        ${r && r.s === 'busy' ? html`<p class="hint" aria-live="polite">${r.note || 'Looking…'}</p>` : ''}
+        ${r && r.s === 'no' ? html`<div class="card"><h3>${r.site ? r.site + ' doesn’t work here' : 'This one doesn’t work'}</h3><p>${r.why}</p><div class="btn-row"><button type="button" class="btn btn-sm" data-act="tab" data-v="files">Go to “My files”</button></div></div>` : ''}
+        ${r && r.s === 'ok' ? html`<div class="card"><div class="np-top"><span class="np-ic">${icon('music')}</span><div class="main"><div class="np-name">${st.name}</div><div class="small muted">${[Tunes.sourceOf({ url: r.url }), r.who, r.dur && clock(r.dur), r.live && 'live radio', r.start && 'starts at ' + clock(r.start)].filter(Boolean).join(' · ')}</div></div>${btn('hear', st.hear === r.url ? 'stop' : 'play', 'Listen first, only you')}</div>
+            ${r.warn ? html`<p class="hint">${r.warn}</p>` : ''}${st.hs === 'err' && st.hear === r.url ? html`<p class="err">It didn’t play here.</p>` : ''}
+            ${r.list ? html`<p class="hint">This video is part of a playlist. <button type="button" class="btn btn-sm" data-act="whole">Take the whole playlist</button></p>` : ''}
+            <label class="field"><span>Name</span><input type="text" id="maN" maxlength="60" value="${st.name}"></label>${listField()}${optChips()}
+            <div class="btn-row end"><button type="button" class="btn" data-act="add">${icon('plus')} Add</button><button type="button" class="btn btn-primary" data-act="addplay">${icon('play')} Add and play now</button></div></div>` : ''}
+        ${r && r.s === 'many' ? html`<div class="card"><p class="small muted">${plural(r.items.length, r.k === 'ytl' ? 'video' : 'track')}${r.cut ? ` (the first of ${r.cut})` : ''}. Tap one to leave it out.${r.gone ? ` ${plural(r.gone, 'video')} can’t be played on other sites and ${r.gone === 1 ? 'was' : 'were'} left out.` : ''}</p>${r.note ? html`<p class="hint">${r.note}</p>` : ''}
+            <div class="list pick-tracks">${r.items.map((x, i) => html`<div class="row"><button type="button" class="main bare" data-act="skip" data-i="${i}" aria-pressed="${!st.no.has(i)}"><span class="title">${x.name}</span><span class="sub">${[x.dur && clock(x.dur), x.who].filter(Boolean).join(' · ')}</span></button>${x.dur != null || r.k !== 'ytl' ? btn('hearI', st.hear === x.url ? 'stop' : 'play', `Listen to ${x.name}`, { n: String(i), cls: 'btn-sm' }) : ''}<span class="tick">${st.no.has(i) ? '' : icon('check')}</span></div>`)}</div>
+            ${listField()}<div class="btn-row end"><button type="button" class="btn btn-primary" data-act="addmany" ${chosen().length ? '' : 'disabled'}>${icon('plus')} Add ${chosen().length}</button></div></div>` : ''}`;
+    }
+
+    /* ---- the shelves */
+    const shelfRow = (x, i) => {
+      const got = same(x.url);
+      return html`<div class="row">${btn('hearS', st.hear === x.url ? 'stop' : 'play', `Listen to ${x.name}, only you`, { n: String(i), cls: 'btn-sm' })}<div class="main"><div class="title wrap">${x.name}</div><div class="sub">${st.hear === x.url && st.hs === 'load' ? 'Loading…' : st.hear === x.url && st.hs === 'err' ? 'It didn’t play here.' : [x.dur && clock(x.dur), x.tags].filter(Boolean).join(' · ')}</div></div><button type="button" class="btn btn-sm ${got ? 'btn-ghost' : ''}" data-act="add1" data-n="${i}" ${got || st.busy === x.url ? 'disabled' : ''}>${got ? html`${icon('check')} Added` : st.busy === x.url ? '…' : 'Add'}</button></div>`;
+    };
+    const rows = (l) => {
+      st.show = l;
+      return html`<div class="list">${l.slice(0, st.more).map(shelfRow)}</div>${l.length > st.more ? html`<button type="button" class="btn btn-sm" data-act="more">Show more (${l.length - st.more})</button>` : ''}`;
+    };
+    function freeTab() {
+      if (!index) return wait();
+      const l = Tunes.shelf(index.km, st.q ? '' : st.mood, st.q);
+      const mood = (Tunes.MOODS.find((m) => m[0] === st.mood) || [])[1];
+      const left = mood && !st.q ? l.filter((x) => !same(x.url)).length : 0;
+      return html`<input type="search" id="maQ" value="${st.q}" placeholder="Search: goblin, tavern, sad" aria-label="Search free music">
+        ${st.q ? '' : html`<div class="chips">${Tunes.MOODS.map(([k, t]) => html`<button type="button" class="chip" data-act="mood" data-k="${k}" aria-pressed="${st.mood === k}">${t}</button>`)}</div>`}
+        ${st.ia ? iaPart() : st.q || st.mood ? html`${!mood || st.q ? '' : left ? html`<div class="btn-row"><button type="button" class="btn btn-primary btn-sm" data-act="addmood">${icon('plus')} ${left < l.length ? `Add the other ${left} to` : `Add all ${left} as`} the playlist “${target()}”</button></div>` : html`<p class="hint">${icon('check')} You have all ${l.length} of these.</p>`}
+          ${l.length ? rows(l) : html`<p class="hint">Nothing here is called that.</p>`}
+          ${st.q ? html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="ia">Search the Internet Archive for “${st.q}”</button></div>` : ''}` : html`<p class="hint">${index.km.t.length} pieces to use right away. Pick a mood.</p>`}
+        ${st.q || st.mood ? listField(mood) : ''}
+        <p class="hint">Music by ${link(index.km.page, 'Kevin MacLeod')} (incompetech.com), ${index.km.lic}, played from the Internet Archive.</p>`;
+    }
+    function iaPart() {
+      const r = st.ia;
+      if (r.s) return html`<p class="hint" aria-live="polite">${r.s}</p><div class="btn-row"><button type="button" class="btn btn-sm" data-act="iaback">${icon('back')} Back</button></div>`;
+      if (r.it) return html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="iaup">${icon('back')} Back to the results</button></div><h3>${r.it.name}</h3><p class="hint">${[r.it.who, r.it.lic].filter(Boolean).join(' · ')} · ${link(r.it.page, 'Open its page')}</p>${rows(r.it.tracks)}`;
+      return html`<div class="btn-row"><button type="button" class="btn btn-sm" data-act="iaback">${icon('back')} Back</button></div><p class="hint">Free recordings from the Internet Archive. Anyone can put things there, so listen first.</p>
+        <div class="list">${r.l.map((x) => html`<button type="button" class="row tap" data-act="iaopen" data-v="${x.id}"><span class="main"><span class="title">${x.name}</span><span class="sub">${[x.who, x.lic].filter(Boolean).join(' · ')}</span></span></button>`)}</div>
+        ${r.l.length === 25 * r.page ? html`<button type="button" class="btn btn-sm" data-act="iamore">Show more</button>` : ''}`;
+    }
+    async function iaFind(page) {
+      const q = st.q;
+      const old = st.ia && st.ia.l && page > 1 ? st.ia.l : [];
+      st.ia = { s: 'Searching…' };
+      draw();
+      let l = null;
+      try {
+        l = Tunes.iaFound(await getJson(Tunes.iaSearch(q, page)));
+        if (page === 1 && l.length < 5) l = l.concat(Tunes.iaFound(await getJson(Tunes.iaSearch(q, 1, true))).filter((x) => !l.some((y) => y.id === x.id))).slice(0, 24);
+      } catch (e) { /* said below */ }
+      if (!open() || st.q !== q) return;
+      st.ia = !l ? { s: 'The Internet Archive didn’t answer. Try again in a moment.' } : old.length + l.length ? { q, page, l: old.concat(l) } : { s: 'It has nothing free with those words.' };
+      draw();
+    }
+    function ttaTab() {
+      if (!index) return wait();
+      const l = Tunes.ambiences(index.tta, st.tq);
+      return html`${st.noTta ? html`<div class="card"><h3>Three steps for this one</h3><p>Tabletop Audio doesn’t let this page play its sounds directly.</p><ol class="app-steps"><li>Open Tabletop Audio and look for “${st.noTta}”.</li><li>Press Save there. The file goes to your downloads.</li><li>Choose that file here. Its name and credit come along.</li></ol><div class="btn-row"><a class="btn" target="_blank" rel="noopener noreferrer" href="${index.tta.page}">1. Open Tabletop Audio</a><button type="button" class="btn btn-primary" data-act="pick">2. Choose the saved file</button></div></div>` : ''}
+        <input type="search" id="maT" value="${st.tq}" placeholder="Search: swamp, market, dragon" aria-label="Search Tabletop Audio">
+        <div class="chips">${TTA_TAGS.map((t) => html`<button type="button" class="chip" data-act="tag" data-k="${t}" aria-pressed="${st.tq === t}">${t === 'scifi' ? 'Sci-fi' : K.titleCase(t)}</button>`)}</div>
+        ${l.length ? rows(l) : html`<p class="hint">Nothing there with those words.</p>`}${listField('Ambience')}
+        <p class="hint">Ten-minute ambiences by ${link(index.tta.page, 'Tabletop Audio')}, ${index.tta.lic}. They’re free, and paid for by donations.</p>`;
+    }
+    function ttaNo(x) {
+      if (!open()) return;
+      st.noTta = x.name;
+      st.busy = '';
+      st.hear = st.hs = '';
+      st.tab = 'tta';
+      showTab();
+      cur.body.scrollTop = 0;
+    }
+    function filesTab() {
+      return html`${claude ? html`<p class="hint">Inside Claude only your own files and the app’s background sounds can play. On the table’s own website, links and YouTube work too.</p>` : ''}
+        <label class="drop"><input type="file" id="maF" accept="audio/*,.mp3,.ogg,.oga,.opus,.wav,.m4a,.aac,.flac,.weba" multiple class="sr">${icon('upload')}<b>Choose sound files</b><span class="hint">${matchMedia('(hover: hover)').matches ? 'Or drop them here. ' : ''}MP3 works on every device. Up to ${maxFile()} MB each.</span></label>
+        ${listField()}
+        ${ups.length ? html`<div class="list" aria-live="polite">${ups.map((u) => html`<div class="row"><span class="main"><span class="title">${u.name}</span><span class="sub ${u.err ? 'wrap' : ''}">${u.err || `Adding… ${Math.round(u.p * 100)}%`}</span></span></div>`)}</div>` : ''}
+        <p class="hint">Short sounds of up to 20 seconds become sound effects: one tap plays them. Only use music you’re allowed to.</p>`;
+    }
+    const wait = () => html`<p class="hint">${st.dead ? 'The list couldn’t be loaded. Check your connection.' : 'Loading the list…'}</p>`;
+    function showTab() {
+      Jukebox.stopPreview();
+      unpeek();
+      st.more = 40;
+      draw();
+      if (st.tab === 'free' || st.tab === 'tta') loadIndex().then(draw, () => {
+        st.dead = true;
+        draw();
+      });
+    }
+    // listen first: a file plays here, a video shows its own player
+    function hear(x) {
+      const again = st.hear === x.url && st.hs !== 'err';
+      Jukebox.stopPreview();
+      unpeek();
+      st.hear = st.hs = '';
+      if (again) return draw();
+      const t = Tunes.tuneOf(x);
+      st.hear = x.url;
+      if (t.k === 'yt' || t.k === 'sc') {
+        const f = document.createElement('iframe');
+        Object.assign(f, { referrerPolicy: 'strict-origin-when-cross-origin', allow: 'autoplay; encrypted-media', title: x.name || 'Preview', src: Tunes.frameUrl(t, { origin: location.origin, start: t.start, cue: Jukebox.framed() }) }); // two videos must not start by themselves on one page
+        peek.replaceChildren(f);
+        peek.hidden = false;
+        Jukebox.quiet(true);
+        return draw();
+      }
+      st.hs = 'load';
+      draw();
+      Jukebox.preview(x.url, (ev) => {
+        if (st.hear !== x.url) return;
+        if (ev === 'err' && x.who === 'Tabletop Audio') return ttaNo(x);
+        if (ev === 'end' && st.hs !== 'err') st.hear = st.hs = '';
+        else if (ev !== 'end') st.hs = ev;
+        draw();
+      });
+    }
+    const said = (n, l) => `${n} added${l ? ` to “${l}”` : ''}.`;
+    const act = {
+      tab: (b) => ((st.tab = b.dataset.v), showTab()),
+      find: (b) => {
+        st.tab = b.dataset.v;
+        st[b.dataset.v === 'tta' ? 'tq' : 'q'] = st.text.trim();
+        st.ia = null;
+        showTab();
+      },
+      paste: () => navigator.clipboard.readText().then((t) => look(cut(t, 2000)), () => toast('Your browser didn’t allow that. Press and hold the field, then paste.', 'warn')),
+      loop: () => ((st.loop = st.loop ? 0 : 1), draw()),
+      mix: () => ((st.mix = st.mix ? 0 : 1), draw()),
+      whole: () => {
+        const list = st.r.list;
+        look('https://www.youtube.com/playlist?list=' + list);
+      },
+      hear: () => hear(Object.assign({}, st.r, { name: st.name })),
+      hearI: (b) => hear(st.r.items[Number(b.dataset.n)]),
+      hearS: (b) => hear(st.show[Number(b.dataset.n)]),
+      skip: (b) => {
+        const i = Number(b.dataset.i);
+        if (!st.no.delete(i)) st.no.add(i);
+        draw();
+      },
+      add: () => {
+        add([Object.assign({}, st.r, { name: st.name })], { list: st.list, loop: st.loop, mix: st.mix });
+        const m = said(`“${cut(st.name, 60) || 'Track'}”`, cut(st.list, 40));
+        look('');
+        st.just = m;
+        draw();
+      },
+      addplay: () => {
+        add([Object.assign({}, st.r, { name: st.name })], { list: st.list, loop: st.loop, mix: st.mix, now: 1 });
+        Sheet.close();
+      },
+      addmany: () => {
+        const l = chosen();
+        add(l, { list: st.list });
+        const m = said(plural(l.length, 'track'), cut(st.list, 40));
+        look('');
+        st.just = m;
+        draw();
+      },
+      mood: (b) => {
+        st.mood = st.mood === b.dataset.k ? '' : b.dataset.k;
+        st.ia = null;
+        st.more = 40;
+        Jukebox.stopPreview();
+        draw();
+      },
+      tag: (b) => {
+        st.tq = st.tq === b.dataset.k ? '' : b.dataset.k;
+        st.more = 40;
+        draw();
+      },
+      more: () => ((st.more += 60), draw()),
+      addmood: () => {
+        add(Tunes.shelf(index.km, st.mood).filter((x) => !same(x.url)), { list: target() });
+        draw();
+      },
+      add1: async (b) => {
+        const x = st.show[Number(b.dataset.n)];
+        if (x.who === 'Tabletop Audio' && !st.okTta) {
+          st.busy = x.url;
+          draw();
+          const p = await Jukebox.probe(x.url);
+          if (!open() || st.busy !== x.url) return;
+          st.busy = '';
+          if (!p.ok && !p.slow) return ttaNo(x);
+          st.okTta = p.ok;
+          if (p.dur) x.dur = p.dur;
+        }
+        const it = st.ia && st.ia.it;
+        add([it ? Object.assign({ who: it.who, lic: it.lic, page: it.page }, x) : x], { list: target() });
+        draw(); // its button says "Added" now
+      },
+      ia: () => iaFind(1),
+      iamore: () => iaFind(st.ia.page + 1),
+      iaback: () => ((st.ia = null), draw()),
+      iaup: () => {
+        Jukebox.stopPreview();
+        st.ia = st.ia.from;
+        draw();
+      },
+      iaopen: async (b) => {
+        const from = st.ia;
+        st.ia = { s: 'Opening…' };
+        draw();
+        const it = await getJson(Tunes.iaMeta(b.dataset.v)).then(Tunes.iaTracks, () => null);
+        if (!open() || !st.ia || st.ia.s !== 'Opening…') return;
+        st.more = 40;
+        st.ia = it && it.tracks.length ? { it, from } : from;
+        if (!st.ia.it) toast('No sounds came back from there.', 'warn');
+        draw();
+      },
+      pick: () => K.pickFile('audio/*,.mp3').then((f) => f && addFiles([f], { list: st.list, draw: () => open() && draw() }).then((d) => {
+        if (d && d.length && open()) {
+          st.noTta = false;
+          draw();
+        }
+      })),
+    };
+    let later = 0;
+    cur = Sheet.open({
+      title: 'Add music',
+      wide: true,
+      live: ['music'],
+      render: () => html`${claude ? '' : html`<div class="seg full ma-tabs">${TABS.map(([k, l]) => html`<button type="button" data-act="tab" data-v="${k}" aria-pressed="${st.tab === k}">${l}</button>`)}</div>`}${{ link: linkTab, free: freeTab, tta: ttaTab, files: filesTab }[st.tab]()}`,
+      act(a, b, e, redraw) {
+        draw = redraw;
+        if (act[a]) act[a](b);
+      },
+      input(t, redraw) {
+        draw = redraw;
+        const keep = { maL: 'list', maN: 'name' }[t.id];
+        if (keep) return (st[keep] = t.value);
+        if (t.id === 'maU') {
+          st.text = t.value;
+          clearTimeout(later);
+          later = setTimeout(() => open() && st.tab === 'link' && look(t.value), 450);
+        }
+        if (t.id === 'maQ' || t.id === 'maT') {
+          st[t.id === 'maQ' ? 'q' : 'tq'] = t.value.slice(0, 60);
+          st.ia = null;
+          st.more = 40;
+          clearTimeout(later);
+          later = setTimeout(() => open() && draw(), 200);
+        }
+      },
+      change(t, redraw) {
+        draw = redraw;
+        if (t.id === 'maF' && t.files.length) addFiles(t.files, { list: st.list, draw: () => open() && draw() });
+      },
+      onClose() {
+        st.n++;
+        clearTimeout(later);
+        Jukebox.stopPreview();
+        Jukebox.quiet(false);
+      },
+    });
+    draw = cur.draw;
+    cur.dropped = (files) => {
+      st.tab = 'files';
+      showTab();
+      addFiles(files, { list: st.list, draw: () => open() && draw() });
+    };
+    cur.wrap.querySelector('.sheet-head').after(peek);
+    if (st.tab === 'link' && text) look(text);
+    else showTab();
+    if (st.tab === 'link' && K.isWide()) setTimeout(() => $('#maU') && $('#maU').focus(), 60);
+  }
+
+  function trackSheet(id) {
+    const m0 = S.music.get(id);
+    const st = Object.assign({ name: '', url: '', loop: 0, mix: 0, list: '' }, m0);
+    const keep = () => ['name', 'list', 'url'].forEach((k) => {
+      const e = $('#tk-' + k);
+      if (e) st[k] = e.value;
+    });
+    Sheet.open({
+      title: 'Track',
+      render() {
+        const l = inList(st.list || '');
+        const i = l.findIndex((x) => x.id === id);
+        return html`<label class="field"><span>Name</span><input type="text" id="tk-name" maxlength="60" value="${st.name}"></label>
+          ${m0.url ? html`<label class="field"><span>Link</span><input type="text" id="tk-url" inputmode="url" maxlength="600" value="${st.url}"></label>` : ''}
+          <label class="field"><span>Playlist</span><input type="text" id="tk-list" maxlength="40" value="${st.list || ''}" list="tkLs" placeholder="Battle"><datalist id="tkLs">${lists().map((x) => html`<option value="${x}"></option>`)}</datalist></label>
+          <div class="chips"><button type="button" class="chip" data-act="loop" aria-pressed="${!!st.loop}">Repeats</button><button type="button" class="chip" data-act="mix" aria-pressed="${!!st.mix}">Plays along with other music</button></div>
+          ${l.length > 1 && i >= 0 && st.list ? html`<div class="btn-row"><span class="small muted">Place ${i + 1} of ${l.length}</span><button type="button" class="btn btn-sm" data-act="up" ${i ? '' : 'disabled'}>Earlier</button><button type="button" class="btn btn-sm" data-act="down" ${i < l.length - 1 ? '' : 'disabled'}>Later</button></div>` : ''}
+          <p class="hint">${[Tunes.sourceOf(m0), m0.dur && clock(m0.dur), credit(m0), m0.ref && m0.ref.size && `${(m0.ref.size / MB).toFixed(1)} MB`].filter(Boolean).join(' · ')}${m0.page || m0.url ? html` · ${link(m0.page || m0.url, 'Open its page')}` : ''}</p>
+          <div class="btn-row end"><button type="button" class="btn btn-danger" data-act="del">${icon('trash')} Delete</button><button type="button" class="btn btn-primary" data-act="save">${icon('check')} Save</button></div>`;
+      },
+      act(a, b, e, redraw) {
+        keep();
+        if (a === 'loop' || a === 'mix') {
+          st[a] = st[a] ? 0 : 1;
+          return redraw();
+        }
+        if (a === 'up' || a === 'down') {
+          const l = inList(st.list || '');
+          const i = l.findIndex((x) => x.id === id);
+          const j = i + (a === 'up' ? -1 : 1);
+          if (!l[j]) return;
+          l.splice(j, 0, l.splice(i, 1)[0]);
+          l.forEach((x, n) => x.o !== n && A.patch('music', x.id, { o: n }));
+          return redraw();
+        }
+        if (a === 'del') return confirmSheet(`Delete “${m0.name}”?`, 'The track goes away for everyone.', 'Delete', () => drop(m0));
+        const doc = { name: cut(st.name, 60) || 'Track', list: cut(st.list, 40), loop: st.loop ? 1 : 0, mix: st.mix ? 1 : 0 };
+        if (m0.url && st.url.trim() !== m0.url) {
+          const r = Tunes.read(st.url);
+          if (!/^(yt|sc|file|page)$/.test(r.k)) return toast(r.why || 'That needs to be the link of one song or video.', 'warn');
+          Object.assign(doc, { url: r.url, dur: 0, who: r.who || '', lic: r.lic || '', page: '', play: OFF });
+        }
+        A.patch('music', id, doc);
+        Sheet.close(true);
+      },
+    });
+  }
+
+  /* ----------------------------------------------- drop and paste */
+  const inSight = () => !!($('#npBox') && $('#npBox').offsetParent);
+  const dragged = (e, type) => !!e.dataTransfer && [...e.dataTransfer.types].includes(type);
+  document.addEventListener('dragover', (e) => (dragged(e, 'Files') || (inSight() && dragged(e, 'text/uri-list'))) && e.preventDefault());
+  // sounds dropped anywhere are added; and a file that lands next to its field must not replace the whole page
+  document.addEventListener('drop', (e) => {
+    const files = e.dataTransfer ? [...e.dataTransfer.files] : [];
+    if (files.length) {
+      e.preventDefault();
+      const snd = files.filter(isSound);
+      if (!snd.length || !S.dm || S.readOnly) return;
+      return Sheet.cur && Sheet.cur.dropped ? Sheet.cur.dropped(snd) : addFiles(snd);
+    }
+    const u = e.dataTransfer && e.dataTransfer.getData('text/uri-list');
+    if (!u || !inSight() || !S.dm || S.readOnly || Sheet.cur || e.target.closest('input, textarea')) return;
+    e.preventDefault();
+    addSheet('link', u.split('\n')[0]);
+  });
+  document.addEventListener('paste', (e) => {
+    if (!inSight() || !S.dm || S.readOnly || Sheet.cur || e.target.closest('input, textarea, [contenteditable]')) return;
+    const t = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (t && Tunes.addressIn(t)) addSheet('link', t);
+  });
+
+  return { panel, act, input, change, tick, play, stop, playList, stopList, arrive, sceneOptions, addSheet, addFiles, inList, playing };
+})();
+window.Music = Music;
 
 /* ---- scenes.js ---- */
 /* ===================================================================
@@ -22750,11 +24746,7 @@ const Scenes = (() => {
     A.setGame({ scene: id });
     Store.setView(null);
     if (!s) return;
-    if (s.track && S.music.has(s.track)) {
-      S.music.forEach((m) => m.play && m.play.on && m.id !== s.track && Table.stopTrack(m.id));
-      const m = S.music.get(s.track);
-      if (!(m.play && m.play.on)) Table.startTrack(s.track);
-    }
+    if (s.track) Music.arrive(s.track);
     toast(`Players are now in “${s.name}”.`);
   }
   async function duplicate(s) {
@@ -22896,7 +24888,7 @@ const Scenes = (() => {
             <button type="button" class="btn btn-ghost btn-sm" data-act="fog-reset">Cover what was explored</button>
             <p class="hint">Walls, doors, lights and a brush to show or cover places by hand are in the map’s toolbox. A token’s own sight is under its More button.</p></div></details>
           <details class="fold" data-fold="ss-more"><summary>Music and notes</summary><div class="fold-in">
-            <label class="field"><span>Play when players arrive</span><select id="scTrack"><option value="">Nothing</option>${[...S.music.values()].map((m) => html`<option value="${m.id}" ${s.track === m.id ? 'selected' : ''}>${m.name}</option>`)}</select></label>
+            <label class="field"><span>Play when players arrive</span><select id="scTrack"><option value="">Nothing</option>${Music.sceneOptions(s.track)}</select></label>
             <label class="field"><span>Notes only the DM sees</span><textarea id="scNote" rows="4" maxlength="20000">${(note && note.body) || ''}</textarea></label></div></details>
           <div class="btn-row"><button type="button" class="btn btn-sm" data-act="list">${icon('map')} All scenes</button>${S.game.scene === id ? '' : html`<button type="button" class="btn btn-primary btn-sm" data-act="show">Bring players here</button>`}</div>`;
       },

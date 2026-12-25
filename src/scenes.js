@@ -109,11 +109,7 @@ const Scenes = (() => {
     A.setGame({ scene: id });
     Store.setView(null);
     if (!s) return;
-    if (s.track && S.music.has(s.track)) {
-      S.music.forEach((m) => m.play && m.play.on && m.id !== s.track && Table.stopTrack(m.id));
-      const m = S.music.get(s.track);
-      if (!(m.play && m.play.on)) Table.startTrack(s.track);
-    }
+    if (s.track) Music.arrive(s.track);
     toast(`Players are now in “${s.name}”.`);
   }
   async function duplicate(s) {
@@ -255,7 +251,7 @@ const Scenes = (() => {
             <button type="button" class="btn btn-ghost btn-sm" data-act="fog-reset">Cover what was explored</button>
             <p class="hint">Walls, doors, lights and a brush to show or cover places by hand are in the map’s toolbox. A token’s own sight is under its More button.</p></div></details>
           <details class="fold" data-fold="ss-more"><summary>Music and notes</summary><div class="fold-in">
-            <label class="field"><span>Play when players arrive</span><select id="scTrack"><option value="">Nothing</option>${[...S.music.values()].map((m) => html`<option value="${m.id}" ${s.track === m.id ? 'selected' : ''}>${m.name}</option>`)}</select></label>
+            <label class="field"><span>Play when players arrive</span><select id="scTrack"><option value="">Nothing</option>${Music.sceneOptions(s.track)}</select></label>
             <label class="field"><span>Notes only the DM sees</span><textarea id="scNote" rows="4" maxlength="20000">${(note && note.body) || ''}</textarea></label></div></details>
           <div class="btn-row"><button type="button" class="btn btn-sm" data-act="list">${icon('map')} All scenes</button>${S.game.scene === id ? '' : html`<button type="button" class="btn btn-primary btn-sm" data-act="show">Bring players here</button>`}</div>`;
       },

@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const Sounds = require('./sound_tests.js');
 
 const SERVER = path.join(__dirname, '..', 'server.js');
 let passed = 0;
@@ -26,12 +27,12 @@ const freePort = () => new Promise((res) => {
 });
 const procs = [];
 const dirs = [];
-async function start(args, seed) {
+async function start(args, seed, node) {
   const port = await freePort();
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-srv-'));
   dirs.push(data);
   if (seed) fs.writeFileSync(path.join(data, 'table.json'), JSON.stringify(seed));
-  const proc = spawn(process.execPath, [SERVER, '--port', String(port), '--data', data].concat(args), { stdio: ['ignore', 'pipe', 'pipe'] });
+  const proc = spawn(process.execPath, (node ? ['-r', node(data)] : []).concat([SERVER, '--port', String(port), '--data', data], args), { stdio: ['ignore', 'pipe', 'pipe'] });
   procs.push(proc);
   proc.stderr.on('data', (d) => process.stderr.write('server: ' + d));
   await new Promise((res, rej) => {
@@ -184,6 +185,7 @@ async function accountsSuite() {
   const ev = await sse(port, P);
   check('live stream works with the cookie', ev.status === 200 && ev.events.hello && ev.events.snap, ev.status);
   check('live hello: player is not owner', ev.events.hello && ev.events.hello.owner === false, ev.events.hello);
+  check('live hello: the server says what time it is', ev.events.hello && Math.abs(ev.events.hello.now - Date.now()) < 5000, ev.events.hello);
   const snapAcc = ev.events.snap ? Object.entries(ev.events.snap.docs).filter(([p]) => p.startsWith('accounts/')) : [];
   check('snapshot has the profiles, no hashes', snapAcc.length === 3 && snapAcc.every(([, d]) => !('hash' in d) && !('salt' in d)), snapAcc);
   ev.req.destroy();
@@ -382,6 +384,7 @@ async function accountsSuite() {
   check('denied: player restore', r.status === 403);
   r = await go('GET', '/api/backup', { cookie: D });
   const bAcc = r.j && r.j.tables && Object.entries(r.j.tables.main).filter(([p]) => p.startsWith('accounts/'));
+  check('backup says what it is', r.j.type === 'tavern-table-backup' && r.j.v === 1 && r.j.created > 1e12 && Array.isArray(r.j.campaigns), Object.keys(r.j));
   check('owner backup works, profiles without hashes', r.status === 200 && bAcc.length === 3 && bAcc.every(([, d]) => !('hash' in d) && !('salt' in d)), bAcc);
   check('backup holds no users.json data', !JSON.stringify(r.j).includes(users.users[0].hash));
 
@@ -463,11 +466,30 @@ async function firstAccountRace() {
   check('sign-ups at the same moment: exactly one owner', rs.every((r) => r.status === 200) && owners.length === 1, rs.map((r) => [r.status, r.j && r.j.user]));
 }
 
+// "Add music" looks for sounds on a page: the cases are in sound_tests.js, the other sites are made up
+async function soundSuite() {
+  const net = await Sounds.web();
+  const one = () => start(['--accounts'], null, (dir) => {
+    fs.writeFileSync(path.join(dir, 'names.js'), Sounds.forNode(net.port));
+    return path.join(dir, 'names.js');
+  });
+  const asks = await Promise.all([one(), one()].map(async (s) => {
+    const { port } = await s;
+    const cookies = {};
+    for (const [who, name] of [['dm', 'Ann'], ['player', 'Bea']]) cookies[who] = cookieOf(await request(port, 'POST', '/api/register', { body: { name, password: 'password-1' } }));
+    return (url, who) => request(port, 'POST', '/api/sounds', { body: { url }, cookie: who ? cookies[who] : '' });
+  }));
+  await Sounds.run(asks[0], asks[1], check);
+  net.close();
+}
+
 (async () => {
   try {
+    const sounds = soundSuite();
     await firstAccountRace();
     await accountsSuite();
     await otherModes();
+    await sounds;
   } catch (e) {
     failures.push('crashed: ' + (e.stack || e));
   }

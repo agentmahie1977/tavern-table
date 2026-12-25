@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { spawn, execFileSync } = require('child_process');
+const Sounds = require('./sound_tests.js');
 
 const ROOT = path.join(__dirname, '..');
 const ROUTER = path.join(ROOT, 'php', 'router.php');
@@ -32,14 +33,14 @@ const freePort = () => new Promise((res) => {
 const procs = [];
 const dirs = [];
 // cfg: settings for config.php; seed(dataDir) may put files in the data folder first
-async function start(cfg, seed, reuse) {
+async function start(cfg, seed, reuse, before) {
   const port = reuse ? reuse.port : await freePort();
   const data = reuse ? reuse.data : fs.mkdtempSync(path.join(os.tmpdir(), 'tt-php-'));
   if (!reuse) dirs.push(data);
   const conf = path.join(data, 'config.php');
   if (!reuse) {
     const all = Object.assign({ data_dir: path.join(data, 'db') }, cfg);
-    fs.writeFileSync(conf, "<?php return json_decode('" + JSON.stringify(all).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "', true);");
+    fs.writeFileSync(conf, '<?php ' + (before || '') + "return json_decode('" + JSON.stringify(all).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "', true);");
     if (seed) seed(path.join(data, 'db'));
   }
   const proc = spawn('php', ['-S', '127.0.0.1:' + port, '-t', DOCROOT, ROUTER], { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TT_CONFIG: conf, PHP_CLI_SERVER_WORKERS: '4' }) });
@@ -190,6 +191,7 @@ async function accountsSuite() {
   r = await poll(port, P, 'since=0', ip());
   check('polling works with the cookie', r.status === 200 && r.j.hello && r.j.snap && typeof r.j.seq === 'number', [r.status, r.j && Object.keys(r.j)]);
   check('poll hello: player is not owner', r.j.hello && r.j.hello.owner === false, r.j.hello);
+  check('poll hello: the server says what time it is', r.j.hello && Math.abs(r.j.hello.now - Date.now()) < 5000, r.j.hello);
   const snapAcc = r.j.snap ? Object.entries(r.j.snap).filter(([p]) => p.startsWith('accounts/')) : [];
   check('snapshot has the profiles, no hashes', snapAcc.length === 3 && snapAcc.every(([, d]) => !('hash' in d) && !('salt' in d)), snapAcc);
   const pPeer = r.j.hello.peer;
@@ -384,6 +386,7 @@ async function accountsSuite() {
   check('denied: player restore', r.status === 403);
   r = await go('GET', '/api/backup', { cookie: D });
   const bAcc = r.j && r.j.tables && Object.entries(r.j.tables.main).filter(([p]) => p.startsWith('accounts/'));
+  check('backup says what it is', r.j.type === 'tavern-table-backup' && r.j.v === 1 && r.j.created > 1e12 && Array.isArray(r.j.campaigns), Object.keys(r.j));
   check('owner backup works, profiles without hashes', r.status === 200 && bAcc.length === 3 && bAcc.every(([, d]) => !('hash' in d) && !('salt' in d)), bAcc);
   check('backup holds no account password hashes', !users.some((u) => JSON.stringify(r.j).includes(u.hash.slice(10))));
 
@@ -645,11 +648,27 @@ async function otherModes() {
   check('setup problem shows in hello', r.status === 500 && r.j.tavern === 1 && /data folder/.test(r.j.error), r.j);
 }
 
+// "Add music" looks for sounds on a page: the cases are in sound_tests.js, the other sites are made up
+async function soundSuite() {
+  const net = await Sounds.web();
+  const one = () => start({ accounts: true }, null, null, Sounds.forPhp(net.port));
+  const asks = await Promise.all([one(), one()].map(async (s) => {
+    const { port } = await s;
+    const cookies = {};
+    for (const [who, name] of [['dm', 'Ann'], ['player', 'Bea']]) cookies[who] = cookieOf(await request(port, 'POST', '/api/register', { body: { name, password: 'password-1' } }));
+    return (url, who) => request(port, 'POST', '/api/sounds', { body: { url }, cookie: who ? cookies[who] : '' });
+  }));
+  await Sounds.run(asks[0], asks[1], check);
+  net.close();
+}
+
 (async () => {
   try {
+    const sounds = soundSuite();
     await accountsSuite();
     await importSuite();
     await otherModes();
+    await sounds;
   } catch (e) {
     failures.push('crashed: ' + (e.stack || e));
   }

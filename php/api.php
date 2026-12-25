@@ -591,13 +591,13 @@ function write_profile($u, $extra = null) {
   apply_write('main', (object) array('t' => 'set', 'p' => $p, 'd' => $doc), null);
 }
 // login and register attempts per address: at most 10 in 5 minutes
-function too_many() {
-  $ip = client_ip();
+function too_many($who = null, $max = ATTEMPT_MAX) {
+  $ip = $who === null ? client_ip() : $who;
   $now = now_ms();
-  return tx(function () use ($ip, $now) {
+  return tx(function () use ($ip, $now, $max) {
     q('DELETE FROM attempts WHERE t < ?', array($now - ATTEMPT_MS));
     q('INSERT INTO attempts (ip, t) VALUES (?, ?)', array($ip, $now));
-    return (int) q1('SELECT COUNT(*) FROM attempts WHERE ip = ?', array($ip)) > ATTEMPT_MAX;
+    return (int) q1('SELECT COUNT(*) FROM attempts WHERE ip = ?', array($ip)) > $max;
   });
 }
 function authorized() {
@@ -659,7 +659,7 @@ function stream_backup() {
   header('Content-Type: application/json; charset=utf-8');
   header('Cache-Control: no-store');
   $camps = array_merge(array(array('id' => 'main', 'name' => 'Main campaign')), registry());
-  echo '{"campaigns":', enc($camps), ',"tables":{';
+  echo '{"type":"tavern-table-backup","v":1,"created":', now_ms(), ',"campaigns":', enc($camps), ',"tables":{';
   $done = array();
   $first = true;
   foreach ($camps as $c) {
@@ -679,6 +679,119 @@ function stream_backup() {
   }
   echo '}}';
   exit;
+}
+
+/* ---------------------------------------------------- sounds on a page */
+// "Add music" with the address of a page: a browser may not read other sites, so the server looks for sound files
+// there. Only public addresses (never this server or its network), only text and only a little of it; what goes back
+// are the addresses of sounds, never the page. server.js does the same.
+define('PAGE_MAX', 1500000);
+function public_ip($ip) {
+  $n = ip2long($ip);
+  if ($n === false) return false;
+  foreach (array('0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/3') as $r) {
+    list($a, $bits) = explode('/', $r);
+    $mask = -1 << (32 - (int) $bits);
+    if (($n & $mask) === (ip2long($a) & $mask)) return false;
+  }
+  return true;
+}
+// The two steps that touch the network. tools/test_php.js brings its own names and sends the requests to a small web
+// server of its own (both in its config.php), so it needs no internet.
+if (!function_exists('host_ips')) {
+  function host_ips($host) {
+    $l = @gethostbynamel($host);
+    return is_array($l) ? $l : array();
+  }
+}
+// one request to the very address that was checked: array(status, content type, location, text)
+function web_once($url, $host, $port, $ip, $secs) {
+  $text = '';
+  $to = '';
+  $ch = curl_init($url);
+  curl_setopt_array($ch, array(
+    CURLOPT_RESOLVE => array($host . ':' . $port . ':' . $ip), CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4, CURLOPT_PROXY => '',
+    CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_FOLLOWLOCATION => false,
+    CURLOPT_CONNECTTIMEOUT => min(6, $secs), CURLOPT_TIMEOUT => $secs, CURLOPT_ENCODING => 'gzip',
+    CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; link preview)',
+    CURLOPT_HTTPHEADER => array('Accept: text/html,application/xhtml+xml,application/xml,application/json;q=0.9,*/*;q=0.5'),
+    CURLOPT_HEADERFUNCTION => function ($c, $h) use (&$to) {
+      if (stripos($h, 'location:') === 0) $to = trim(substr($h, 9));
+      return strlen($h);
+    },
+    CURLOPT_WRITEFUNCTION => function ($c, $s) use (&$text) {
+      // a sound itself, or more page than needed: that's enough
+      if (!preg_match('~html|xml|json|^text/~i', (string) curl_getinfo($c, CURLINFO_CONTENT_TYPE)) || strlen($text) > PAGE_MAX) return 0;
+      $text .= $s;
+      return strlen($s);
+    },
+  ));
+  if (defined('TT_TEST_WEB')) curl_setopt($ch, CURLOPT_CONNECT_TO, array('::' . TT_TEST_WEB));
+  curl_exec($ch);
+  return array((int) curl_getinfo($ch, CURLINFO_HTTP_CODE), strtolower((string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE)), $to, $text);
+}
+// array(address in the end, 'audio' | 'page', text), or null
+function read_page($url) {
+  $until = microtime(true) + 12;
+  for ($i = 0; $i < 4; $i++) {
+    $u = parse_url($url);
+    $scheme = strtolower(isset($u['scheme']) ? $u['scheme'] : '');
+    $host = strtolower(isset($u['host']) ? $u['host'] : '');
+    // a name with an ending: no numbers, no "localhost", no other port
+    if (!$u || ($scheme !== 'http' && $scheme !== 'https') || isset($u['port']) || isset($u['user']) || isset($u['pass'])) return null;
+    if (!preg_match('/^(?=.{4,253}$)([a-z0-9_-]{1,63}\.)+[a-z][a-z0-9-]{1,62}$/D', $host)) return null;
+    $ips = host_ips($host);
+    if (!$ips || count(array_filter($ips, 'public_ip')) !== count($ips)) return null;
+    $path = preg_replace_callback('/[^\x21-\x7e]|["<>\\\\^`{|}]/', function ($m) {
+      return rawurlencode($m[0]);
+    }, (isset($u['path']) ? $u['path'] : '/') . (isset($u['query']) ? '?' . $u['query'] : ''));
+    $url = $scheme . '://' . $host . $path; // put together again from what was checked
+    $left = (int) ceil($until - microtime(true));
+    if ($left < 1) return null;
+    list($status, $type, $to, $text) = web_once($url, $host, $scheme === 'https' ? 443 : 80, $ips[0], $left);
+    if ($status >= 300 && $status < 400 && $to !== '') {
+      if (preg_match('~^https?://~i', $to)) $url = $to;
+      elseif (preg_match('~^[a-z][a-z0-9+.-]*:~i', $to)) return null; // not to a web page
+      elseif (substr($to, 0, 2) === '//') $url = $scheme . ':' . $to;
+      elseif ($to[0] === '/') $url = $scheme . '://' . $host . $to;
+      else $url = $scheme . '://' . $host . preg_replace('~[^/]*$~', '', strtok($path, '?')) . $to;
+      continue;
+    }
+    if ($status !== 200) return null;
+    if (preg_match('~^audio/|^application/ogg~', $type)) return array($url, 'audio', '');
+    return preg_match('~html|xml|json|^text/~', $type) ? array($url, 'page', $text) : null;
+  }
+  return null;
+}
+// addresses in a page's text that end like a sound file: whole ones anywhere, those within the site only in quotes
+function sounds_in($text) {
+  $t = str_replace(array('\\/', '&amp;', '\\u0026', '&quot;', '&#34;', '\\"'), array('/', '&', '&', '"', '"', '"'), $text);
+  $out = array();
+  preg_match_all('/\.(?:mp3|ogg|oga|opus|m4a|m4b|aac|wav|flac)(?![a-z0-9])/i', $t, $all, PREG_OFFSET_CAPTURE);
+  foreach (array_slice($all[0], 0, 3000) as $m) {
+    if (count($out) >= 200) break;
+    $end = $m[1] + strlen($m[0]);
+    $before = substr($t, max(0, $m[1] - 600), min(600, $m[1]));
+    $len = strcspn(strrev($before), "\"'<>\r\n");
+    $start = $m[1] - $len;
+    $head = substr($t, $start, $len);
+    preg_match('/^(\?[^"\'<>\s()\\\\]{0,400})?/', substr($t, $end, 401), $tail);
+    $at = max((int) strrpos('.' . $head, 'http://'), (int) strrpos('.' . $head, 'https://')) - 1;
+    $quoted = $start > 0 && strpos('"\'', $t[$start - 1]) !== false && $end < strlen($t) && strpos('"\'?#', $t[$end]) !== false;
+    $a = '';
+    if ($at >= 0 && !preg_match('/\s/', substr($head, $at))) $a = substr($head, $at);
+    elseif ($quoted && $at < 0 && (!preg_match('/\s/', $head) || preg_match('/(?:src|href|url|content|data-[\w-]+)\s*=\s*$/i', substr($t, max(0, $start - 41), min(40, $start - 1))))) $a = $head;
+    if ($a !== '') $out[$a . $m[0] . (isset($tail[0]) ? $tail[0] : '')] = 1;
+  }
+  return array_map('strval', array_keys($out));
+}
+function find_sounds($address, $user) {
+  if (!function_exists('curl_init')) json_out(400, array('code' => 'invalid_argument', 'message' => 'This web host can’t look at other sites.'));
+  if (too_many('sounds:' . ($user ? $user['id'] : client_ip()), 40)) json_out(429, array('code' => 'resource_exhausted', 'message' => 'That was a lot of pages. Wait a few minutes.'));
+  $p = read_page($address);
+  if (!$p) json_out(400, array('code' => 'invalid_argument', 'message' => 'That page couldn’t be opened.'));
+  $title = preg_match('/<title[^>]*>([^<]{1,300})/i', $p[2], $m) ? trim($m[1]) : '';
+  json_out(200, array('base' => $p[0], 'title' => $title, 'sounds' => $p[1] === 'audio' ? array($p[0]) : sounds_in($p[2])));
 }
 
 /* --------------------------------------------------------------- poll */
@@ -750,7 +863,11 @@ function view_text($cid, $p, $text, $user) {
     case 'decks':
       return prop($d, 'vis') === 'dm' ? null : $text;
     case 'music':
-      return is_obj(prop($d, 'play')) && prop($d->play, 'on') ? $text : null;
+      // what plays now, without the name of its playlist ("Act 3: the betrayal")
+      if (!is_obj(prop($d, 'play')) || !prop($d->play, 'on')) return null;
+      if (!prop($d, 'list')) return $text;
+      unset($d->list);
+      return enc($d);
     case 'hands':
       if (prop($d, 'owner') === $me) return $text;
       $n = 0;
@@ -836,7 +953,7 @@ function poll($cid, $user, $sess) {
   $seq = $m['seq'];
   $pseq = $m['pseq'];
   $out = '{"seq":' . $seq . ',"pseq":' . $pseq;
-  if ($hello) $out .= ',"hello":' . enc($hello);
+  if ($hello) $out .= ',"hello":' . enc($hello + array('now' => now_ms())); // now: the clock everyone's music goes by
   if ($since <= 0 || $since < $m['floor'] || $since > $seq) {
     $out .= ',"snap":' . snapshot_json($cid, $user);
   } elseif ($since < $seq) {
@@ -986,6 +1103,11 @@ function route() {
       }
     });
     json_out(200, array('ok' => true));
+  }
+  if ($method === 'POST' && $route === 'sounds') {
+    if ($user && empty($user['dm'])) json_out(403, $denied);
+    $body = read_body(4096);
+    find_sounds(is_string(prop($body, 'url')) ? $body->url : '', $user);
   }
   if ($route === 'campaigns') {
     if ($method === 'GET') json_out(200, '{"campaigns":' . enc(registry()) . '}');

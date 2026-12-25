@@ -426,12 +426,12 @@ details.fold > .fold-in { padding: 0 14px 14px; display: grid; gap: 10px; }
 #toasts { position: fixed; z-index: 60; display: grid; gap: 8px; pointer-events: none; top: calc(env(safe-area-inset-top, 0px) + 112px); left: max(16px, env(safe-area-inset-left, 0px)); width: min(420px, calc(100% - 96px)); }
 @media (min-width: 960px) { #toasts { left: auto; right: 452px; width: 340px; top: 116px; } }
 .toast {
-  pointer-events: auto; background: var(--glass-2); border: 1px solid var(--line-2); border-left: 4px solid var(--c, var(--brass));
+  background: var(--glass-2); border: 1px solid var(--line-2); border-left: 4px solid var(--c, var(--brass));
   border-radius: 10px; padding: 10px 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); display: flex; gap: 10px; align-items: center; animation: up 0.2s ease;
 }
 .toast.warn { border-left-color: var(--warn); }
 .toast .t-main { flex: 1; min-width: 0; font-size: 14px; }
-.toast button { pointer-events: auto; }
+.toast button, .toast a { pointer-events: auto; } /* the rest lets taps through to what lies under it */
 .toast .t-total { font-size: 24px; font-weight: 700; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
 .toast .t-who { font-size: 12px; color: var(--ink-3); }
 
@@ -893,3 +893,112 @@ button.mini-pic { border: 1px solid var(--line-2); cursor: pointer; padding: 0; 
 .hero-sheet { display: contents; }
 .hero-sheet .hero-head { border-bottom: 2px solid var(--hero); padding-bottom: 12px; }
 .hero-sheet > .card { border-top: 2px solid var(--hero); }
+
+/* ----------------------------------------------------------- music */
+.np { gap: 8px; }
+.np-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.np-top .main { flex: 1; min-width: 0; }
+.np-top h3 { margin: 0; overflow-wrap: anywhere; }
+.np-ic { flex: none; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; background: var(--felt-deep); color: var(--brass-hi); }
+.np-name { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.np-line { display: flex; align-items: center; gap: 10px; }
+.np-line .num { min-width: 34px; font-size: 13px; color: var(--ink-3); }
+.np-line .np-d { text-align: right; }
+.np-line .np-bar, .np-line .np-done { flex: 1; min-width: 0; }
+.np .field input.vol { width: 100%; }
+.np-note { margin: 0; }
+.np-note[hidden] { display: none; }
+.np-btns { flex-wrap: nowrap; }
+.np-btns .btn { flex: 1; max-width: 72px; }
+.np-btns .btn[aria-pressed="true"], .my-vol .btn[aria-pressed="true"] { border-color: var(--brass); color: var(--brass-hi); }
+.my-vol { display: flex; align-items: flex-end; gap: 10px; }
+.my-vol .btn { flex: none; margin-bottom: 4px; }
+.fx-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mu-list { gap: 10px; }
+.mu-list .np-top > .btn { flex: none; }
+.ma-tabs button { flex: 1 1 auto; padding: 7px 6px; }
+.plain-list { margin: 0; padding-left: 20px; display: grid; gap: 5px; font-size: 14px; color: var(--ink-2); }
+.pick-tracks { max-height: 330px; overflow-y: auto; }
+.pick-tracks .main[aria-pressed="false"] { opacity: 0.5; text-decoration: line-through; }
+.pick-tracks .tick { flex: none; width: 20px; color: var(--heal); }
+.drop { display: grid; justify-items: center; gap: 6px; padding: 24px 14px; border: 2px dashed var(--line-2); border-radius: var(--r); text-align: center; cursor: pointer; }
+.drop:hover, .drop:focus-within { border-color: var(--brass); background: var(--hover); }
+.drop svg.ic { width: 26px; height: 26px; color: var(--brass-hi); }
+.tune-peek { padding: 10px 12px 0; }
+.tune-peek[hidden] { display: none; }
+.tune-peek iframe { display: block; width: min(356px, 100%); height: 200px; margin: 0 auto; border: 0; border-radius: 8px; background: #000; }
+
+/* the small window for YouTube and SoundCloud. YouTube asks for at least 200 by 200 and nothing over it,
+   so panels, sheets and messages make room for it */
+#tune {
+  --w: 356px; --h: 236px; --side: 430px;
+  position: fixed; z-index: 70; width: var(--w); overflow: hidden; border-radius: 12px; background: var(--felt-deep);
+  border: 1px solid var(--line-2); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); color: var(--ink);
+}
+#tune[hidden] { display: none; }
+#tune[data-k="sc"] { --h: 156px; }
+.tune-head { display: flex; align-items: center; height: 36px; padding-left: 10px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tune-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.tune-head button { flex: none; width: 34px; height: 36px; padding: 0; border: 0; background: none; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
+.tune-head button:hover { color: var(--brass-hi); }
+.tune-head svg.ic { width: 18px; height: 18px; }
+.tune-box { height: calc(var(--h) - 36px); background: #000; }
+.tune-box iframe { display: block; width: 100%; height: 100%; border: 0; }
+.tune-note { margin: 0; padding: 7px 10px; font-size: 13px; line-height: 1.4; }
+.tune-note[hidden] { display: none; }
+#tune.moving { cursor: grabbing; }
+#tune.moving iframe { pointer-events: none; }
+#tune[data-c$="l"] { left: calc(76px + env(safe-area-inset-left, 0px)); }
+#tune[data-c$="r"] { right: calc(var(--side) + 16px); }
+#tune[data-c^="t"] { top: 124px; }
+#tune[data-c^="b"] { bottom: 16px; }
+#tune[data-c="br"] { bottom: 80px; }
+body:has(#macroBar:not([hidden])) #tune[data-c="bl"] { bottom: 62px; }
+body:has(#main.side-wide) #tune { --side: min(760px, calc(100vw - 300px)); }
+body:has(#app.watch) #tune, body:has(#app.pop) #tune { --side: 0px; }
+@media (min-width: 960px) {
+  .tune-t.tune-r #toasts { top: 376px; }
+  /* with a sheet open the window goes to the edge and the sheet stands beside it */
+  body:has(.sheet) #tune[data-c$="l"] { left: 12px; }
+  body:has(.sheet) #tune[data-c$="r"] { right: 12px; }
+  .tune-on .sheet { --sw: min(640px, calc(100vw - 400px)); width: var(--sw); }
+  .tune-on .sheet.wide { --sw: min(820px, calc(100vw - 400px)); }
+  .tune-l .sheet { left: max(50%, calc(384px + var(--sw) / 2)); }
+  .tune-r .sheet { left: min(50%, calc(100% - 384px - var(--sw) / 2)); }
+}
+@media (max-width: 959px) {
+  #tune[data-c$="l"] { left: calc(8px + env(safe-area-inset-left, 0px)); }
+  #tune[data-c$="r"] { right: calc(8px + env(safe-area-inset-right, 0px)); }
+  #tune[data-c^="t"] { top: calc(58px + env(safe-area-inset-top, 0px)); }
+  #tune[data-c^="b"] { bottom: calc(var(--tabs-h) + 8px + env(safe-area-inset-bottom, 0px)); }
+  .tune-t #side .panel-in { padding-top: 262px; }
+  .tune-b #side .panel { margin-bottom: 250px; }
+  .tune-b .board-bottom, .tune-b #board.has-bar .board-bottom { padding-bottom: 256px; }
+  .tune-t #toasts { top: calc(312px + env(safe-area-inset-top, 0px)); }
+}
+@media (max-width: 959px) and (min-height: 561px) {
+  body:has(.sheet) #tune[data-c^="t"] { top: calc(8px + env(safe-area-inset-top, 0px)); }
+  body:has(.sheet) #tune[data-c^="b"] { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .tune-on .sheet { top: auto; max-height: calc(100% - 262px - env(safe-area-inset-top, 0px)); animation: none; }
+  .tune-b .sheet { bottom: calc(252px + env(safe-area-inset-bottom, 0px)); border-radius: 18px; }
+  .tune-t.tune-l .initstrip { left: 216px; }
+}
+@media (max-width: 699px) { #tune { --w: 200px; } }
+@media (min-width: 700px) and (max-width: 959px) and (min-height: 561px) {
+  .tune-on .sheet { transform: translateX(-50%); }
+  .tune-t .sheet { bottom: 12px; }
+}
+/* a phone held sideways: beside it instead of under it */
+@media (max-width: 959px) and (max-height: 560px) {
+  #tune { --w: 200px; }
+  body:has(.sheet) #tune { top: 8px; bottom: auto; }
+  .tune-l #side .panel { margin-left: 216px; }
+  .tune-r #side .panel { margin-right: 216px; }
+  .tune-t #side .panel-in { padding-top: 16px; }
+  .tune-b #side .panel { margin-bottom: 0; }
+  .tune-on .sheet { width: auto; top: 8px; bottom: 0; transform: none; max-height: none; border-radius: 18px 18px 0 0; animation: none; }
+  .tune-l .sheet { left: 216px; right: 8px; }
+  .tune-r .sheet { left: 8px; right: 216px; }
+  .tune-t #toasts { top: 62px; }
+  .tune-l #toasts { left: 220px; width: min(300px, calc(100% - 300px)); }
+}

@@ -50,6 +50,7 @@ async function main() {
           w.HTMLCanvasElement.prototype.getContext = () => null;
           w.scrollTo = () => {};
           w.Element.prototype.scrollIntoView = () => {};
+          ['play', 'load', 'pause'].forEach((k) => (w.HTMLMediaElement.prototype[k] = () => {})); // no sound in here
         },
       });
       const w = dom.window;

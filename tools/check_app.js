@@ -125,6 +125,8 @@ const copy = (from, to) => fs.cpSync(path.join(ROOT, from), to, { recursive: tru
     await p.click('#siGo');
     await loaded(p);
     await makeHero(p, 'Elowen');
+    await p.evaluate(() => { Store.Act.put('music', 'rain', { name: 'Rain', syn: 'rain', vol: 0.5, loop: 1, play: { on: 1, at: Store.now(), pos: 0 } }); });
+    await p.waitForFunction(() => Jukebox._live.size === 1);
     await kept(p, 8);
     // leaving the page keeps the last changes
     await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; });
@@ -149,6 +151,15 @@ const copy = (from, to) => fs.cpSync(path.join(ROOT, from), to, { recursive: tru
     expect(await p.evaluate(() => Store.S.mode === 'remote' && Store.S.readOnly && Store.S.tokens.size === 0), 'not the kept table');
     await p.click('#p-heroes [data-act=open], #p-heroes .hero-card, #p-heroes .row');
     await p.waitForFunction(() => /Magic Missile/.test(document.getElementById('p-heroes').innerText) || document.querySelector('#p-heroes [data-act]'));
+  });
+  await step('music that was on back then stays silent', async () => {
+    const r = await p.evaluate(async () => {
+      UI.show('tools');
+      document.querySelector('.tool-tab[data-t=music]').click();
+      await new Promise((x) => setTimeout(x, 200));
+      return { kept: Store.S.music.get('rain').play.on, live: Jukebox._live.size, s: Jukebox.state('rain').s, card: document.querySelectorAll('#p-tools .np').length };
+    });
+    expect(r.kept === 1 && r.live === 0 && r.s === 'off' && r.card === 0, JSON.stringify(r));
   });
   await step('rolling works without a connection, changing doesn’t', async () => {
     const r = await p.evaluate(async () => {
@@ -208,6 +219,8 @@ const copy = (from, to) => fs.cpSync(path.join(ROOT, from), to, { recursive: tru
     await start();
     await p.waitForFunction(() => !Store.S.cold && !Store.S.offline, null, { timeout: 40000 });
     expect((await note(p)) === '', 'the note is still there');
+    await p.waitForFunction(() => Jukebox._live.size === 1); // and so is the music
+    await p.evaluate(() => Music.stopList(null));
     const ok = await p.evaluate(async () => { const id = [...Store.S.chars.keys()][0]; const r = await Store.Act.patchChar(id, { hp: 9 }); await new Promise((x) => setTimeout(x, 900)); return [r, Store.S.chars.get(id).hp]; });
     expect(ok[1] === 9, 'the change didn’t arrive: ' + JSON.stringify(ok));
   });

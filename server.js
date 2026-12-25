@@ -17,6 +17,9 @@
    =================================================================== */
 'use strict';
 const http = require('http');
+const https = require('https');
+const net = require('net');
+const dns = require('dns');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -68,7 +71,7 @@ const dataGz = new Map();
 const APP_FILES = new Map([['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', 'text/javascript; charset=utf-8']]);
 fs.readdirSync(path.join(ROOT, 'app')).filter((n) => /^icon[\w-]*\.(png|svg)$/.test(n)).forEach((n) => APP_FILES.set('/app/' + n, n.endsWith('.svg') ? 'image/svg+xml' : 'image/png'));
 const wantsGzip = (req) => /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
-const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features', 'gear', 'compendium', 'pictures', 'scenery']);
+const DATA_FILES = new Set(['rules', 'spells', 'monsters', 'features', 'gear', 'compendium', 'pictures', 'scenery', 'tunes']);
 
 /* ---------------------------------------------------------- documents */
 // paths look like "tokens/t123"; map pieces ("mapchunks/...") are kept as files
@@ -126,8 +129,14 @@ function viewFor(t, p, d, user) {
       return d.vis === 'all' ? d : null;
     case 'decks':
       return d.vis === 'dm' ? null : d;
-    case 'music':
-      return d.play && d.play.on ? d : null;
+    case 'music': {
+      // what plays now, without the name of its playlist ("Act 3: the betrayal")
+      if (!d.play || !d.play.on) return null;
+      if (!d.list) return d;
+      const o = Object.assign({}, d);
+      delete o.list;
+      return o;
+    }
     case 'hands':
       return d.owner === me ? d : { owner: d.owner, n: Object.values(isObj(d.cards) ? d.cards : {}).filter(Boolean).length };
     case 'scenes': {
@@ -558,6 +567,110 @@ function readBody(req, limit) {
   });
 }
 
+/* ---------------------------------------------------- sounds on a page */
+// "Add music" with the address of a page: a browser may not read other sites, so the server looks for sound files
+// there. Only public addresses (never this computer or its network), only text and only a little of it; what goes back
+// are the addresses of sounds, never the page. php/api.php does the same.
+const INNER4 = new net.BlockList();
+['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/3']
+  .forEach((r) => INNER4.addSubnet(r.split('/')[0], Number(r.split('/')[1]), 'ipv4'));
+const OUTER6 = new net.BlockList();
+OUTER6.addSubnet('2000::', 3, 'ipv6');
+const INNER6 = new net.BlockList(); // these carry an IPv4 address inside, or are only examples
+[['2001::', 32], ['2002::', 16], ['2001:db8::', 32]].forEach(([a, n]) => INNER6.addSubnet(a, n, 'ipv6'));
+const publicIp = (ip) => (net.isIP(ip) === 4 ? !INNER4.check(ip, 'ipv4') : net.isIP(ip) === 6 && OUTER6.check(ip, 'ipv6') && !INNER6.check(ip, 'ipv6'));
+// the connection goes to the very address that was checked
+function publicLookup(name, o, cb) {
+  dns.lookup(name, { all: true }, (e, list) => {
+    if (e) return cb(e);
+    if (!list.length || !list.every((x) => publicIp(x.address))) return cb(new Error('not a public address'));
+    return o && o.all ? cb(null, list) : cb(null, list[0].address, list[0].family);
+  });
+}
+const WEB_HOST = /^(?=.{4,253}$)([a-z0-9_-]{1,63}\.)+[a-z][a-z0-9-]{1,62}$/; // a name with an ending: no numbers, no "localhost"
+const PAGE_MAX = 1500000;
+function readPage(address, hops, until) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(address);
+    if (!/^https?:$/.test(u.protocol) || u.port || u.username || u.password || !WEB_HOST.test(u.hostname)) return reject(new Error('not a public address'));
+    const parts = [];
+    let size = 0;
+    const done = (type) => {
+      clearTimeout(timer);
+      resolve({ url: u.href, type, text: Buffer.concat(parts).toString('utf8') });
+      req.destroy();
+    };
+    const fail = (why) => {
+      clearTimeout(timer);
+      reject(new Error(why));
+      req.destroy();
+    };
+    const timer = setTimeout(() => fail('too slow'), Math.max(1, until - Date.now()));
+    const req = (u.protocol === 'https:' ? https : http).get(u, { agent: false, lookup: publicLookup, headers: { 'user-agent': 'Mozilla/5.0 (compatible; link preview)', accept: 'text/html,application/xhtml+xml,application/xml,application/json;q=0.9,*/*;q=0.5', 'accept-encoding': 'gzip' } }, (r) => {
+      const type = String(r.headers['content-type'] || '').toLowerCase();
+      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+        clearTimeout(timer);
+        req.destroy();
+        if (!hops) return reject(new Error('too many redirects'));
+        try {
+          return resolve(readPage(new URL(r.headers.location, u).href, hops - 1, until));
+        } catch (e) {
+          return reject(e);
+        }
+      }
+      if (r.statusCode !== 200) return fail('HTTP ' + r.statusCode);
+      if (/^audio\/|^application\/ogg/.test(type)) return done('audio');
+      if (!/html|xml|json|^text\//.test(type)) return fail('not a page');
+      const body = r.headers['content-encoding'] === 'gzip' ? r.pipe(zlib.createGunzip()) : r;
+      body.on('data', (c) => {
+        parts.push(c);
+        size += c.length;
+        if (size > PAGE_MAX) done('page');
+      });
+      body.on('end', () => done('page'));
+      body.on('error', () => (size ? done('page') : fail('broken answer')));
+      return undefined;
+    });
+    req.on('error', (e) => fail(e.message));
+    return undefined;
+  });
+}
+// addresses in a page's text that end like a sound file: whole ones anywhere, those within the site only in quotes
+function soundsIn(text) {
+  const t = text.replace(/\\\//g, '/').replace(/&amp;|\\u0026/g, '&').replace(/&quot;|&#34;|\\"/g, '"');
+  const out = new Set();
+  let n = 0;
+  for (const m of t.matchAll(/\.(?:mp3|ogg|oga|opus|m4a|m4b|aac|wav|flac)(?![a-z0-9])/gi)) {
+    if (++n > 3000 || out.size >= 200) break;
+    const end = m.index + m[0].length;
+    let start = m.index;
+    while (start > 0 && m.index - start < 600 && !'"\'<>\r\n'.includes(t[start - 1])) start--;
+    const head = t.slice(start, m.index);
+    const tail = /^(\?[^"'<>\s()\\]{0,400})?/.exec(t.slice(end, end + 401))[0];
+    const at = Math.max(head.lastIndexOf('http://'), head.lastIndexOf('https://'));
+    const quoted = /["']/.test(t.charAt(start - 1)) && /["'?#]/.test(t.charAt(end));
+    let a = '';
+    if (at >= 0 && !/\s/.test(head.slice(at))) a = head.slice(at);
+    else if (quoted && at < 0 && (!/\s/.test(head) || /(?:src|href|url|content|data-[\w-]+)\s*=\s*$/i.test(t.slice(Math.max(0, start - 41), start - 1)))) a = head;
+    if (a) out.add(a + m[0] + tail);
+  }
+  return [...out];
+}
+const LOOKS = [];
+async function findSounds(address) {
+  const now = Date.now();
+  while (LOOKS.length && now - LOOKS[0] > ATTEMPT_MS) LOOKS.shift();
+  if (LOOKS.length >= 40) return { status: 429, body: { code: 'resource_exhausted', message: 'That was a lot of pages. Wait a few minutes.' } };
+  LOOKS.push(now);
+  try {
+    const p = await readPage(address, 3, now + 12000);
+    const title = (/<title[^>]*>([^<]{1,300})/i.exec(p.text) || ['', ''])[1].trim();
+    return { status: 200, body: { base: p.url, title, sounds: p.type === 'audio' ? [p.url] : soundsIn(p.text) } };
+  } catch (e) {
+    return { status: 400, body: { code: 'invalid_argument', message: 'That page couldn’t be opened.' } };
+  }
+}
+
 /* ------------------------------------------------------------- routes */
 const NAME_RE = /^[^\u0000-\u001f\u007f<>]{2,40}$/;
 const server = http.createServer(async (req, res) => {
@@ -675,19 +788,35 @@ const server = http.createServer(async (req, res) => {
     // whole-table backup and restore (all campaigns, map pieces, accounts, homebrew)
     if (user && !user.admin && (route === '/api/backup' || route === '/api/restore')) return denied();
     if (req.method === 'GET' && route === '/api/backup') {
-      const tables = {};
-      ['main', ...registry.map((c) => c.id)].forEach((cid) => {
+      // piece by piece: with a few evenings of music it's far too much for one text
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      const out = async (s) => {
+        if (res.destroyed) throw new Error('gone');
+        if (!res.write(s)) await new Promise((ok) => ['drain', 'close'].forEach((ev) => res.once(ev, ok)));
+      };
+      const camps = [{ id: 'main', name: 'Main campaign' }].concat(registry);
+      await out(`{"type":"tavern-table-backup","v":1,"created":${Date.now()},"campaigns":${JSON.stringify(camps)},"tables":{`);
+      let i = 0;
+      for (const cid of new Set(camps.map((c) => c.id))) {
         const t = table(cid);
-        const docs = Object.fromEntries(t.docs);
+        let j = 0;
+        await out(`${i++ ? ',' : ''}${JSON.stringify(cid)}:{`);
+        const put = (p, text) => out(`${j++ ? ',' : ''}${JSON.stringify(p)}:${text}`);
+        for (const [p, d] of [...t.docs]) await put(p, JSON.stringify(pubDoc(p, d)));
+        let names = [];
         try {
-          fs.readdirSync(t.chunkDir).forEach((f) => {
-            if (f.endsWith('.json')) docs['mapchunks/' + f.slice(0, -5)] = JSON.parse(fs.readFileSync(path.join(t.chunkDir, f), 'utf8'));
-          });
+          names = fs.readdirSync(t.chunkDir).filter((f) => f.endsWith('.json'));
         } catch (e) { /* no pieces */ }
-        for (const p in docs) docs[p] = pubDoc(p, docs[p]);
-        tables[cid] = docs;
-      });
-      return json(res, 200, { campaigns: [{ id: 'main', name: 'Main campaign' }].concat(registry), tables });
+        for (const f of names) {
+          let d = null;
+          try {
+            d = JSON.parse(await fs.promises.readFile(path.join(t.chunkDir, f), 'utf8'));
+          } catch (e) { /* deleted meanwhile, or only half written */ }
+          if (d) await put('mapchunks/' + f.slice(0, -5), JSON.stringify(d));
+        }
+        await out('}');
+      }
+      return res.end('}}');
     }
     if (req.method === 'POST' && route === '/api/restore') {
       const body = await readBody(req, 300 * 1024 * 1024);
@@ -704,6 +833,11 @@ const server = http.createServer(async (req, res) => {
         }
       }
       return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && route === '/api/sounds') {
+      if (user && !user.dm) return denied();
+      const r = await findSounds(String((await readBody(req, 4096)).url || ''));
+      return json(res, r.status, r.body);
     }
     if (route === '/api/campaigns') {
       if (req.method === 'GET') return json(res, 200, { campaigns: registry });
@@ -741,7 +875,7 @@ const server = http.createServer(async (req, res) => {
       const peer = 'p' + crypto.randomBytes(8).toString('hex');
       const owner = user ? !!user.admin : isLocal(req);
       t.clients.set(peer, { res, presence: {}, t: Date.now(), owner, uid: user && user.id, sess: sess && sess.h });
-      send(res, 'hello', { peer, owner });
+      send(res, 'hello', { peer, owner, now: Date.now() }); // now: the clock everyone's music goes by
       const snap = {};
       const put = (d, p) => {
         const v = viewFor(t, p, d, user);
@@ -791,6 +925,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 404, { code: 'not_found' });
   } catch (e) {
     if (!res.headersSent) json(res, e.status || 500, { code: e.status === 413 ? 'quota_exceeded' : 'unavailable', message: e.message });
+    else res.destroy(); // half an answer must not look like a whole one
   }
 });
 

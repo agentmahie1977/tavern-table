@@ -1,7 +1,7 @@
 /* ===================================================================
    table.js — everything around the map: the journal, macros, cards and
-   hands, roll tables, music, shops and treasure, the rules search, the
-   art library, and moving things between campaigns.
+   hands, roll tables, shops and treasure, the rules search, the art
+   library, and moving things between campaigns. Music is in music.js.
    =================================================================== */
 const Table = (() => {
   'use strict';
@@ -35,12 +35,6 @@ const Table = (() => {
   };
   const bare = (n) => cut(String(n || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ').trim(), 60);
   async function addFile(file, kind, extra) {
-    if (kind === 'snd') {
-      if (!/^audio\//.test(file.type) && !/\.(mp3|ogg|oga|wav|m4a|aac|flac|opus|webm)$/i.test(file.name)) throw new Error('That isn’t a sound file.');
-      if (file.size > 12 * 1048576) throw new Error('That sound is over 12 MB. Save it as a smaller MP3 or OGG first.');
-      const ref = await Store.storeBlob(file, extra && extra.progress, file.type || 'audio/mpeg');
-      return ref;
-    }
     const p = await Store.preparePicture(file, 1600, 900000);
     const ref = await Store.storeBlob(p.blob, null, p.mime);
     const doc = Object.assign({ name: bare(file.name) || 'Picture', kind: kind || 'img', w: p.w, h: p.h }, ref, extra || {});
@@ -317,7 +311,7 @@ const Table = (() => {
   function tools() {
     const tabs = TOOL_TABS.filter((x) => !x[3] || S.dm);
     if (!tabs.some((x) => x[0] === T.tab)) T.tab = 'rules';
-    const body = { rules, macros, cards, tables, shops, music, files, move }[T.tab];
+    const body = { rules, macros, cards, tables, shops, music: Music.panel, files, move }[T.tab];
     return html`<div class="panel-head"><h2>Tools</h2>${S.dm ? html`<button type="button" class="btn btn-sm" data-act="scenes">${icon('map')} Scenes</button>` : ''}</div>
       <div class="tool-tabs" role="tablist">${tabs.map(([k, l, i]) => html`<button type="button" role="tab" class="tool-tab" data-act="tab" data-t="${k}" aria-selected="${T.tab === k}">${icon(i)}<span>${l}</span></button>`)}</div>${body()}`;
   }
@@ -1256,99 +1250,6 @@ const Table = (() => {
     });
   }
 
-  /* ------------------------------------------------------------ music */
-  const LISTS = [['', 'One track at a time'], ['order', 'One after another'], ['shuffle', 'Shuffled'], ['all', 'All together']];
-  const playing = () => [...S.music.values()].filter((m) => m.play && m.play.on);
-  const startTrack = (id) => A.patch('music', id, { play: { on: 1, at: Date.now(), pos: 0 } });
-  const stopTrack = (id) => {
-    const p = Sound.posOf(id);
-    return A.patch('music', id, { play: { on: 0, at: 0, pos: p ? Math.round(p.t) : 0 } });
-  };
-  function stopList(name) {
-    [...S.music.values()].forEach((m) => m.play && m.play.on && (name == null || (m.list || '') === name) && stopTrack(m.id));
-    const pl = Object.assign({}, S.game.pl);
-    if (name == null) Object.keys(pl).forEach((k) => (pl[k] = 0));
-    else pl[keyOf(name)] = 0;
-    A.setGame({ pl });
-  }
-  const keyOf = (name) => 'l' + Core.slug(name || 'x');
-  const inList = (name) => [...S.music.values()].filter((m) => (m.list || '') === name).sort(byName('name'));
-  function playList(name, mode) {
-    stopList(name);
-    const l = inList(name);
-    if (!l.length) return;
-    if (mode === 'all') l.forEach((m) => startTrack(m.id));
-    else {
-      startTrack(mode === 'shuffle' ? l[Core.rollDie(l.length) - 1].id : l[0].id);
-      A.setGame({ pl: Object.assign({}, S.game.pl, { [keyOf(name)]: { n: name, mode } }) });
-    }
-  }
-  // the DM's page moves the playlist on when a track ends
-  Store.on('trackend', (id) => {
-    if (!S.dm || S.readOnly) return;
-    const m = S.music.get(id);
-    if (!m || m.loop) return;
-    stopTrack(id);
-    const pl = S.game.pl && S.game.pl[keyOf(m.list || '')];
-    if (!pl || !pl.mode || !m.list) return;
-    const l = inList(m.list);
-    const i = l.findIndex((x) => x.id === id);
-    const others = l.filter((x) => x.id !== id);
-    const nx = pl.mode === 'shuffle' && others.length ? others[Core.rollDie(others.length) - 1] : l[(i + 1) % l.length];
-    if (nx) startTrack(nx.id);
-  });
-  function music() {
-    const X = Sound.set;
-    const list = [...S.music.values()];
-    const names = [...new Set(list.map((m) => m.list || ''))].sort();
-    const row = (m) => html`<div class="row"><button type="button" class="btn btn-icon btn-sm ${m.play && m.play.on ? 'btn-primary' : ''}" data-act="mu-play" data-id="${m.id}" aria-label="${m.play && m.play.on ? 'Stop' : 'Play'} ${m.name}">${icon(m.play && m.play.on ? 'pause' : 'play')}</button><button type="button" class="main bare" data-act="mu-edit" data-id="${m.id}"><span class="title">${m.name || 'Track'}</span><span class="sub">${m.syn ? 'Background sound' : m.url ? 'From the web' : 'Uploaded'}${m.loop && !m.syn ? ' · repeats' : ''}</span></button><input type="range" class="vol" data-mv="${m.id}" id="mv-${m.id}" min="0" max="1" step="0.05" value="${m.vol == null ? 0.7 : m.vol}" aria-label="Volume of ${m.name}"></div>`;
-    return html`<label class="field"><span>Music volume on this device</span><input type="range" id="muVol" min="0" max="1" step="0.05" value="${X.music}"></label>
-      ${S.dm ? html`<div class="btn-row"><label class="btn btn-primary btn-sm">${icon('upload')} Add sound files<input type="file" id="muFile" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.opus" multiple class="sr"></label>${K.inClaude() ? '' : html`<button type="button" class="btn btn-sm" data-act="mu-url">From a web address</button>`}${playing().length ? html`<button type="button" class="btn btn-sm btn-ghost" data-act="mu-stop">Stop everything</button>` : ''}</div>
-        <div class="field"><span>Background sounds, made by the app</span><div class="chips">${Object.entries(Sound.AMB).map(([k, l]) => {
-          const m = list.find((x) => x.syn === k);
-          return html`<button type="button" class="chip" data-act="mu-amb" data-k="${k}" aria-pressed="${!!(m && m.play && m.play.on)}">${l}</button>`;
-        })}</div></div>
-        ${names.map((n) => {
-          const l = inList(n).filter((m) => !m.syn || !n);
-          const shown = l.filter((m) => !m.syn || (m.play && m.play.on));
-          if (!shown.length) return '';
-          return n ? html`<div class="card"><div class="card-title"><h3>${n}</h3></div><div class="btn-row">${LISTS.slice(1).map(([k, lb]) => html`<button type="button" class="btn btn-sm" data-act="mu-list" data-n="${n}" data-m="${k}">${lb}</button>`)}<button type="button" class="btn btn-sm btn-ghost" data-act="mu-lstop" data-n="${n}">Stop</button></div><div class="list">${shown.map(row)}</div></div>` : html`<div class="list">${shown.map(row)}</div>`;
-        })}
-        <p class="hint">Everyone at the table hears what you play, each at their own volume. Uploads can be up to 12 MB. Only use music you’re allowed to.</p>`
-        : playing().length ? html`<div class="list">${playing().map((m) => html`<div class="row">${icon('music')}<span class="main"><span class="title">${m.name}</span></span></div>`)}</div>` : html`<p class="hint">Nothing is playing. The DM chooses the music.</p>`}`;
-  }
-  function trackSheet(id) {
-    const m = id ? S.music.get(id) : null;
-    const st = Object.assign({ name: '', url: '', loop: 0, list: '' }, m || {});
-    Sheet.open({
-      title: m ? 'Track' : 'Sound from a web address',
-      render: () => html`<label class="field"><span>Name</span><input type="text" id="tkN" maxlength="60" value="${st.name}"></label>
-        ${m && !m.url ? '' : html`<label class="field"><span>Address of a sound file (https, ending in .mp3 or .ogg)</span><input type="url" id="tkU" maxlength="600" value="${st.url || ''}" placeholder="https://"></label><p class="hint">It has to be a direct link to a file. Each player’s browser gets it from that website, and pages from YouTube or Spotify won’t play here.</p>`}
-        <label class="field"><span>Playlist</span><input type="text" id="tkL" maxlength="40" value="${st.list || ''}" list="tkLs" placeholder="Battle"><datalist id="tkLs">${[...new Set([...S.music.values()].map((x) => x.list).filter(Boolean))].map((x) => html`<option value="${x}"></option>`)}</datalist></label>
-        <button type="button" class="chip" data-act="loop" aria-pressed="${!!st.loop}">Repeats</button>
-        <div class="btn-row end">${m ? html`<button type="button" class="btn btn-danger" data-act="del">${icon('trash')} Delete</button>` : ''}<button type="button" class="btn btn-primary" data-act="save">${icon('check')} Save</button></div>`,
-      act(a, b, e, redraw) {
-        st.name = $('#tkN').value;
-        st.list = $('#tkL').value;
-        if ($('#tkU')) st.url = $('#tkU').value.trim();
-        if (a === 'loop') {
-          st.loop = st.loop ? 0 : 1;
-          return redraw();
-        }
-        if (a === 'del') return confirmSheet(`Delete “${m.name}”?`, 'The track goes away for everyone.', 'Delete', () => {
-          if (m.ref) Store.dropBlob(m.ref);
-          A.remove('music', m.id);
-        });
-        if (!(m && !m.url) && !/^https:\/\/[^\s]+$/.test(st.url)) return toast('That needs to be a full https address.', 'warn');
-        const doc = { name: cut(st.name.trim(), 60) || 'Track', list: cut(st.list.trim(), 40), loop: st.loop ? 1 : 0 };
-        if (st.url) doc.url = cut(st.url, 600);
-        if (m) A.patch('music', m.id, doc);
-        else A.put('music', null, Object.assign(doc, { vol: 0.7, play: { on: 0, at: 0, pos: 0 } }));
-        Sheet.close(true);
-      },
-    });
-  }
-
   /* ------------------------------------------------------ art library */
   function files() {
     const list = fileList('img', T.fq);
@@ -1513,6 +1414,7 @@ const Table = (() => {
 
   /* ---------------------------------------------------- what's pressed */
   function toolsAct(a, b) {
+    if (/^mu-/.test(a)) return Music.act(a, b);
     const id = b.dataset.id;
     const redraw = () => K.renderPanel('tools', true);
     switch (a) {
@@ -1586,21 +1488,6 @@ const Table = (() => {
       case 'sh-new': return openShopSoon(A.put('shops', null, { name: b.dataset.v === 'chest' ? 'Treasure' : 'New shop', items: [], chest: b.dataset.v === 'chest' ? 1 : 0, vis: 'dm', open: 1, note: '' }));
       case 'sh-rnd': return b.dataset.v === 'chest' ? randomTreasure() : stockSheet(null);
       case 'sh-open': return openShop(id);
-      case 'mu-url': return trackSheet(null);
-      case 'mu-edit': return trackSheet(id);
-      case 'mu-play': {
-        const m = S.music.get(id);
-        return m.play && m.play.on ? stopTrack(id) : startTrack(id);
-      }
-      case 'mu-stop': return stopList(null);
-      case 'mu-list': return playList(b.dataset.n, b.dataset.m);
-      case 'mu-lstop': return stopList(b.dataset.n);
-      case 'mu-amb': {
-        const k = b.dataset.k;
-        const m = [...S.music.values()].find((x) => x.syn === k);
-        if (!m) return A.put('music', null, { name: Sound.AMB[k], syn: k, vol: 0.6, loop: 1, play: { on: 1, at: Date.now(), pos: 0 } });
-        return m.play && m.play.on ? stopTrack(m.id) : startTrack(m.id);
-      }
       case 'fl-open': return fileSheet(id);
       case 'mv-k':
         MV.on.has(b.dataset.k) ? MV.on.delete(b.dataset.k) : MV.on.add(b.dataset.k);
@@ -1620,7 +1507,7 @@ const Table = (() => {
       T.fq = t.value;
       K.refreshPick('tools');
     }
-    if (t.id === 'muVol') Sound.save({ music: Number(t.value) });
+    Music.input(t);
   }
   async function toolsChange(t) {
     const set = { ruLvl: 'lvl', ruCls: 'cls', ruSch: 'sch', ruCr: 'cr', ruMt: 'mtype' }[t.id];
@@ -1628,7 +1515,7 @@ const Table = (() => {
       T[set] = t.value;
       return K.renderPanel('tools', true);
     }
-    if (t.dataset.mv) return A.patch('music', t.dataset.mv, { vol: Number(t.value) });
+    if (Music.change(t)) return;
     const many = async (list, what, one) => {
       const l = [...list].slice(0, 60);
       toast(l.length === 1 ? `Adding the ${what}…` : `Adding ${l.length} ${what}s…`);
@@ -1644,15 +1531,11 @@ const Table = (() => {
       if (n) toast(`${plural(n, what)} added.`);
     };
     if (t.id === 'flAdd' && t.files.length) return many(t.files, 'picture', (f) => addFile(f, 'img'));
-    if (t.id === 'muFile' && t.files.length) return many(t.files, 'track', async (f) => {
-      const ref = await addFile(f, 'snd');
-      A.put('music', null, { name: bare(f.name) || 'Track', ref, vol: 0.7, loop: 0, list: '', play: { on: 0, at: 0, pos: 0 } });
-    });
   }
 
   return {
     journal, journalAct, journalInput, journalChange, tools, toolsAct, toolsInput, toolsChange, openPage, editPage, shown, fileList, addFile, choosePicture, readyPicture, picImg, pic, cardHtml, rollTable, drawByName, editMacro, openShop, setTab, pay, cpOf,
-    startTrack, stopTrack, showText, randomTreasure, partyLevel, addCoins, sceneSettings: (id) => Scenes.sceneSettings(id),
+    showText, randomTreasure, partyLevel, addCoins, sceneSettings: (id) => Scenes.sceneSettings(id),
   };
 })();
 window.Table = Table;

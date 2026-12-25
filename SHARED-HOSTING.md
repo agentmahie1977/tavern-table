@@ -28,7 +28,7 @@ In cPanel open **Select PHP Version** (or **MultiPHP Manager**):
 
 - pick **8.1 or newer** (7.4 works too);
 - under **Extensions**, make sure **pdo_sqlite** is ticked (also good: **sodium**,
-  **intl**, **mbstring**).
+  **intl**, **mbstring**, and **curl**, with which the table can look for sounds on a web page).
 
 ## 3. Turn on HTTPS
 
@@ -118,6 +118,8 @@ use **Restore backup** with that file. Everyone then makes an account on the new
   `'accounts' => false, 'password' => 'YOUR PASSWORD',`. Accounts are better: they
   stop players moving monsters or editing other people's heroes.
 - Up to 40 open pages at once, across all campaigns.
+- Music: YouTube and other links take no space on your hosting. Your own sound files do: up to
+  40 MB each, 200 MB per campaign. They go up in small pieces, so upload limits don't matter.
 - Updating to a new version: upload everything inside the new `dist-php` over the old
   files. Your `config.php` and `tt-data` aren't in it, so they stay as they are. Phones
   and computers that have the page notice the new version by themselves.

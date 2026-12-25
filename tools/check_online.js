@@ -178,6 +178,43 @@ const freePort = () => new Promise((res) => {
     expect(JSON.stringify(r) === '[[0,100],[1,50]]', 'potions and gold: ' + JSON.stringify(r));
     for (const p of [ann, bob]) await p.evaluate(() => UI.kit.Sheet.close(true));
   });
+  await step('music: the host’s own file (4 MB) plays for both friends at the same spot, also for one who comes later', async () => {
+    await host.evaluate(async () => {
+      const n = 4 * 1048576;
+      const b = new Uint8Array(44 + n).fill(128);
+      const v = new DataView(b.buffer);
+      const put = (o, t) => [...t].forEach((c, i) => (b[o + i] = c.charCodeAt(0)));
+      put(0, 'RIFF');
+      v.setUint32(4, 36 + n, true);
+      put(8, 'WAVEfmt ');
+      [[16, 16], [24, 44100], [28, 44100], [40, n]].forEach(([o, x]) => v.setUint32(o, x, true));
+      [[20, 1], [22, 1], [32, 1], [34, 8]].forEach(([o, x]) => v.setUint16(o, x, true));
+      put(36, 'data');
+      await Music.addFiles([new File([b], 'road_song.wav', { type: 'audio/wav' })], { list: 'Travel' });
+    });
+    await until(host, () => Store.S.music.size === 1);
+    const t = Date.now();
+    const id = await host.evaluate(() => {
+      window.song = [...Store.S.music.keys()][0];
+      Music.play(song);
+      return song;
+    });
+    const heard = (p) => until(p, (x) => Jukebox.state(x).s === 'play', id, 20000);
+    await Promise.all([host, ann, bob].map(heard));
+    const ms = Date.now() - t;
+    await host.evaluate(() => Music.play(song, 60, true));
+    for (const p of [host, ann, bob]) await until(p, (x) => Jukebox.state(x).s === 'play' && Jukebox.state(x).t > 59, id);
+    const at = await Promise.all([host, ann, bob].map((p) => p.evaluate((x) => Jukebox.state(x).t, id)));
+    expect(Math.max(...at) - Math.min(...at) < 1.5, 'not together: ' + at);
+    await bob.reload();
+    await live(bob);
+    await heard(bob);
+    const [h, b] = await Promise.all([host, bob].map((p) => p.evaluate((x) => Jukebox.state(x).t, id)));
+    expect(Math.abs(h - b) < 1.5, `the one who came back is at ${b}, the host at ${h}`);
+    await host.evaluate(() => Music.stopList(null));
+    await until(bob, () => !Jukebox._live.size);
+    return ms + ' ms until all three heard it';
+  });
   await step('a friend who reloads is back at the same table', async () => {
     await bob.reload();
     await live(bob);
