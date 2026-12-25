@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="tt-build" content="4db0b90ceaa5 9ff378b73bb1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="tt-build" content="accac512438b 9ff378b73bb1">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="app/icon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="app/icon.svg" sizes="any" type="image/svg+xml">
@@ -6761,13 +6761,18 @@ const Store = (() => {
       }, 40);
     };
     const broadcast = (m) => clients.forEach((c) => c.send(m));
+    // the first words: who you are here, and everything on the table
+    const greet = (id, c) => {
+      c.send({ t: 'hello', peer: id, owner: c.owner, now: Date.now(), camp });
+      c.send({ t: 'snap', docs: B.all() });
+    };
     return {
       size: () => clients.size,
       join(id, send, owner) {
         if (clients.size >= 30 && !owner) return false;
-        clients.set(id, { send, presence: {}, t: Date.now(), owner: !!owner });
-        send({ t: 'hello', peer: id, owner: !!owner, now: Date.now(), camp });
-        send({ t: 'snap', docs: B.all() });
+        const c = { send, presence: {}, t: Date.now(), owner: !!owner };
+        clients.set(id, c);
+        greet(id, c);
         peersSoon();
         return true;
       },
@@ -6778,6 +6783,10 @@ const Store = (() => {
       async request(id, m) {
         const c = clients.get(id);
         if (!c || !m || typeof m !== 'object') return { code: 'invalid_argument' };
+        if (m.op === 'hello') {
+          greet(id, c); // they got lost on the way (see peerGuestConn)
+          return { ok: true };
+        }
         if (m.op === 'write') {
           const p = m.p;
           if (typeof p !== 'string' || !HUB_PATH.test(p) || !['set', 'upd', 'del'].includes(m.t)) return { code: 'invalid_argument' };
@@ -6907,8 +6916,11 @@ const Store = (() => {
     let dc = null;
     let seq = 0;
     let retry = 0;
+    let watch = 0;
+    let stuck = 0; // attempts in a row that got nowhere
     const waiting = new Map();
-    const lost = () => {
+    const lost = (soon) => {
+      clearTimeout(watch);
       waiting.forEach((w) => w.reject(noLine()));
       waiting.clear();
       if (conn.live) {
@@ -6916,17 +6928,77 @@ const Store = (() => {
         if (conn.onState) conn.onState(false);
       }
       clearTimeout(retry);
-      retry = setTimeout(connect, 3000);
+      retry = setTimeout(connect, soon === true ? 200 : 3000);
+    };
+    // Two things nobody is told about: an attempt can get stuck on the way, and the host's first words can get lost in the
+    // moment the line opens (then it's open, but the table never comes). So each attempt is looked after until it's through.
+    const quit = () => {
+      const c = dc;
+      dc = null;
+      try {
+        if (c) c.close();
+      } catch (e) { /* it never got that far */ }
+    };
+    const drop = (c) => {
+      if (c !== dc || conn.live) return;
+      stuck++;
+      quit();
+      lost(true);
+    };
+    const lookAfter = (c) => {
+      const since = Date.now();
+      const look = () => {
+        if (c !== dc || conn.live) return;
+        // the host has answered: finding the way to it may take a while. No answer yet: that takes a moment, or it got lost
+        const most = c.peerConnection && c.peerConnection.signalingState === 'stable' ? 25000 : stuck ? 15000 : 6000;
+        if (Date.now() - since > most) drop(c);
+        else watch = setTimeout(look, 1000);
+      };
+      watch = setTimeout(look, 1000);
+      c.on('open', () => {
+        if (c !== dc) return;
+        clearTimeout(watch);
+        watch = setTimeout(() => {
+          if (c !== dc || conn.live) return;
+          watch = setTimeout(drop, 8000, c);
+          ask({ op: 'hello' }).catch(() => drop(c));
+        }, 1000);
+      });
+    };
+    // the lobby that brings people together doesn't answer: begin again (which would also end an open line to the host)
+    const lobby = (p) => (watch = setTimeout(() => {
+      if (p !== peer || p.open || (dc && dc.open)) return;
+      p.destroy();
+      start();
+    }, 20000));
+    // The lobby was away for a moment. The line to the host doesn't need it, but maybe this device changed networks:
+    // is anyone still at the other end? Whatever comes from there counts, a big picture can be in front of the answer.
+    let heard = 0;
+    const stillThere = (c) => {
+      const asked = Date.now();
+      ask({ op: 'get', p: 'game/state' }).catch(() => {});
+      watch = setTimeout(() => {
+        if (c !== dc || (conn.live && heard >= asked)) return;
+        quit();
+        lost(true);
+      }, 8000);
     };
     function connect() {
+      clearTimeout(watch);
       if (peer.destroyed) return start();
       if (peer.disconnected) {
         peer.reconnect();
+        lobby(peer);
         return;
       }
-      if (dc && dc.open) return;
-      dc = peer.connect(code, { reliable: true });
-      dc.on('data', (m) => {
+      if (dc && dc.open) return stillThere(dc);
+      quit(); // an older attempt that may still be on its way
+      const c = (dc = peer.connect(code, { reliable: true }));
+      lookAfter(c);
+      c.on('data', (m) => {
+        if (c !== dc) return;
+        heard = Date.now();
+        if (m && m.t === 'hello') stuck = 0;
         if (m && m.t === 'res' && waiting.has(m.id)) {
           const w = waiting.get(m.id);
           waiting.delete(m.id);
@@ -6934,16 +7006,18 @@ const Store = (() => {
           else w.resolve(m);
         } else connDispatch(conn, m, first);
       });
-      dc.on('close', lost);
-      dc.on('error', lost);
+      c.on('close', () => c === dc && lost());
+      c.on('error', () => c === dc && lost());
     }
     // opened without internet, a Peer gives up for good: connect() makes a new one then
     function start() {
       const p = (peer = new Peer(undefined, peerConfig()));
+      clearTimeout(watch);
+      lobby(p);
       p.on('open', connect);
       p.on('disconnected', () => setTimeout(() => p === peer && !p.destroyed && p.reconnect(), 2000));
       p.on('error', (e) => {
-        if (p !== peer) return;
+        if (p !== peer || (dc && dc.open)) return; // trouble with the lobby doesn't touch an open line
         if (onTrouble) onTrouble(e && e.type);
         if (e && (e.type === 'peer-unavailable' || e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) lost();
       });
@@ -8336,7 +8410,10 @@ const Store = (() => {
         S.room = serverRoom(conn);
         conn.onState = (live) => {
           S.offline = !live;
-          if (live) connBack();
+          if (live) {
+            S.p2p.trouble = null;
+            connBack();
+          }
           emit('me');
         };
         conn.firstHello.then(() => LS.set('tt.lastJoin', { code, q: location.search }));
@@ -25838,7 +25915,7 @@ const Camps = (() => {
     if (c.pic) return c.pic;
     const own = Pics.forName(c.name);
     const h = hash(c.id + c.name);
-    return own || 'pic:' + EMBLEMS[h % EMBLEMS.length] + '.' + Pics.COLORS[(h >> 5) % Pics.COLORS.length];
+    return own || 'pic:' + EMBLEMS[h % EMBLEMS.length] + '.' + Pics.COLORS[(h >>> 5) % Pics.COLORS.length];
   }
   function cover(c, cls) {
     const p = picOf(c);

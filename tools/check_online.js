@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Browser check of "Play online" (PeerJS, no server): one host with a map, two friends who open the link, one of them on
    a phone, through a lobby on this computer. They play, two of them reach for the same card and the last potion at once,
-   the host reloads in the middle of a move, and in the end the host is gone for good.
+   the host reloads in the middle of a move, and in the end the host is gone for good. What can go wrong on the way in is
+   made to happen: the host's first words or its answer get lost, the lobby drops out, a friend's phone changes networks.
    Run: npm i peer (anywhere on the module path, or PEER_PATH=/path/to/node_modules/peer), then
         node tools/check_online.js [--shots dir]   (also needs Playwright, like check_accounts.js) */
 'use strict';
@@ -33,15 +34,60 @@ const freePort = () => new Promise((res) => {
     fs.readFile(path.join(ROOT, u === '/' ? 'index.html' : path.normalize(u)), (e, b) => (e ? r.writeHead(404).end() : r.writeHead(200, { 'content-type': TYPES[path.extname(u) || '.html'] || 'text/plain' }).end(b)));
   });
   await new Promise((res) => site.listen(0, '127.0.0.1', res));
+  // the lobby, with a door in front of it that can throw everyone out for a moment
   const lobby = await freePort();
-  PeerServer({ port: lobby, path: '/tt', host: '127.0.0.1' });
+  const behind = await freePort();
+  PeerServer({ port: behind, path: '/tt', host: '127.0.0.1' });
+  const inside = new Set();
+  net.createServer((c) => {
+    const o = net.connect(behind, '127.0.0.1');
+    c.pipe(o);
+    o.pipe(c);
+    inside.add(c);
+    for (const s of [c, o]) {
+      s.on('error', () => {});
+      s.on('close', () => {
+        c.destroy();
+        o.destroy();
+        inside.delete(c);
+      });
+    }
+  }).listen(lobby, '127.0.0.1');
+  const lobbyBlinks = () => inside.forEach((c) => c.destroy());
+  // in the page: the first `words` messages over the line to the host get lost, and so do the first `answers` the lobby
+  // passes on; after `window.cut = 1` nothing gets through the lines that are open at that moment
+  const lossy = ({ words, answers }) => {
+    const D = RTCDataChannel.prototype;
+    const old = (c) => window.cut && !c.fresh;
+    const make = RTCPeerConnection.prototype.createDataChannel;
+    RTCPeerConnection.prototype.createDataChannel = function (...a) {
+      const c = make.apply(this, a);
+      c.fresh = !!window.cut;
+      return c;
+    };
+    const listen = D.addEventListener;
+    D.addEventListener = function (type, fn, ...o) {
+      return listen.call(this, type, type === 'message' ? (e) => words-- > 0 || old(this) || fn(e) : fn, ...o);
+    };
+    const send = D.send;
+    D.send = function (m) {
+      if (!old(this)) send.call(this, m);
+    };
+    const W = window.WebSocket;
+    window.WebSocket = class extends W {
+      set onmessage(fn) {
+        super.onmessage = fn && ((e) => (/"type":"ANSWER"/.test(e.data) && answers-- > 0) || fn(e));
+      }
+    };
+  };
   const URL_ = `http://127.0.0.1:${site.address().port}/?broker=127.0.0.1:${lobby}/tt&broker_secure=0&ice=none`;
   const args = ['--disable-features=WebRtcHideLocalIpsWithMdns'].concat((process.env.CHROMIUM_ARGS || '').split(' ').filter(Boolean));
   const browser = await chromium.launch(Object.assign({ args }, process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}));
   const pages = [];
-  const open = async (label, w, h) => {
+  const open = async (label, w, h, loses) => {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 500, hasTouch: w < 500 });
     await ctx.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort());
+    await ctx.addInitScript(lossy, loses || { words: 0, answers: 0 });
     // every message the page shows, also the ones that are gone again
     await ctx.addInitScript(() => {
       window.told = [];
@@ -215,6 +261,43 @@ const freePort = () => new Promise((res) => {
     await until(bob, () => !Jukebox._live.size);
     return ms + ' ms until all three heard it';
   });
+  await step('a friend gets in even when the host’s first words or its answer get lost on the way', async () => {
+    const link = await host.evaluate(() => Store.inviteLink());
+    const seen = () => host.evaluate(() => Store.S.peers.map((p) => p.presence.nm || '?').sort().join());
+    const was = await seen();
+    const both = await Promise.all([open('lost words', 900, 700, { words: 2, answers: 0 }), open('lost answer', 900, 700, { words: 0, answers: 1 })]);
+    const ms = await Promise.all(both.map(async (p) => {
+      const t0 = Date.now();
+      await p.goto(link);
+      await until(p, () => typeof Store !== 'undefined' && Store.S.loaded && !Store.S.offline && Store.S.scenes.size > 0 && Store.S.peers.some((x) => !x.isMe), null, 14000);
+      return Date.now() - t0;
+    }));
+    // they leave like people do: a window that is simply gone would be missed only half a minute later
+    await Promise.all(both.map((p) => p.goto('about:blank').then(() => p.context().close())));
+    await until(host, (n) => Store.S.peers.length <= n, was.split(',').length).catch(async () => expect(false, `before: ${was}, after: ${await seen()}`));
+    return ms.map((x) => (x / 1000).toFixed(1) + ' s').join(', ');
+  });
+  await step('the lobby drops out for a moment: everyone goes on playing, and nobody looks offline', async () => {
+    lobbyBlinks();
+    await until(host, () => Store.S.p2p.status !== 'online');
+    await wait(500);
+    await bob.evaluate(() => UI.kit.rollExpr('Bob', 'While it was away', '1d20'));
+    for (const p of [host, ann]) await until(p, () => Store.S.log.some((e) => JSON.stringify(e).includes('While it was away')));
+    await until(host, () => Store.S.p2p.status === 'online');
+    await wait(3500); // by now their pages have found the lobby again
+    for (const p of [ann, bob]) expect(await p.evaluate(() => !Store.S.offline && !Store.S.readOnly), p.label + ' looks offline');
+  });
+  await step('a friend whose phone changed networks is back by themselves', async () => {
+    const t0 = Date.now();
+    await bob.evaluate(() => (window.cut = 1));
+    lobbyBlinks();
+    await host.evaluate(() => Store.Act.put('journal', 'jnet', { title: 'New road', body: 'x', see: 'all' }));
+    await until(bob, () => Store.S.journal.has('jnet') && !Store.S.offline, null, 16000);
+    expect(Date.now() - t0 > 3000, 'the old line still worked, so this checked nothing');
+    await bob.evaluate(() => UI.kit.rollExpr('Bob', 'Back again', '1d20'));
+    await until(host, () => Store.S.log.some((e) => JSON.stringify(e).includes('Back again')));
+    return ((Date.now() - t0) / 1000).toFixed(1) + ' s';
+  });
   await step('a friend who reloads is back at the same table', async () => {
     await bob.reload();
     await live(bob);
@@ -256,6 +339,11 @@ const freePort = () => new Promise((res) => {
     expect(await bob.evaluate(() => Store.S.chars.size > 0 && Store.S.readOnly && Store.S.mode === 'remote'), 'the heroes aren’t there');
     await host.goto(URL_);
     await until(bob, () => !Store.S.cold && !Store.S.offline && !Store.S.readOnly && document.getElementById('coldNote').hidden, null, 30000);
+    // and nothing says any more that the table is closed
+    await bob.evaluate(() => UI.kit.openPeople());
+    const says = await bob.textContent('.sheet');
+    expect(/playing at the DM’s table/.test(says) && !/isn’t open right now/.test(says), 'People and settings: ' + says.replace(/\s+/g, ' ').slice(0, 200));
+    await bob.evaluate(() => UI.kit.Sheet.close(true));
     // opened from the home screen: the address has no invite link, it goes back to the table they were at
     const app = await bob.context().newPage();
     await app.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));

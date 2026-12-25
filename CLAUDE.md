@@ -78,7 +78,7 @@ ratings, initiative tracking, and a shared dice log.
   - `check_map.js [--phone]` — every map tool with real drags and taps, and a Universal VTT import.
   - `check_modes.js` — play without a server: solo on a phone, and three simulated people on claude.ai, one view-only (`mock_claude.js`).
   - `check_online.js` — "Play online" with a host and two friends through a local lobby (`npm i peer`, or `PEER_PATH`): two people reaching for
-    one card or the last potion, the host reloading mid-move, the host gone for good.
+    one card or the last potion, lost first words, a lobby that drops out, a changed network, the host reloading mid-move, the host gone for good.
   - `check_inventory.js` — the inventory on a phone. The Playwright checks take `CHROMIUM_PATH` / `CHROMIUM_ARGS` when Playwright has no browser of its own.
   - `check_app.js [--php]` — the app: opening without the server, coming back, new versions, signing out, a table that doesn't answer.
   - `check_extras.js` — random treasure and shops, the next game, ready-made pictures (on `docs/`).
@@ -195,6 +195,9 @@ python3 -m http.server -d docs  # then open http://localhost:8000/ (solo mode)
 - A lost connection: a change that ends in `unavailable` waits in its queue and goes out when the connection is back (`execWithRecovery`,
   `W.holdMs`, `connBack()`); only then does "didn’t save" show and `denied` put a token back. `noLine()` marks "no connection at all"; a server
   that answers with an error gets about 15 seconds.
+- Joining online (`peerGuestConn`): nobody tells when an attempt gets stuck or when the host's first two messages (`hello`, `snap`) get lost while the
+  line opens, so `lookAfter()` drops an attempt that gets nowhere and asks for them again (`op: 'hello'`). The lobby (PeerJS broker) only brings
+  people together: its trouble doesn't count while the direct line is open; when it's back, `stillThere()` asks if the host still answers.
 - Printed pages (`printHero`) are plain strings: every value goes through `esc()`, numbers too (`ch.snap` comes from another person's browser).
 - Shops and chests are both `shops/*` (`chest: 1`). A coin entry is `{n: 'Coins', coins: {gp…}}`; gems and art carry `worth` (cp) and sell for all
   of it; chests made at random carry `rnd: 1`.

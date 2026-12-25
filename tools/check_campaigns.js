@@ -113,6 +113,16 @@ async function alone(w, h, label) {
     await p.keyboard.press('Escape');
     expect(await p.evaluate(() => !Camps.isOpen() && document.getElementById('camps').hidden && !document.getElementById('app').inert && document.activeElement.id === 'campBtn'), 'the table isn’t back');
   });
+  await step(`${label}: a campaign without a picture always gets an emblem in a color of its own`, async () => {
+    const r = await p.evaluate(async () => {
+      const ids = Array.from({ length: 300 }, (_, i) => Camps.picOf({ id: 'c' + i, name: 'Zq ' + i, pic: '' }));
+      const kinds = [...new Set(ids)];
+      kinds.slice(0, 40).forEach((x) => Pics.url(x)); // asks for them
+      await new Promise((r) => setTimeout(r, 1500));
+      return { bad: ids.filter((x) => !/^pic:[a-z-]+\.[0-9a-f]{6}$/.test(x)).slice(0, 3), kinds: kinds.length, none: kinds.slice(0, 40).filter((x) => !Pics.url(x)) };
+    });
+    expect(!r.bad.length && r.kinds > 60 && !r.none.length, JSON.stringify(r));
+  });
   await step(`${label}: start one with a name, a text and a picture; its page opens`, async () => {
     await p.evaluate(async () => {
       const S = Store.S;

@@ -32,7 +32,7 @@ const Camps = (() => {
     if (c.pic) return c.pic;
     const own = Pics.forName(c.name);
     const h = hash(c.id + c.name);
-    return own || 'pic:' + EMBLEMS[h % EMBLEMS.length] + '.' + Pics.COLORS[(h >> 5) % Pics.COLORS.length];
+    return own || 'pic:' + EMBLEMS[h % EMBLEMS.length] + '.' + Pics.COLORS[(h >>> 5) % Pics.COLORS.length];
   }
   function cover(c, cls) {
     const p = picOf(c);
